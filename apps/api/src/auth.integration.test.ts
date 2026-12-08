@@ -294,6 +294,22 @@ describe('refresh, me, logout', () => {
     expect((await call()).statusCode).toBe(429);
   });
 
+  it('menolak sesi yang sekolahnya ditangguhkan', async () => {
+    const session = (await login(apps.normal, username.ok)).json().data;
+
+    await owner.query("update schools set status = 'suspended' where id = $1", [schoolId]);
+    try {
+      const res = await me(apps.normal, session.accessToken);
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe('SCHOOL_SUSPENDED');
+    } finally {
+      await owner.query("update schools set status = 'active' where id = $1", [schoolId]);
+    }
+
+    // Guard membaca status sekolah per request, jadi pemulihan langsung berlaku.
+    expect((await me(apps.normal, session.accessToken)).statusCode).toBe(200);
+  });
+
   it('menolak token akses palsu dan refresh token rusak', async () => {
     expect((await me(apps.normal, 'bukan.jwt.sah')).statusCode).toBe(401);
     expect((await refresh(apps.normal, 'bukan-token')).statusCode).toBe(401);

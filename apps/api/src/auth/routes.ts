@@ -6,6 +6,7 @@ import { clientIp } from '../app.js';
 import { writeAudit } from '../audit.js';
 import { resolveSchoolId, withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
+import { requireAuth } from './guard.js';
 import { isLocked, nextLockState } from './lock.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { withinLimit, type Counter } from './rate-limit.js';
@@ -15,8 +16,6 @@ import {
   createRefreshToken,
   parseRefreshToken,
   signAccessToken,
-  verifyAccessToken,
-  type AccessClaims,
 } from './tokens.js';
 
 const WINDOW_SECONDS = 60;
@@ -66,9 +65,6 @@ const invalidCredentials = (): DomainError =>
 
 const invalidRefresh = (): DomainError =>
   new DomainError('REFRESH_INVALID', 'Sesi tidak dapat diperpanjang, silakan masuk lagi', 401);
-
-const unauthorized = (): DomainError =>
-  new DomainError('UNAUTHORIZED', 'Token tidak valid, kedaluwarsa, atau sesi sudah berakhir', 401);
 
 const tooMany = (): DomainError =>
   new DomainError('TOO_MANY_REQUESTS', 'Terlalu banyak percobaan masuk', 429);
@@ -252,35 +248,6 @@ interface RefreshInput {
   meta: RequestMeta;
 }
 
-/** Sesi dicek ke DB, bukan hanya tanda tangan JWT: logout/rotasi harus langsung berlaku. */
-async function currentSession(
-  request: FastifyRequest,
-  deps: AuthDeps,
-): Promise<{ claims: AccessClaims; meta: RequestMeta }> {
-  const header = request.headers.authorization;
-  const token = header?.startsWith('Bearer ') ? header.slice(7) : '';
-  const claims = token ? await verifyAccessToken(deps.secret, token) : null;
-  if (!claims) throw unauthorized();
-  return { claims, meta: requestMeta(request) };
-}
-
-async function liveUser(client: PoolClient, claims: AccessClaims) {
-  const { rows } = await client.query<{
-    id: string;
-    username: string;
-    full_name: string;
-    must_change_password: boolean;
-  }>(
-    `select u.id, u.username, u.full_name, u.must_change_password
-       from sessions s
-       join users u on u.id = s.user_id
-      where s.id = $1 and u.id = $2
-        and s.revoked_at is null and s.expires_at > now() and u.status = 'active'`,
-    [claims.sessionId, claims.userId],
-  );
-  return rows[0] ?? null;
-}
-
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
   app.post('/v1/auth/login', async (request, reply) => {
     const parsed = loginBody.safeParse(request.body);
@@ -365,22 +332,24 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     return reply.send({ data: result });
   });
 
-  app.post('/v1/auth/logout', async (request, reply) => {
-    const { claims, meta } = await currentSession(request, deps);
+  const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
 
-    await withTenant(deps.pool, claims.schoolId, async (client) => {
+  app.post('/v1/auth/logout', { preHandler: guard }, async (request, reply) => {
+    const { schoolId, userId, sessionId } = request.auth;
+
+    await withTenant(deps.pool, schoolId, async (client) => {
       const { rowCount } = await client.query(
         'update sessions set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null',
-        [claims.sessionId, claims.userId],
+        [sessionId, userId],
       );
       if (rowCount) {
         await writeAudit(client, {
-          schoolId: claims.schoolId,
-          actorUserId: claims.userId,
+          schoolId,
+          actorUserId: userId,
           action: 'auth.logout',
           entityType: 'session',
-          entityId: claims.sessionId,
-          ...meta,
+          entityId: sessionId,
+          ...requestMeta(request),
         });
       }
     });
@@ -388,18 +357,16 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     return reply.send({ data: { ok: true } });
   });
 
-  app.get('/v1/me', async (request, reply) => {
-    const { claims } = await currentSession(request, deps);
-
-    const user = await withTenant(deps.pool, claims.schoolId, (client) => liveUser(client, claims));
-    if (!user) throw unauthorized();
+  app.get('/v1/me', { preHandler: guard }, async (request, reply) => {
+    const { auth } = request;
 
     return reply.send({
       data: {
-        id: user.id,
-        username: user.username,
-        fullName: user.full_name,
-        mustChangePassword: user.must_change_password,
+        id: auth.userId,
+        username: auth.username,
+        fullName: auth.fullName,
+        mustChangePassword: auth.mustChangePassword,
+        schoolId: auth.schoolId,
       },
     });
   });
