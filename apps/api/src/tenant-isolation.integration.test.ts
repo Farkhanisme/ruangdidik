@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { writeAudit } from './audit.js';
 import { appDatabaseUrl, withTenant } from './db.js';
 
 // `pnpm test:integration` dijalankan dari apps/api; .env ada di root repo.
@@ -151,6 +152,36 @@ describe('isolasi tenant (RLS)', () => {
     await expect(
       withTenant(app, tenantA, (client) => client.query('delete from audit_logs')),
     ).rejects.toThrow(/permission denied/i);
+  });
+
+  it('writeAudit menulis ke tenant dari konteks', async () => {
+    await withTenant(app, tenantA, (client) =>
+      writeAudit(client, {
+        schoolId: tenantA,
+        actorUserId: userA,
+        action: 'test.write_audit',
+        entityType: 'test',
+        after: { ok: true },
+      }),
+    );
+
+    const rows = await withTenant(app, tenantA, (client) =>
+      client.query("select action, after from audit_logs where action = 'test.write_audit'"),
+    );
+
+    expect(rows.rows).toEqual([{ action: 'test.write_audit', after: { ok: true } }]);
+  });
+
+  it('writeAudit menolak school_id yang tidak cocok dengan konteks', async () => {
+    const write = withTenant(app, tenantA, (client) =>
+      writeAudit(client, {
+        schoolId: tenantB,
+        action: 'test.salah_tenant',
+        entityType: 'test',
+      }),
+    );
+
+    await expect(write).rejects.toThrow(/row-level security/i);
   });
 
   it('tidak melihat apa pun tanpa konteks tenant', async () => {

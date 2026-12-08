@@ -60,8 +60,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T1.3** Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`; Argon2id; rotasi refresh; cabut sesi.
 - [ ] **T1.4** Middleware: verifikasi JWT, cek status sekolah, set konteks, `requestId`.
 - [ ] **T1.5** `platform_admin` seed + endpoint `POST /platform/schools`, `PATCH /platform/schools/:id/status`.
-- [ ] **T1.6** Audit helper + ESLint rule melarang `pool.query` di modul domain.
-  - Verifikasi: `pnpm lint` menolak contoh pelanggaran. → aturan lint selesai: `no-restricted-syntax` menolak `pool.query`/`pool.connect` di `apps/api/src/**` kecuali `db.ts`; diuji dengan file pelanggaran sementara (1 error, lalu dihapus). Batas: hanya mendeteksi variabel bernama `pool`. Audit helper **belum** — menunggu tabel `audit_logs`.
+- [x] **T1.6** Audit helper + ESLint rule melarang `pool.query` di modul domain.
+  - Verifikasi: `pnpm lint` menolak contoh pelanggaran. → aturan `no-restricted-syntax` menolak `pool.query`/`pool.connect` di `apps/api/src/**` kecuali `db.ts` (diuji dengan file pelanggaran sementara). `writeAudit(client, entry)` di `apps/api/src/audit.ts`; tes unit menutup pemetaan NULL/JSON, tes integrasi membuktikan insert berjalan di konteks tenant dan **ditolak** bila `school_id` tidak cocok. Batas: aturan lint hanya mendeteksi variabel bernama `pool`.
 
 **Gate M1:** tes RLS 2 tenant hijau; login/logout/refresh jalan; sekolah suspended ditolak.
 
