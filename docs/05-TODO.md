@@ -35,8 +35,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: `curl localhost:3000/health`. → `{"status":"ok","checks":{"db":"ok","redis":"ok"}}`; sama lewat Caddy & publik; `x-request-id` diteruskan; 7 unit test hijau; `pnpm typecheck` bersih.
 - [ ] **T0.4** Web skeleton: Vite + React + TS + Tailwind + router + TanStack Query.
   - Verifikasi: `pnpm --filter web build`.
-- [ ] **T0.5** Migration runner (`node-pg-migrate`) + `0001_extensions.sql` (`pgcrypto`, `citext`, `pg_trgm`).
-  - Verifikasi: `pnpm db:migrate` di DB kosong.
+- [x] **T0.5** Migration runner (`node-pg-migrate`) + `0001_extensions.sql` (`pgcrypto`, `citext`, `pg_trgm`).
+  - Verifikasi: `pnpm db:migrate` di DB kosong. → `node-pg-migrate` 9.0.1, migrasi `0001_extensions` jalan; `db:migrate` idempoten ("No migrations to run!"). `vector` sengaja ditunda sampai image `pgvector/pgvector:pg16` dipakai di P2.
 - [ ] **T0.6** CI: lint, typecheck, unit, integration (Postgres service).
   - Verifikasi: pipeline hijau.
   - Status: `eslint` + `typescript-eslint` + `prettier` terpasang, `pnpm lint`/`format:check` hijau; pipeline CI belum dibuat.
@@ -54,8 +54,9 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 ## M1 — Tenant, Auth, RLS (Minggu 1–2)
 
 - [ ] **T1.1** Migrasi `0002_tenancy.sql`: `schools`, `users`, `sessions`, `audit_logs`, `outbox_events`.
+  - Status: `schools` + `users` selesai (`db/migrations/0002_tenancy.sql`, RLS + policy tenant/platform, unique `(school_id, username)`). `sessions`, `audit_logs`, `outbox_events` belum.
 - [ ] **T1.2** `withTenant()` + role DB `app_rw`/`app_ro`/`migrator`; RLS + policy untuk tabel M1.
-  - Verifikasi: tes dua tenant (baca/tulis silang ditolak).
+  - Verifikasi: tes dua tenant (baca/tulis silang ditolak). → `withTenant()` di `apps/api/src/db.ts`, role `app_rw` (`0003_app_role.sql`, tanpa `BYPASSRLS`), API konek sebagai `app_rw`, `pnpm test:integration` 4 tes hijau (baca/tulis lintas tenant ditolak, tanpa konteks = 0 baris). `app_ro`/`migrator` belum dibuat.
 - [ ] **T1.3** Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`; Argon2id; rotasi refresh; cabut sesi.
 - [ ] **T1.4** Middleware: verifikasi JWT, cek status sekolah, set konteks, `requestId`.
 - [ ] **T1.5** `platform_admin` seed + endpoint `POST /platform/schools`, `PATCH /platform/schools/:id/status`.

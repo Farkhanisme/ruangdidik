@@ -1016,19 +1016,21 @@ where p.status = 'submitted';
 alter table <t> enable row level security;
 alter table <t> force row level security;
 create policy tenant_isolation on <t>
-  using (school_id = current_setting('app.school_id', true)::uuid)
-  with check (school_id = current_setting('app.school_id', true)::uuid);
+  using (school_id = nullif(current_setting('app.school_id', true), '')::uuid)
+  with check (school_id = nullif(current_setting('app.school_id', true), '')::uuid);
 
 -- tabel tanpa school_id (users, schools, audit_logs) mendapat policy khusus
 create policy users_tenant on users
-  using (school_id = current_setting('app.school_id', true)::uuid)
-  with check (school_id = current_setting('app.school_id', true)::uuid);
+  using (school_id = nullif(current_setting('app.school_id', true), '')::uuid)
+  with check (school_id = nullif(current_setting('app.school_id', true), '')::uuid);
 create policy users_platform on users
   using (school_id is null and current_setting('app.role', true) = 'platform_admin')
   with check (school_id is null and current_setting('app.role', true) = 'platform_admin');
 ```
 
 Catatan:
+- `nullif(current_setting('app.school_id', true), '')` dipakai agar konteks yang belum diset menghasilkan `NULL` (nol baris), bukan error cast. Koneksi tanpa konteks tidak pernah melihat data.
+- Role runtime `app_rw` **tidak** memiliki `BYPASSRLS`; owner tabel (`simos`) adalah superuser dan menembus RLS, jadi API dilarang memakai kredensial owner.
 - `credential_sequences`, `document_sequences` ikut RLS.
 - Tabel anak (`question_options`, `exam_questions`, `exam_classes`) membawa `school_id` denormalisasi + RLS (wajib diisi dari parent; composite FK `(school_id, parent_id)` disarankan) agar kunci jawaban tidak bisa dibaca lintas tenant.
 - `sessions` dan `device_tokens` membawa `school_id` (NULL untuk platform) + RLS; refresh token tidak boleh terbaca tenant lain.

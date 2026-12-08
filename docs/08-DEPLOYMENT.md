@@ -154,6 +154,31 @@ API: `trustProxy` aktif, IP klien diambil dari `CF-Connecting-IP` (lihat catatan
 
 > **Jangan andalkan `X-Forwarded-For`.** Caddy 2.7+ membuang XFF dari peer yang tidak tepercaya, sehingga rantai berhenti di IP Docker (`172.18.0.1`) — terverifikasi di server ini. `CF-Connecting-IP` ditimpa Cloudflare di edge dan diteruskan apa adanya, jadi itulah sumber IP yang benar. Dipakai oleh `clientIp()` di `apps/api/src/app.ts`.
 
+### Migrasi skema & role runtime
+
+Migrasi memakai `DATABASE_URL` milik owner (`simos`) lewat `node-pg-migrate`; urutannya `db/migrations/NNNN_*.sql`, maju saja.
+
+```bash
+pnpm db:migrate                                  # apply migrasi yang belum jalan
+pnpm exec node-pg-migrate -m db/migrations down   # batalkan SATU migrasi terakhir (hati-hati)
+```
+
+API **tidak boleh** memakai owner: pemilik tabel adalah superuser, dan superuser menembus RLS. Karena itu migrasi `0003_app_role.sql` membuat role `app_rw` (login, tanpa `BYPASSRLS`) dan memberi hak pada tabel yang ada maupun yang dibuat kemudian. `apps/api/src/server.ts` menurunkan URL koneksi ke `app_rw` dari `DATABASE_URL` + `APP_RW_PASSWORD`.
+
+```bash
+# setelah APP_RW_PASSWORD diisi/diubah di .env
+sudo bash deploy/set-app-role.sh     # samakan password role di database
+sudo docker compose up -d --build api
+sudo docker compose exec -T postgres psql -U simos -d simos -tAc \
+  "select usename, count(*) from pg_stat_activity where datname = 'simos' group by 1"
+# harus muncul app_rw, bukan simos
+```
+
+Semua akses domain lewat `withTenant(pool, schoolId, fn)` (`apps/api/src/db.ts`): satu transaksi + `set_config('app.school_id', ..., true)`. Tanpa konteks itu, `app_rw` melihat **nol baris**, bukan semua baris.
+
+> **Uji isolasi wajib jalan sebelum menyentuh data nyata:** `pnpm test:integration` membuat 2 tenant sementara, lalu membuktikan baca/tulis lintas tenant ditolak. Tes ini butuh Postgres hidup + `.env`; `pnpm test` biasa melewatinya.
+
+
 ## 5. Cloudflare Tunnel
 
 ```bash

@@ -2,8 +2,12 @@ import { Pool } from 'pg';
 import { Redis } from 'ioredis';
 import { buildApp } from './app.js';
 import { env } from './config.js';
+import { appDatabaseUrl } from './db.js';
 
-const db = new Pool({ connectionString: env.DATABASE_URL, max: 20 });
+const db = new Pool({
+  connectionString: appDatabaseUrl(env.DATABASE_URL, env.APP_RW_PASSWORD),
+  max: 20,
+});
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2 });
 
 const app = buildApp({ db, redis });
