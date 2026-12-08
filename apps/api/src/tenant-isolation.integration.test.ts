@@ -60,12 +60,17 @@ beforeAll(async () => {
     "insert into outbox_events (school_id, type, payload) values ($1, 'test.event', '{}'::jsonb), ($2, 'test.event', '{}'::jsonb)",
     [tenantA, tenantB],
   );
+  // Baris platform (school_id NULL): hanya boleh terlihat dengan app.role = platform_admin.
+  await owner.query(
+    "insert into audit_logs (school_id, action, entity_type) values (null, 'test.platform', 'test')",
+  );
 });
 
 afterAll(async () => {
   const ids = [[tenantA, tenantB]];
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from outbox_events where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from audit_logs where school_id is null');
   await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
   await owner.query('delete from users where school_id = any($1::uuid[])', ids);
   await owner.query('delete from schools where id = any($1::uuid[])', ids);
@@ -152,9 +157,25 @@ describe('isolasi tenant (RLS)', () => {
     const users = await app.query('select id from users');
     const schools = await app.query('select id from schools');
     const sessions = await app.query('select id from sessions');
+    const audit = await app.query('select id from audit_logs');
 
     expect(users.rowCount).toBe(0);
     expect(schools.rowCount).toBe(0);
     expect(sessions.rowCount).toBe(0);
+    expect(audit.rowCount).toBe(0);
+  });
+
+  it('policy platform hanya melihat baris school_id NULL', async () => {
+    const client = await app.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.role', 'platform_admin', true)");
+      const rows = await client.query('select action from audit_logs');
+      await client.query('commit');
+
+      expect(rows.rows).toEqual([{ action: 'test.platform' }]);
+    } finally {
+      client.release();
+    }
   });
 });
