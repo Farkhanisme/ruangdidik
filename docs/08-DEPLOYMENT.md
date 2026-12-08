@@ -16,6 +16,7 @@ Dokumen ini menggantikan asumsi "VPS + Postgres managed" di `02-ARCHITECTURE.md`
 | Docker / firewall | ✅ Docker 29.1.3 + Compose 2.40.3, cloudflared 2026.12.0; `ufw` aktif, 22 hanya LAN |
 | Stack | ✅ `postgres:16` (healthy, `shared_buffers=2GB`), `redis:7` (healthy), `api` (Fastify, healthy), `caddy` — semua `127.0.0.1` |
 | Media | `/data/media` via Caddy `/media/*` (MinIO tidak tersedia publik) |
+| Backup | dump harian 01:00 WIB + WAL (`archive_mode=on`) + uji restore bulanan, alert ntfy; **offsite R2 belum aktif** |
 | Aplikasi | ✅ `GET /health` (DB + Redis) → 200 lewat `https://ruangdidik…/health`; `/api/*` → `api:3000`; SPA placeholder di `/` |
 
 **Jangan diubah tanpa alasan kuat:**
@@ -250,41 +251,45 @@ DNS: satu-satunya record proxied adalah `CNAME ruangdidik` → `<UUID>.cfargotun
 
 | Data | Metode | Frekuensi | Retensi |
 |---|---|---|---|
-| Database | `pg_dump -Fc` → `/data/backups/db/` | harian 01:00 | 14 hari lokal |
-| WAL | `archive_command` → `/data/wal/` | kontinu | sinkron tiap 5 menit |
-| Offsite | `rclone sync` DB+WAL → `r2:simos-backup` | tiap 15 menit | 30 hari |
+| Database | `pg_dump -Fc` → `/data/backups/db/` | harian 01:00 WIB | 14 hari lokal |
+| WAL | `archive_command` → `/data/wal/` | kontinu, `archive_timeout=300` | 2 GB terakhir (dipantau) |
+| Offsite | `rclone sync` DB → `r2:simos-backup/db` | tiap backup | 30 hari |
 | Media | `rclone sync /data/media` | mingguan | 30 hari |
-| Konfigurasi | `deploy/`, `Caddyfile`, `.env` (terenkripsi) | tiap perubahan | git |
+| Konfigurasi | `deploy/`, `compose.yml`, `.env.example` | tiap perubahan | git |
 
-RPO 15 menit, RTO 4 jam. **Uji restore bulanan** ke database scratch — backup yang tidak pernah diuji bukan backup.
+RPO 5 menit (WAL) / 24 jam (dump), RTO 4 jam.
 
 ```bash
-# restore uji (dijalankan di dalam container postgres)
-docker compose exec -T postgres createdb -U simos simos_restore
-docker compose exec -T postgres pg_restore -U simos -d simos_restore /backup/simos-YYYYMMDD.dump
-# jalankan query sanity: jumlah siswa, saldo jurnal, jumlah soal
-docker compose exec -T postgres dropdb -U simos simos_restore
+sudo bash deploy/ops/install-ops.sh    # pasang 3 timer + topik ntfy
+systemctl list-timers | grep simos
 ```
 
-`.env` tidak pernah masuk git; gunakan `.env.example`. Kredensial R2 disimpan di `/etc/rclone/rclone.conf` (mode 600).
+| Unit | Kapan | Isi |
+|---|---|---|
+| `simos-backup.timer` | 01:00 WIB | dump, verifikasi arsip (`pg_restore -l`), prune 14 hari, sync R2 |
+| `simos-health.timer` | tiap 15 menit | container, disk 85%/92%, SMART `/dev/sdb`, 2 connector, `/health` publik, umur backup, `pg_stat_archiver.failed_count`, ukuran `pg_wal` |
+| `simos-restore.timer` | tanggal 1, 03:00 WIB | pulihkan dump terbaru ke `simos_restore`, bandingkan jumlah tabel, lalu hapus |
+
+Semua skrip di `deploy/ops/`. Kegagalan mengirim notifikasi ke **ntfy.sh** dengan topik acak di `/etc/simos/alert.env` (mode 600); berlangganan lewat aplikasi ntfy. Tidak ada kredensial, tidak ada data siswa yang dikirim — hanya ringkasan kegagalan.
+
+**Restore manual** (kalau drill otomatis perlu ditelusuri):
+
+```bash
+docker compose exec -T postgres createdb -U simos simos_restore
+docker compose exec -T postgres pg_restore -U simos -d simos_restore /backup/db/simos-YYYYMMDD-HHMMSS.dump
+docker compose exec -T postgres psql -U simos -d simos_restore -tAc "select count(*) from information_schema.tables where table_schema='public'"
+docker compose exec -T postgres dropdb -U simos --force simos_restore
+```
+
+> **WAL tidak memberi perlindungan disk.** `archive_command` menyalin ke `/data/wal` di HDD yang sama; gunanya untuk PITR, bukan untuk bencana disk. Karena itu dump harian + R2 tetap jalur utama. `healthcheck.sh` memantau `pg_stat_archiver.failed_count` dan ukuran `pg_wal` supaya `archive_command` yang macet tidak mengisi disk sampai Postgres berhenti.
+
+**Kredensial R2** disimpan di `/etc/rclone/rclone.conf` (mode 600). Selama remote `r2:` belum ada, `backup.sh` tetap berjalan dan mencatat `offsite=lokal saja` — backup tidak gagal, hanya belum keluar dari server.
 
 ## 8. Monitoring minimal
 
-Tanpa stack Grafana dulu (hemat RAM). Cukup satu timer:
+Tidak ada Grafana/Prometheus. Satu timer `simos-health.timer` (15 menit) sudah mencakup: container sehat, disk 85% (peringatan) dan 92% (gagal), SMART HDD, jumlah connector tunnel, `/health` publik, umur backup terakhir, arsip WAL. Kegagalan juga terlihat di `systemctl --failed` dan `journalctl -u simos-health`.
 
-```bash
-# /usr/local/bin/simos-healthcheck
-#!/usr/bin/env bash
-set -euo pipefail
-fail=0
-curl -fsS --max-time 5 http://127.0.0.1:8080/health >/dev/null || fail=1
-[ "$(df --output=pcent /data | tail -1 | tr -dc 0-9)" -lt 85 ] || fail=1
-[ "$(df --output=pcent / | tail -1 | tr -dc 0-9)" -lt 85 ] || fail=1
-[ "$fail" -eq 0 ] || curl -fsS "https://api.telegram.org/bot$TG_TOKEN/sendMessage" \
-  -d chat_id="$TG_CHAT" -d text="SIMOS healthcheck GAGAL $(hostname) $(date -Is)"
-```
-
-Timer tiap 5 menit. Kredensial di `/etc/simos/healthcheck.env` (mode 600), dimuat lewat `EnvironmentFile=`. Alert yang wajib: `/health` gagal, disk > 85%, connector < 2, backup gagal, job rekonsiliasi gagal.
+Alert yang **belum** tercakup dan masih mengandalkan manusia: suhu CPU, UPS (belum ada), status domain/NS, dan sertifikat apex Jagoan.
 
 Sertifikat: `ruangdidik` memakai sertifikat edge Cloudflare (tidak perlu dikelola). Sertifikat Jagoan untuk apex berlaku s/d **15 Jan 2027** dan diperpanjang AutoSSL — pastikan tetap 200, karena apex DNS-only.
 

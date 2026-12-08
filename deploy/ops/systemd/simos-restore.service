@@ -1,0 +1,10 @@
+[Unit]
+Description=SIMOS uji restore bulanan
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/data/project
+EnvironmentFile=-/etc/simos/alert.env
+ExecStart=/usr/bin/bash /data/project/deploy/ops/restore-drill.sh

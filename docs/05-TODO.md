@@ -45,7 +45,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: `ss -tulpn` hanya loopback untuk 5432/6379/8080; `sudo ufw status`. → Docker 29.1.3, ufw aktif (22 dari LAN saja), sysctl terpasang, Caddy hanya `127.0.0.1:8080`. 5432/6379/8080 terverifikasi di T0.2.
 - [ ] **T0.9** Cloudflare Tunnel: `cloudflared tunnel create simos`, 2 connector systemd, `CNAME ruangdidik` proxied, backup harian + WAL ke R2, healthcheck timer.
   - Verifikasi: `cloudflared tunnel info simos` = 2 connector; `https://ruangdidik.mtsmaariftieng.sch.id/health` 200; `dig A mtsmaariftieng.sch.id` tetap `101.50.1.84`.
-  - Status: tunnel + 2 connector + CNAME + placeholder **selesai**; backup & healthcheck **menunggu Postgres** (T0.2).
+  - Status: tunnel + 2 connector + CNAME + placeholder **selesai**; backup harian + WAL archiving + healthcheck timer + uji restore **sudah dipasang** (`deploy/ops/`); **offsite R2 menunggu kredensial** (selama belum ada, `backup.sh` mencatat `offsite=lokal saja`).
 
 **Gate M0:** `pnpm lint typecheck test` hijau dari repo bersih.
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=SIMOS backup harian 01:00 WIB
+
+[Timer]
+OnCalendar=*-*-* 01:00:00 Asia/Jakarta
+Persistent=true
+RandomizedDelaySec=5m
+
+[Install]
+WantedBy=timers.target

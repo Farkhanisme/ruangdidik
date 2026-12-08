@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Pemeriksaan 15 menit: container, disk, SMART, tunnel, endpoint publik, backup, WAL.
+# Keluar dengan status 1 bila ada kegagalan, agar `systemctl --failed` ikut menandai.
+set -uo pipefail
+
+cd /data/project
+. deploy/ops/notify.sh
+
+fail=()
+warn=()
+
+psql_q() {
+  docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tAc \"$1\"" 2>/dev/null | tr -d '[:space:]'
+}
+
+# 1. Container harus jalan dan sehat.
+for svc in postgres redis api caddy; do
+  id=$(docker compose ps -q "$svc" 2>/dev/null)
+  if [ -z "$id" ]; then
+    fail+=("$svc tidak berjalan")
+    continue
+  fi
+  health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")
+  case "$health" in
+    healthy | none) ;;
+    *) fail+=("$svc status: $health") ;;
+  esac
+done
+
+# 2. Disk 85% dan 92%.
+for mnt in / /data; do
+  pct=$(df --output=pcent "$mnt" 2>/dev/null | tail -1 | tr -dc '0-9')
+  [ -n "$pct" ] || continue
+  if [ "$pct" -ge 92 ]; then fail+=("disk $mnt ${pct}%"); elif [ "$pct" -ge 85 ]; then warn+=("disk $mnt ${pct}%"); fi
+done
+
+# 3. SMART HDD (satu-satunya salinan media).
+if command -v smartctl > /dev/null; then
+  smartctl -H /dev/sdb 2>/dev/null | grep -q 'PASSED' || fail+=("SMART /dev/sdb bukan PASSED")
+fi
+
+# 4. Tunnel: 2 connector adalah target, 1 masih layak, 0 mati.
+up=0
+for c in a b; do systemctl is-active --quiet "simos-tunnel@$c" && up=$((up + 1)); done
+if [ "$up" -eq 0 ]; then fail+=("tunnel mati (0 connector)"); elif [ "$up" -eq 1 ]; then warn+=("tunnel 1 connector"); fi
+
+# 5. Endpoint publik.
+if ! curl -fsS -m 15 https://ruangdidik.mtsmaariftieng.sch.id/health 2>/dev/null | grep -q '"status":"ok"'; then
+  fail+=("health publik bukan ok")
+fi
+
+# 6. Backup terakhir < 26 jam.
+newest=$(find /data/backups/db -name 'simos-*.dump' -printf '%T@\n' 2>/dev/null | sort -rn | head -1 | cut -d. -f1)
+if [ -z "$newest" ]; then
+  fail+=("belum ada backup")
+elif [ $(( $(date +%s) - newest )) -gt 93600 ]; then
+  fail+=("backup terakhir > 26 jam")
+fi
+
+# 7. WAL: archive gagal atau pg_wal membengkak (tanda archive_command macet).
+arch_fail=$(psql_q "select failed_count from pg_stat_archiver")
+[ "${arch_fail:-0}" -gt 0 ] && warn+=("arsip WAL gagal: $arch_fail")
+wal_bytes=$(psql_q "select coalesce(sum(size),0) from pg_ls_waldir()")
+[ -n "$wal_bytes" ] && [ "$wal_bytes" -gt 2147483648 ] && fail+=("pg_wal $(numfmt --to=iec "$wal_bytes")")
+
+if [ ${#fail[@]} -gt 0 ] || [ ${#warn[@]} -gt 0 ]; then
+  body=$(printf '%s\n' "${fail[@]:-}" "${warn[@]:-}" | grep -v '^$')
+  title="SIMOS: ${#fail[@]} gagal, ${#warn[@]} peringatan"
+  [ ${#fail[@]} -gt 0 ] && notify "$title" "$body" urgent rotating_light || notify "$title" "$body" default warning
+  printf 'GAGAL:\n%s\nPERINGATAN:\n%s\n' "$(printf '%s\n' "${fail[@]:-}")" "$(printf '%s\n' "${warn[@]:-}")"
+fi
+
+[ ${#fail[@]} -eq 0 ] || exit 1
+echo "$(date -u +%FT%TZ) ok (${#warn[@]} peringatan)"

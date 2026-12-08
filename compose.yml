@@ -9,17 +9,29 @@ services:
     volumes:
       - /var/lib/simos/pg:/var/lib/postgresql/data
       - /data/backups:/backup:ro
+      - /data/wal:/data/wal
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-simos}
       POSTGRES_USER: ${POSTGRES_USER:-simos}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
-    command: >
-      postgres
-      -c shared_buffers=2GB
-      -c effective_cache_size=6GB
-      -c work_mem=16MB
-      -c maintenance_work_mem=256MB
-      -c max_connections=100
+    command:
+      - postgres
+      - -c
+      - shared_buffers=2GB
+      - -c
+      - effective_cache_size=6GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=100
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300
+      - -c
+      - 'archive_command=test ! -f /data/wal/%f && cp %p /data/wal/%f'
     shm_size: 1gb
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']

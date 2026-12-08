@@ -1,0 +1,9 @@
+[Unit]
+Description=SIMOS uji restore tanggal 1, 03:00 WIB
+
+[Timer]
+OnCalendar=*-*-01 03:00:00 Asia/Jakarta
+Persistent=true
+
+[Install]
+WantedBy=timers.target
