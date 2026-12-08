@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Backup harian: pg_dump -Fc, verifikasi arsip, prune 14 hari, sinkron ke R2 bila ada.
+# Backup harian: pg_dump -Fc, verifikasi arsip, prune lokal 14 hari, salin ke R2 (retensi 30 hari).
 set -euo pipefail
 
 cd /data/project
@@ -29,7 +29,9 @@ find /data/wal -name '0000*' -mtime +3 -delete
 
 offsite="lokal saja"
 if rclone listremotes 2>/dev/null | grep -qx 'r2:'; then
-  rclone sync "$dir" r2:simos-backup/db --quiet
+  # copy, bukan sync: sync akan menghapus dump di R2 saat prune lokal 14 hari berjalan.
+  rclone copy "$dir" r2:simos-backup/db --quiet
+  rclone delete --min-age 30d r2:simos-backup/db --quiet
   offsite="r2:simos-backup/db"
 fi
 

@@ -253,7 +253,7 @@ DNS: satu-satunya record proxied adalah `CNAME ruangdidik` → `<UUID>.cfargotun
 |---|---|---|---|
 | Database | `pg_dump -Fc` → `/data/backups/db/` | harian 01:00 WIB | 14 hari lokal |
 | WAL | `archive_command` → `/data/wal/` | kontinu, `archive_timeout=300` | 3 hari (dipangkas `backup.sh`) |
-| Offsite | `rclone sync` DB → `r2:simos-backup/db` | tiap backup | 30 hari |
+| Offsite | `rclone copy` DB → `r2:simos-backup/db` (+ `delete --min-age 30d`) | tiap backup | 30 hari |
 | Media | `rclone sync /data/media` | mingguan | 30 hari |
 | Konfigurasi | `deploy/`, `compose.yml`, `.env.example` | tiap perubahan | git |
 
@@ -266,7 +266,7 @@ systemctl list-timers | grep simos
 
 | Unit | Kapan | Isi |
 |---|---|---|
-| `simos-backup.timer` | 01:00 WIB | dump, verifikasi arsip (`pg_restore -l`), prune 14 hari, sync R2 |
+| `simos-backup.timer` | 01:00 WIB | dump, verifikasi arsip (`pg_restore -l`), prune lokal 14 hari, `copy` ke R2, prune R2 30 hari |
 | `simos-health.timer` | tiap 15 menit | container, disk 85%/92%, SMART `/dev/sdb`, 2 connector, `/health` publik, umur backup, `pg_stat_archiver.failed_count`, ukuran `pg_wal` |
 | `simos-restore.timer` | tanggal 1, 03:00 WIB | pulihkan dump terbaru ke `simos_restore`, bandingkan jumlah tabel, lalu hapus |
 
@@ -300,9 +300,13 @@ sudo bash deploy/ops/backup.sh     # baris terakhir harus offsite=r2:simos-backu
 
 Konfigurasi rclone ada di `/root/.config/rclone/rclone.conf` (mode 600). Kuota gratis R2 10 GB; dump saat ini < 1 MB.
 
+> **Pakai `copy`, jangan `sync`.** `sync` menghapus objek di R2 yang tidak ada di lokal, sehingga retensi offsite ikut turun ke 14 hari mengikuti prune lokal. `backup.sh` memakai `copy` lalu `rclone delete --min-age 30d` agar retensi offsite berdiri sendiri.
+
+> **rclone bawaan Ubuntu 26.04 (1.60.1) mencatat `NotImplemented 501` setiap upload ke R2** — itu bug versi, bukan config salah; upload tetap berhasil setelah retry. Ganti dengan rclone 1.76 dari `.deb` resmi (langkah di bawah). Selama masih 1.60.1, `sync` juga menolak menghapus apa pun karena dianggap ada IO error.
+
 ## 8. Monitoring minimal
 
-Tidak ada Grafana/Prometheus. Satu timer `simos-health.timer` (15 menit) sudah mencakup: container sehat, disk 85% (peringatan) dan 92% (gagal), SMART HDD, jumlah connector tunnel, `/health` publik, umur backup terakhir, arsip WAL. Kegagalan juga terlihat di `systemctl --failed` dan `journalctl -u simos-health`.
+Tidak ada Grafana/Prometheus. Satu timer `simos-health.timer` (15 menit) sudah mencakup: container sehat, disk 85% (peringatan) dan 92% (gagal), SMART HDD, jumlah connector tunnel, `/health` publik, umur backup lokal, keberadaan dump < 26 jam di R2, kegagalan `simos-backup.service`, arsip WAL. Kegagalan juga terlihat di `systemctl --failed` dan `journalctl -u simos-health`.
 
 Alert yang **belum** tercakup dan masih mengandalkan manusia: suhu CPU, UPS (belum ada), status domain/NS, dan sertifikat apex Jagoan.
 

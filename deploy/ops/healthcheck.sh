@@ -67,6 +67,13 @@ wal_bytes=$(psql_q "select coalesce(sum(size),0) from pg_ls_waldir()")
 archive_kb=$(du -sk /data/wal 2>/dev/null | cut -f1)
 [ -n "$archive_kb" ] && [ "$archive_kb" -gt 5242880 ] && warn+=("/data/wal $(numfmt --to=iec $((archive_kb * 1024)))")
 
+# 9. Backup terakhir benar-benar sampai ke R2, dan unit-nya tidak gagal.
+systemctl is-failed --quiet simos-backup.service && fail+=("simos-backup.service gagal terakhir kali")
+if rclone listremotes 2>/dev/null | grep -qx 'r2:'; then
+  offsite=$(rclone lsf r2:simos-backup/db --max-age 26h 2>/dev/null | wc -l)
+  [ "${offsite:-0}" -gt 0 ] || fail+=("R2 tidak punya dump < 26 jam")
+fi
+
 if [ ${#fail[@]} -gt 0 ] || [ ${#warn[@]} -gt 0 ]; then
   body=$(printf '%s\n' "${fail[@]:-}" "${warn[@]:-}" | grep -v '^$')
   title="SIMOS: ${#fail[@]} gagal, ${#warn[@]} peringatan"
