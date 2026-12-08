@@ -301,7 +301,7 @@ Role DB: `app_rw` (NOSUPERUSER, NOBYPASSRLS), `app_ro` untuk Python, `migrator` 
 
 - Password Argon2id; token JWT HS256 (rotasi secret 90 hari) atau RS256 bila multi-service.
 - Refresh token disimpan hash + device binding; rotasi setiap pemakaian; deteksi reuse → cabut semua.
-- Rate limit: login 5/menit per IP+username; IoT 60/menit per device; ujian answer 1/detik per participant.
+- Rate limit (Redis, fixed window 1 menit, fail closed): login 5/menit per IP+sekolah+username **dan** 300/menit per IP (longgar karena satu sekolah bisa berbagi satu IP publik); refresh 120/menit per IP; IoT 60/menit per device; ujian answer 1/detik per participant.
 - Validasi upload: MIME whitelist, ukuran maks (gambar soal 2 MB), scan antivirus opsional, nama file diacak.
 - Sanitasi rich text: subset tag (`b,i,u,sup,sub,br,p,img`), atribut `dir`; tidak ada script/iframe.
 - PII: log tidak memuat nama lengkap/NISN; hash untuk korelasi.

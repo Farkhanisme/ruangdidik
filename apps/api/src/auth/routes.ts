@@ -7,7 +7,7 @@ import { writeAudit } from '../audit.js';
 import { resolveSchoolId, withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import { isLocked, nextLockState } from './lock.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 import { withinLimit, type Counter } from './rate-limit.js';
 import {
   ACCESS_TTL_SECONDS,
@@ -19,8 +19,12 @@ import {
   type AccessClaims,
 } from './tokens.js';
 
-export const LOGIN_LIMIT = 5;
-const LOGIN_WINDOW_SECONDS = 60;
+const WINDOW_SECONDS = 60;
+const LOGIN_LIMIT = 5; // per IP + sekolah + username
+// Per IP saja: menahan satu IP menyemprot banyak username. Sengaja longgar —
+// satu sekolah bisa berbagi satu IP publik, dan 130 siswa login hampir bersamaan.
+const LOGIN_IP_LIMIT = 300;
+const REFRESH_LIMIT = 120;
 
 const loginBody = z.object({
   school: z.string().regex(/^[A-Za-z0-9]{3,8}$/),
@@ -34,8 +38,8 @@ export interface AuthDeps {
   pool: Pool;
   redis: Counter;
   secret: string;
-  /** Hanya untuk tes; default 5 percobaan per menit. */
-  loginLimit?: number;
+  /** Hanya untuk tes. */
+  limits?: { login?: number; loginIp?: number; refresh?: number };
 }
 
 interface RequestMeta {
@@ -53,6 +57,10 @@ interface UserRow {
   must_change_password: boolean;
 }
 
+// Username yang tidak ada tetap melewati Argon2 dengan hash umpan, agar waktu
+// respons tidak membocorkan akun mana yang terdaftar.
+const DUMMY_HASH = await hashPassword(randomUUID());
+
 const invalidCredentials = (): DomainError =>
   new DomainError('INVALID_CREDENTIALS', 'Kode sekolah, username, atau password salah', 401);
 
@@ -61,6 +69,9 @@ const invalidRefresh = (): DomainError =>
 
 const unauthorized = (): DomainError =>
   new DomainError('UNAUTHORIZED', 'Token tidak valid, kedaluwarsa, atau sesi sudah berakhir', 401);
+
+const tooMany = (): DomainError =>
+  new DomainError('TOO_MANY_REQUESTS', 'Terlalu banyak percobaan masuk', 429);
 
 function requestMeta(request: FastifyRequest): RequestMeta {
   const agent = request.headers['user-agent'];
@@ -104,41 +115,59 @@ async function issueSession(
   };
 }
 
-/** null = kredensial salah, digabung dengan kasus lain agar tidak membocorkan akun mana yang ada. */
-async function authenticate(client: PoolClient, secret: string, input: LoginInput) {
-  const now = new Date();
+async function findUser(client: PoolClient, username: string): Promise<UserRow | null> {
   const { rows } = await client.query<UserRow>(
     `select id, password_hash, status, failed_attempts, locked_until, full_name, must_change_password
        from users where username = $1`,
-    [input.username],
+    [username],
   );
-  const user = rows[0];
-  if (!user || user.status !== 'active' || isLocked(user.locked_until, now)) return null;
+  return rows[0] ?? null;
+}
 
-  // Argon2 dijalankan di dalam transaksi: menahan satu koneksi ~100 ms.
-  // shortcut: pindahkan verifikasi ke luar transaksi bila login jadi bottleneck.
-  if (!(await verifyPassword(input.password, user.password_hash))) {
-    const next = nextLockState(user.failed_attempts, now);
-    await client.query('update users set failed_attempts = $1, locked_until = $2 where id = $3', [
-      next.failedAttempts,
-      next.lockedUntil,
-      user.id,
-    ]);
-    return null;
+/** Hanya dipanggil setelah password terbukti salah, dan hanya untuk akun aktif. */
+async function recordFailure(
+  client: PoolClient,
+  input: { schoolId: string; user: UserRow; meta: RequestMeta },
+): Promise<void> {
+  const next = nextLockState(input.user.failed_attempts, new Date());
+  await client.query('update users set failed_attempts = $1, locked_until = $2 where id = $3', [
+    next.failedAttempts,
+    next.lockedUntil,
+    input.user.id,
+  ]);
+
+  // Kegagalan biasa hanya masuk log aplikasi (endpoint publik, tabel append-only).
+  // Lockout jarang dan berdampak, jadi layak diaudit permanen.
+  if (next.lockedUntil) {
+    await writeAudit(client, {
+      schoolId: input.schoolId,
+      actorUserId: input.user.id,
+      action: 'auth.lockout',
+      entityType: 'user',
+      entityId: input.user.id,
+      after: { lockedUntil: next.lockedUntil.toISOString() },
+      ...input.meta,
+    });
   }
+}
 
+async function startSession(
+  client: PoolClient,
+  secret: string,
+  input: { schoolId: string; username: string; user: UserRow; meta: RequestMeta },
+) {
   const session = await issueSession(client, secret, {
     schoolId: input.schoolId,
-    userId: user.id,
+    userId: input.user.id,
     meta: input.meta,
   });
   await client.query(
     'update users set failed_attempts = 0, locked_until = null, last_login_at = now() where id = $1',
-    [user.id],
+    [input.user.id],
   );
   await writeAudit(client, {
     schoolId: input.schoolId,
-    actorUserId: user.id,
+    actorUserId: input.user.id,
     action: 'auth.login',
     entityType: 'session',
     entityId: session.sessionId,
@@ -150,19 +179,12 @@ async function authenticate(client: PoolClient, secret: string, input: LoginInpu
     refreshToken: session.refreshToken,
     expiresIn: session.expiresIn,
     user: {
-      id: user.id,
+      id: input.user.id,
       username: input.username,
-      fullName: user.full_name,
-      mustChangePassword: user.must_change_password,
+      fullName: input.user.full_name,
+      mustChangePassword: input.user.must_change_password,
     },
   };
-}
-
-interface LoginInput {
-  schoolId: string;
-  username: string;
-  password: string;
-  meta: RequestMeta;
 }
 
 interface SessionRow {
@@ -266,28 +288,65 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
 
     const { school, username, password } = parsed.data;
     const meta = requestMeta(request);
-    const allowed = await withinLimit(
+    const limit = deps.limits ?? {};
+
+    const perAccount = await withinLimit(
       deps.redis,
       `login:${meta.ip}:${school}:${username}`,
-      deps.loginLimit ?? LOGIN_LIMIT,
-      LOGIN_WINDOW_SECONDS,
+      limit.login ?? LOGIN_LIMIT,
+      WINDOW_SECONDS,
     );
-    if (!allowed) {
-      throw new DomainError('TOO_MANY_REQUESTS', 'Terlalu banyak percobaan masuk', 429);
-    }
+    const perIp = await withinLimit(
+      deps.redis,
+      `login-ip:${meta.ip}`,
+      limit.loginIp ?? LOGIN_IP_LIMIT,
+      WINDOW_SECONDS,
+    );
+    if (!perAccount || !perIp) throw tooMany();
 
     const schoolId = await resolveSchoolId(deps.pool, school);
-    if (!schoolId) throw invalidCredentials();
+    if (!schoolId) {
+      await verifyPassword(password, DUMMY_HASH);
+      throw invalidCredentials();
+    }
+
+    const user = await withTenant(deps.pool, schoolId, (client) => findUser(client, username));
+    if (!user) {
+      await verifyPassword(password, DUMMY_HASH);
+      throw invalidCredentials();
+    }
+
+    // Argon2 di luar transaksi: tidak ada koneksi DB yang tertahan ~100 ms.
+    const valid = await verifyPassword(password, user.password_hash);
+    const usable = user.status === 'active' && !isLocked(user.locked_until, new Date());
+
+    if (!valid) {
+      if (usable) {
+        await withTenant(deps.pool, schoolId, (client) =>
+          recordFailure(client, { schoolId, user, meta }),
+        );
+      }
+      throw invalidCredentials();
+    }
+    if (!usable) throw invalidCredentials();
 
     const result = await withTenant(deps.pool, schoolId, (client) =>
-      authenticate(client, deps.secret, { schoolId, username, password, meta }),
+      startSession(client, deps.secret, { schoolId, username, user, meta }),
     );
-    if (!result) throw invalidCredentials();
 
     return reply.send({ data: result });
   });
 
   app.post('/v1/auth/refresh', async (request, reply) => {
+    const meta = requestMeta(request);
+    const allowed = await withinLimit(
+      deps.redis,
+      `refresh:${meta.ip}`,
+      deps.limits?.refresh ?? REFRESH_LIMIT,
+      WINDOW_SECONDS,
+    );
+    if (!allowed) throw tooMany();
+
     const parsed = refreshBody.safeParse(request.body);
     if (!parsed.success) throw invalidRefresh();
 
@@ -298,7 +357,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
       rotateRefresh(client, deps.secret, {
         schoolId: token.schoolId,
         hash: token.hash,
-        meta: requestMeta(request),
+        meta,
       }),
     );
     if (!result) throw invalidRefresh();

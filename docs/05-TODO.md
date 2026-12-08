@@ -58,7 +58,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T1.2** `withTenant()` + role DB `app_rw`/`app_ro`/`migrator`; RLS + policy untuk tabel M1.
   - Verifikasi: tes dua tenant (baca/tulis silang ditolak). → `withTenant()` di `apps/api/src/db.ts`, role `app_rw` (`0003_app_role.sql`, tanpa `BYPASSRLS`), API konek sebagai `app_rw`, `pnpm test:integration` 4 tes hijau (baca/tulis lintas tenant ditolak, tanpa konteks = 0 baris). `app_ro`/`migrator` belum dibuat.
 - [x] **T1.3** Auth: `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `GET /v1/me`; Argon2id; rotasi refresh; cabut sesi.
-  - Status: selesai. Argon2id 19 MiB/t=2; rate limit 5/menit per IP+sekolah+username (Redis, fail closed); lockout 5 gagal → 15 menit; access JWT HS256 15 menit; refresh opaque (SHA-256 di `sessions`, rotasi tiap pakai, reuse → cabut semua sesi + audit `auth.refresh_reused`); `me`/`logout` memeriksa `sessions.revoked_at` ke DB sehingga logout langsung berlaku. Tes: 28 unit + 19 integrasi; alur login→me→refresh→logout terbukti lewat Caddy. Login `platform_admin` (school_id NULL) menyusul di T1.5.
+  - Status: selesai. Argon2id 19 MiB/t=2 **di luar transaksi** (koneksi DB tidak tertahan saat hashing); rate limit login 5/menit per IP+sekolah+username + 300/menit per IP, refresh 120/menit per IP (Redis, fail closed); lockout 5 gagal → 15 menit + audit `auth.lockout` (kegagalan biasa hanya ke log, tidak ke `audit_logs`); access JWT HS256 15 menit; refresh opaque (SHA-256 di `sessions`, rotasi tiap pakai, reuse → cabut semua sesi + audit `auth.refresh_reused`); `me`/`logout` memeriksa `sessions.revoked_at` ke DB sehingga logout langsung berlaku; hash umpan menutup enumerasi akun lewat waktu respons. Tes: 28 unit + 21 integrasi; alur login→me→refresh→logout terbukti lewat Caddy. Login `platform_admin` (school_id NULL) menyusul di T1.5.
 - [ ] **T1.4** Middleware: verifikasi JWT, cek status sekolah, set konteks, `requestId`.
 - [ ] **T1.5** `platform_admin` seed + endpoint `POST /platform/schools`, `PATCH /platform/schools/:id/status`.
 - [x] **T1.6** Audit helper + ESLint rule melarang `pool.query` di modul domain.
@@ -242,7 +242,6 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## Backlog Setelah Rilis (tidak masuk gate)
 
-- **Rate limit `POST /v1/auth/refresh`** — saat ini hanya login yang dibatasi (5/menit per IP+sekolah+username); refresh belum, jadi token curian bisa dicoba berulang (dibatasi oleh rotasi + deteksi reuse, tapi tanpa batas laju).
-- **Batas rate limit per IP total** — login dibatasi per IP+username, sehingga penyerang bisa mengganti username dari satu IP.
-- **Audit login gagal** — sengaja belum ditulis karena `audit_logs` append-only dan login adalah endpoint tanpa autentikasi; perlu bersama monitoring/limit.
+- **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.
+- **Drill restore hanya membandingkan jumlah tabel**, bukan jumlah baris.
 - Esai & koreksi manual, rapor, jadwal pelajaran, payment gateway, portal pendaftaran mandiri, anti-spoof biometrik, analitik lanjutan, aplikasi guru native.

@@ -40,10 +40,29 @@ const apps = {
   normal: buildApp({ db, redis }),
   lock: buildApp({ db, redis }),
   rate: buildApp({ db, redis }),
+  ip: buildApp({ db, redis }),
+  refresh: buildApp({ db, redis }),
 };
 registerAuthRoutes(apps.normal, { pool: db, redis, secret: SECRET });
-registerAuthRoutes(apps.lock, { pool: db, redis, secret: SECRET, loginLimit: 1000 });
-registerAuthRoutes(apps.rate, { pool: db, redis, secret: SECRET, loginLimit: 2 });
+registerAuthRoutes(apps.lock, {
+  pool: db,
+  redis,
+  secret: SECRET,
+  limits: { login: 1000, loginIp: 1000 },
+});
+registerAuthRoutes(apps.rate, { pool: db, redis, secret: SECRET, limits: { login: 2 } });
+registerAuthRoutes(apps.ip, {
+  pool: db,
+  redis,
+  secret: SECRET,
+  limits: { login: 1000, loginIp: 2 },
+});
+registerAuthRoutes(apps.refresh, {
+  pool: db,
+  redis,
+  secret: SECRET,
+  limits: { refresh: 2 },
+});
 
 const login = (app: (typeof apps)['normal'], user: string, password = PASSWORD, school = code) =>
   app.inject({
@@ -64,6 +83,10 @@ let schoolId: string;
 let suspendedId: string;
 
 beforeAll(async () => {
+  // Hitungan rate limit bertahan 60 detik; bersihkan IP tetap yang dipakai tes
+  // agar run berulang tidak saling mewarisi batas.
+  await redis.del('login-ip:203.0.113.9', 'refresh:203.0.113.10');
+
   const hash = await hashPassword(PASSWORD);
 
   schoolId = (
@@ -141,6 +164,13 @@ describe('POST /v1/auth/login', () => {
       username.wrong,
     ]);
     expect(user.rows[0].failed_attempts).toBe(1);
+
+    // Kegagalan biasa tidak menulis audit_logs (tabel append-only, endpoint publik).
+    const audit = await owner.query(
+      'select count(*)::int as n from audit_logs where actor_user_id in (select id from users where username = $1)',
+      [username.wrong],
+    );
+    expect(audit.rows[0].n).toBe(0);
   });
 
   it('mengunci akun setelah 5 percobaan gagal', async () => {
@@ -155,6 +185,13 @@ describe('POST /v1/auth/login', () => {
       username.lock,
     ]);
     expect(user.rows[0].locked_until).not.toBeNull();
+
+    // Lockout jarang dan berdampak, jadi harus terekam permanen.
+    const audit = await owner.query(
+      "select count(*)::int as n from audit_logs where action = 'auth.lockout' and actor_user_id in (select id from users where username = $1)",
+      [username.lock],
+    );
+    expect(audit.rows[0].n).toBe(1);
   });
 
   it('menolak sekolah yang tidak ada atau tidak aktif', async () => {
@@ -169,6 +206,20 @@ describe('POST /v1/auth/login', () => {
     const third = await login(apps.rate, username.rate, 'salah');
     expect(third.statusCode).toBe(429);
     expect(third.json().error.code).toBe('TOO_MANY_REQUESTS');
+  });
+
+  it('membatasi total percobaan per IP walau username berganti-ganti', async () => {
+    const attempt = (user: string) =>
+      apps.ip.inject({
+        method: 'POST',
+        url: '/v1/auth/login',
+        remoteAddress: '203.0.113.9',
+        payload: { school: code, username: user, password: 'salah' },
+      });
+
+    expect((await attempt(username.ok)).statusCode).toBe(401);
+    expect((await attempt(username.wrong)).statusCode).toBe(401);
+    expect((await attempt(username.lock)).statusCode).toBe(429);
   });
 
   it('menolak body yang tidak valid', async () => {
@@ -227,6 +278,20 @@ describe('refresh, me, logout', () => {
       [schoolId],
     );
     expect(audit.rows[0].n).toBeGreaterThan(0);
+  });
+
+  it('membatasi laju refresh per IP', async () => {
+    const call = () =>
+      apps.refresh.inject({
+        method: 'POST',
+        url: '/v1/auth/refresh',
+        remoteAddress: '203.0.113.10',
+        payload: { refreshToken: 'bukan-token' },
+      });
+
+    expect((await call()).statusCode).toBe(401);
+    expect((await call()).statusCode).toBe(401);
+    expect((await call()).statusCode).toBe(429);
   });
 
   it('menolak token akses palsu dan refresh token rusak', async () => {
