@@ -12,13 +12,16 @@ newest=$(find /data/backups/db -name 'simos-*.dump' -printf '%f\n' 2>/dev/null |
 in_pg() { docker compose exec -T postgres sh -c "$1"; }
 drop_scratch() { in_pg "dropdb -U \"\$POSTGRES_USER\" --if-exists --force $scratch" > /dev/null 2>&1 || true; }
 
+# Log per-run: file tetap di /tmp akan dimiliki root saat dijalankan systemd,
+# dan run manual sebagai user lain langsung gagal menulis.
+log=$(mktemp)
 drop_scratch
-trap drop_scratch EXIT
+trap 'drop_scratch; rm -f "$log"' EXIT
 
 if ! { in_pg "createdb -U \"\$POSTGRES_USER\" $scratch" &&
-  in_pg "pg_restore -U \"\$POSTGRES_USER\" -d $scratch /backup/db/$newest"; } > /tmp/restore-drill.log 2>&1; then
-  notify "SIMOS restore GAGAL" "pg_restore gagal untuk $newest, lihat /tmp/restore-drill.log" urgent rotating_light
-  echo "GAGAL: pg_restore gagal (lihat /tmp/restore-drill.log)"
+  in_pg "pg_restore -U \"\$POSTGRES_USER\" -d $scratch /backup/db/$newest"; } > "$log" 2>&1; then
+  notify "SIMOS restore GAGAL" "pg_restore gagal untuk $newest, lihat $log" urgent rotating_light
+  echo "GAGAL: pg_restore gagal (lihat $log)"
   exit 1
 fi
 

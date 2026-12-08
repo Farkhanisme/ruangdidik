@@ -23,6 +23,13 @@ grant select, insert, update, delete on all tables in schema public to app_rw;
 grant usage, select on all sequences in schema public to app_rw;
 alter default privileges in schema public grant select, insert, update, delete on tables to app_rw;
 alter default privileges in schema public grant usage, select on sequences to app_rw;
+
+-- Audit log tetap append-only, termasuk setelah pemulihan dump.
+do $$ begin
+  if to_regclass('public.audit_logs') is not null then
+    revoke update, delete on audit_logs from app_rw;
+  end if;
+end $$;
 SQL
   printf "alter role app_rw with password '%s';\n" "$APP_RW_PASSWORD"
 } | docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \

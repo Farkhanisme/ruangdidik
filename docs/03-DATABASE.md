@@ -1031,6 +1031,8 @@ create policy users_platform on users
 Catatan:
 - `nullif(current_setting('app.school_id', true), '')` dipakai agar konteks yang belum diset menghasilkan `NULL` (nol baris), bukan error cast. Koneksi tanpa konteks tidak pernah melihat data.
 - Role runtime `app_rw` **tidak** memiliki `BYPASSRLS`; owner tabel (`simos`) adalah superuser dan menembus RLS, jadi API dilarang memakai kredensial owner.
+- `audit_logs` **append-only** untuk `app_rw`: `REVOKE UPDATE, DELETE` (migrasi `0004`, diulang oleh `deploy/set-app-role.sh` setelah restore). `actor_user_id` memakai `on delete set null` agar jejak tidak hilang saat user dihapus.
+- `sessions`, `audit_logs`, `outbox_events` membawa `school_id` NULL untuk konteks platform; policy `*_platform` hanya aktif saat `app.role = 'platform_admin'`.
 - `credential_sequences`, `document_sequences` ikut RLS.
 - Tabel anak (`question_options`, `exam_questions`, `exam_classes`) membawa `school_id` denormalisasi + RLS (wajib diisi dari parent; composite FK `(school_id, parent_id)` disarankan) agar kunci jawaban tidak bisa dibaca lintas tenant.
 - `sessions` dan `device_tokens` membawa `school_id` (NULL untuk platform) + RLS; refresh token tidak boleh terbaca tenant lain.

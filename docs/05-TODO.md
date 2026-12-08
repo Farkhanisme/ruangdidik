@@ -53,8 +53,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M1 — Tenant, Auth, RLS (Minggu 1–2)
 
-- [ ] **T1.1** Migrasi `0002_tenancy.sql`: `schools`, `users`, `sessions`, `audit_logs`, `outbox_events`.
-  - Status: `schools` + `users` selesai (`db/migrations/0002_tenancy.sql`, RLS + policy tenant/platform, unique `(school_id, username)`). `sessions`, `audit_logs`, `outbox_events` belum.
+- [x] **T1.1** Migrasi `0002_tenancy.sql`: `schools`, `users`, `sessions`, `audit_logs`, `outbox_events`.
+  - Status: `0002_tenancy.sql` (`schools`, `users`) + `0004_auth_audit_outbox.sql` (`sessions`, `audit_logs`, `outbox_events`) — semua RLS `force` + policy tenant/platform. `audit_logs` append-only untuk `app_rw` (`revoke update, delete`). Tes integrasi 7 hijau.
 - [ ] **T1.2** `withTenant()` + role DB `app_rw`/`app_ro`/`migrator`; RLS + policy untuk tabel M1.
   - Verifikasi: tes dua tenant (baca/tulis silang ditolak). → `withTenant()` di `apps/api/src/db.ts`, role `app_rw` (`0003_app_role.sql`, tanpa `BYPASSRLS`), API konek sebagai `app_rw`, `pnpm test:integration` 4 tes hijau (baca/tulis lintas tenant ditolak, tanpa konteks = 0 baris). `app_ro`/`migrator` belum dibuat.
 - [ ] **T1.3** Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`; Argon2id; rotasi refresh; cabut sesi.

@@ -303,6 +303,8 @@ Semua skrip di `deploy/ops/`. Kegagalan mengirim notifikasi ke **ntfy.sh** denga
 
 > **Urutan DR yang benar:** jalankan `sudo bash deploy/set-app-role.sh` **sebelum** `pg_restore`. `pg_dump` tidak menyertakan role (katalog `pg_authid` bersifat level cluster), padahal dump memuat `GRANT ... TO app_rw` yang gagal bila role belum ada. Drill otomatis memulihkan ke cluster yang sama, tempat role sudah ada, jadi drill **tidak** menguji langkah ini. Hal yang sama berlaku untuk `.env` yang dipulihkan dari backup: password `app_rw` diselaraskan ulang oleh skrip itu.
 
+> **Kalau drill melaporkan `live=6 restore=0`,** itu bukan restore rusak: dump terbaru lebih tua daripada skema. Jalankan `sudo bash deploy/ops/backup.sh` lebih dulu, lalu drill lagi. Log drill memakai `mktemp`, jadi aman dijalankan manual maupun oleh systemd.
+
 ```bash
 docker compose exec -T postgres createdb -U simos simos_restore
 docker compose exec -T postgres pg_restore -U simos -d simos_restore /backup/db/simos-YYYYMMDD-HHMMSS.dump
