@@ -1,6 +1,6 @@
 # Design System: Manajemen & Operasional Sekolah Multi-Tenant
 
-Dec 8, 2026 · @Farkhan
+Dec 8, 2026 · @Farkhan · rev. 2 (diselaraskan dengan implementasi M1)
 
 Satu set token semantik dipakai bersama oleh React (web back-office) dan Flutter (mobile): hijau emerald sebagai warna aksi, netral slate, status yang selalu berupa **ikon + label + warna**, dan angka tabular.
 
@@ -14,14 +14,15 @@ Satu set token semantik dipakai bersama oleh React (web back-office) dan Flutter
 | Aksi uang dan ujian harus tegas | Konfirmasi menampilkan ringkasan: siapa, berapa, dari mana, ke mana. |
 | Jujur soal sinkronisasi | "Tersimpan di perangkat" dan "Terkirim ke server" adalah dua status berbeda. |
 | Tenang saat ujian | Tanpa dekorasi, notifikasi promosi, atau animasi yang berulang. |
+| Uang tidak pernah pecahan | Rupiah tidak punya sen. Nominal ditolak bila bukan integer, bukan dibulatkan diam-diam. |
 
 Asumsi yang dipakai, ubah bila berbeda:
 
-- Bahasa antarmuka Indonesia (`id-ID`), mata uang Rupiah disimpan sebagai bilangan bulat.
+- Bahasa antarmuka Indonesia (`id-ID`). Rupiah selalu **bilangan bulat** (tanpa sen): input, API, dan tampilan memakai integer. DB mengikuti aturan proyek `numeric(18,2)`, tetapi semua nilai wajib bulat (`.00`).
 - Waktu mengikuti zona sekolah (WIB, WITA, atau WIT) dan labelnya ditampilkan pada jadwal ujian.
 - Waktu ujian ditentukan server. Timer di perangkat hanya tampilan.
 - Web memakai Tailwind CSS + Radix UI, Flutter memakai Material 3 dengan `ThemeExtension`.
-- Font Inter di kedua platform, dibundel di aplikasi agar tetap tampil saat offline.
+- Font Inter untuk teks Latin dan **Noto Naskh Arabic** untuk teks Arab, keduanya dibundel agar tetap tampil saat offline. Arab tidak boleh dirender dengan Inter (tidak punya glyph Arab).
 
 ## 1. Warna
 
@@ -42,17 +43,29 @@ Komponen hanya boleh memakai token semantik. Token primitive hanya dirujuk oleh 
 | `bg.surface` | #FFFFFF | #111A2E | Kartu, tabel |
 | `bg.raised` | #FFFFFF | #1A2540 | Modal, menu, popover |
 | `bg.subtle` | #F1F5F9 | #1F2A40 | Header tabel, hover |
+| `bg.disabled` | #E2E8F0 | #1F2A40 | Latar kontrol nonaktif |
+| `skeleton.base` | #E2E8F0 | #1F2A40 | Kerangka saat memuat |
+| `skeleton.highlight` | #F1F5F9 | #26324A | Kilau skeleton |
+| `overlay.scrim` | #0F172A99 | #00000099 | Latar modal, sheet, lightbox |
+| `selection.bg` | #D1FAE5 | #064E3B | Teks terpilih |
 | `text.primary` | #0F172A | #F1F5F9 | Isi utama |
 | `text.secondary` | #475569 | #CBD5E1 | Label, metadata |
 | `text.muted` | #64748B | #94A3B8 | Hint. Di light, jangan di atas `bg.subtle` |
+| `text.danger` | #B91C1C | #FCA5A5 | Pesan error form, teks destruktif |
+| `text.disabled` | #94A3B8 | #64748B | Teks kontrol nonaktif |
 | `border.default` | #E2E8F0 | #26324A | Pemisah dekoratif |
 | `border.control` | #7C8AA0 | #64748B | Tepi input, checkbox, radio |
+| `border.danger` | #DC2626 | #F87171 | Tepi input tidak valid |
+| `border.disabled` | #CBD5E1 | #334155 | Tepi kontrol nonaktif |
 | `action.primary` | #047857 | #34D399 | Tombol utama, tautan |
-| `action.primaryHover` | #065F46 | #6EE7B7 | Hover dan pressed |
+| `action.primaryHover` | #065F46 | #6EE7B7 | Hover |
+| `action.primaryPressed` | #064E3B | #A7F3D0 | Sedang ditekan |
 | `action.onPrimary` | #FFFFFF | #0B1220 | Teks di atas aksi primer |
 | `action.danger` | #B91C1C | #F87171 | Tombol destruktif |
 | `action.onDanger` | #FFFFFF | #0B1220 | Teks di atas tombol destruktif |
 | `focus.ring` | #059669 | #6EE7B7 | Cincin fokus |
+
+Nilai 8 digit ditulis sebagai CSS `#RRGGBBAA`; di Flutter menjadi `0xAARRGGBB` (mis. `overlay.scrim` light = `0x990F172A`).
 
 ### 1.3 Semantic: tone status
 
@@ -101,10 +114,27 @@ Kode status di bawah adalah usulan. Samakan dengan enum backend, lalu petakan di
 | Sinkron ujian | `queued_offline` | Offline, antre kirim | warning | cloud-off |
 | Sinkron ujian | `synced` | Terkirim ke server | success | cloud-check |
 | Sinkron ujian | `sync_failed` | Gagal kirim | danger | triangle-alert |
-| Sekolah | `trial` | Uji coba | info | flask-conical |
 | Sekolah | `active` | Aktif | success | circle-check |
-| Sekolah | `past_due` | Tagihan tertunggak | warning | alarm-clock |
 | Sekolah | `suspended` | Ditangguhkan | danger | pause |
+| Sekolah | `archived` | Diarsipkan | neutral | archive |
+| Langganan | `trial` | Uji coba | info | flask-conical |
+| Langganan | `past_due` | Tagihan tertunggak | warning | alarm-clock |
+
+Catatan: enum `schools.status` di DB hanya `active`, `suspended`, `archived`. `trial` dan `past_due` **bukan** nilai enum; keduanya diturunkan dari `plan` dan `subscription_end` (mis. `trial` bila `plan = 'trial'`, `past_due` bila `subscription_end < hari ini`). API cukup mengirim status turunan itu sebagai badge langganan, bukan mengubah `status` sekolah.
+
+### 1.5 Palet data (grafik dashboard)
+
+| Token | Light | Dark |
+| --- | --- | --- |
+| `chart.1` | #047857 | #34D399 |
+| `chart.2` | #0369A1 | #7DD3FC |
+| `chart.3` | #B45309 | #FCD34D |
+| `chart.4` | #6D28D9 | #C4B5FD |
+| `chart.5` | #BE123C | #FDA4AF |
+| `chart.6` | #475569 | #CBD5E1 |
+
+- Seri wajib punya label langsung atau legenda; warna tidak boleh menjadi satu-satunya pembeda.
+- Tone status tidak dipakai sebagai warna seri grafik agar status dan data tidak tertukar.
 
 ## 2. Tipografi, spacing, dan elevation
 
@@ -123,14 +153,15 @@ Ukuran dalam px (web, ditulis sebagai rem) dan sp (Flutter), format ukuran/line-
 | `label` | 13/16 | 14/20 | 500 | Label form, tombol |
 | `caption` | 12/16 | 12/16 | 400 | Metadata, hint |
 | `timer` | 20/24 | 24/28 | 700 | Countdown |
+| `mono` | 13/20 | 14/20 | 500 | Password sementara, nomor kuitansi, kode pengumpulan |
 
-Weight yang dibundel hanya 400, 500, 600, 700.
+Weight yang dibundel hanya 400, 500, 600, 700. `mono` memakai JetBrains Mono (dibundel); jangan memakai font sistem yang berbeda antara web dan Flutter. `timer` juga memakai `tabular-nums`.
 
 ### 2.2 Aturan angka dan tanggal
 
 | Data | Format | Perataan |
 | --- | --- | --- |
-| Nominal | `Rp1.250.000`, negatif `−Rp50.000` (tanda minus, bukan kurung) | Kanan |
+| Nominal (integer) | `Rp1.250.000`, negatif `−Rp50.000` (tanda minus, bukan kurung); tanpa desimal | Kanan |
 | Mutasi jurnal | Kolom Debit dan Kredit terpisah, sel kosong diisi `–` | Kanan |
 | Saldo pinjaman | Sisa ditebalkan, pokok sebagai teks sekunder | Kanan |
 | Nilai ujian | `87,50` dengan desimal tetap | Kanan di tabel |
@@ -141,6 +172,8 @@ Weight yang dibundel hanya 400, 500, 600, 700.
 - Web: `font-variant-numeric: tabular-nums` (kelas `tabular-nums`).
 - Flutter: `fontFeatures: [FontFeature.tabularFigures()]`.
 - Nominal tidak boleh dipotong dengan elipsis atau disingkat di tabel, jurnal, dan kuitansi. Singkatan `Rp1,2 jt` hanya untuk grafik.
+- **Rupiah selalu bulat.** Tidak ada sen di domain, API, maupun UI. DB memakai `numeric(18,2)` sesuai aturan proyek, tetapi semua nilai wajib berakhiran `.00`; API mengirim integer dan menolak nilai pecahan (`400 VALIDATION_ERROR`), tidak membulatkannya. Formatter melempar error bila menerima bukan integer.
+- Jangan mengalikan atau membagi nominal dengan float di klien. Aritmetika uang terjadi di server.
 
 ### 2.3 Spacing
 
@@ -188,6 +221,16 @@ Di dark mode, kedalaman ditunjukkan oleh `bg.raised` dan border, bukan bayangan.
 - Ikon: Lucide (`lucide-react`, `lucide_icons_flutter`), ukuran 16, 20, 24. Pastikan nama ikon tersedia di versi paket yang dipasang.
 - Durasi: `fast` 120 ms, `base` 200 ms, `slow` 300 ms, easing ease-out. Hormati `prefers-reduced-motion` dan `MediaQuery.disableAnimations`.
 
+### 2.6 Teks Arab dan arah baca
+
+Soal, stimulus, dan opsi bisa berbahasa Arab. Ini bukan kasus tepi — harus diuji sejak komponen pertama.
+
+- Setiap blok teks soal memakai arah otomatis: web `dir="auto"`, Flutter mendeteksi arah per blok (bukan memaksa LTR satu halaman) dan meratakan ke `start`.
+- Font Arab memakai Noto Naskh Arabic; jangan memaksa Inter pada teks Arab. Campur Latin/Arab memakai fallback berurutan, bukan font tunggal.
+- Label opsi `A.`–`D.`, angka, dan istilah Latin tetap LTR di dalam kalimat Arab; jangan membalik tanda baca atau urutan opsi.
+- Teks Arab tidak boleh dipotong dengan elipsis di dalam soal; biarkan membungkus. Untuk pratinjau di tabel, potong per kata dengan tanda baca yang benar.
+- Uji render dengan soal campuran Arab–Latin di web dan Flutter sebelum T4.7 (editor soal).
+
 ## 3. Komponen inti dan pola UI
 
 ### 3.1 Dasar
@@ -229,7 +272,8 @@ Pola field: label di atas, kontrol, lalu hint atau pesan error. Tandai field ops
 
 Dipakai setelah onboarding siswa atau wali murid.
 
-- Isi: nama, peran, username ber-prefix (contoh `smpn1-s-240117`), password sementara dalam font monospace, nama dan logo sekolah.
+- Isi: nama, peran, **kode sekolah**, username ber-prefix (contoh `smpn1-s-240117`), password sementara dalam font `mono`, nama dan logo sekolah, serta URL aplikasi atau QR ke halaman login.
+- Kode sekolah wajib ada: login memerlukan `school` + `username` + password, jadi kartu tanpa kode sekolah tidak bisa dipakai.
 - Hindari karakter mirip (`0 O 1 l I`) pada password yang dibuat otomatis.
 - Aksi: Salin username, Salin password, Salin keduanya, Cetak (satu kartu atau massal per A4).
 - Peringatan tetap: "Password hanya ditampilkan sekali. Salin atau cetak sebelum menutup."
@@ -275,6 +319,23 @@ Isi wajib dialog keuangan:
 
 Tombol konfirmasi menyebut nominal, contoh "Catat Pinjaman Rp2.000.000". Kirim dengan idempotency key agar klik ganda tidak mencatat dua kali.
 
+### 3.7 Layar autentikasi
+
+Login memakai tiga field: **kode sekolah** (3–8 alfanumerik), **username**, dan **password**. Jangan menebak sekolah dari subdomain — satu aplikasi melayani banyak sekolah.
+
+| Kondisi | Tampilan |
+| --- | --- |
+| `401 INVALID_CREDENTIALS` | "Kode sekolah, username, atau password salah." Jangan membedakan mana yang salah. |
+| `429 TOO_MANY_REQUESTS` | "Terlalu banyak percobaan. Coba lagi dalam 1 menit." Tombol nonaktif sementara. |
+| `403 SCHOOL_SUSPENDED` | "Sekolah sedang ditangguhkan. Hubungi admin sekolah." |
+| `mustChangePassword = true` | Setelah login, paksa layar ganti password sebelum AppShell; tidak bisa dilewati. |
+| Offline | "Butuh koneksi untuk masuk." Jangan mengizinkan login offline. |
+
+- Password memakai show/hide, `autocomplete="current-password"` (login) dan `new-password` (ganti password); jangan memblokir paste.
+- Ganti password: password baru minimal 12 karakter, konfirmasi, indikator kekuatan sederhana; setelah sukses semua sesi lain dicabut.
+- Fokus otomatis ke field pertama yang kosong; error validasi di bawah field memakai `text.danger` + ikon.
+- Setelah login, simpan token di penyimpanan aman (Flutter `flutter_secure_storage`), bukan `localStorage`; refresh token tidak pernah ditampilkan di UI.
+
 ## 4. Pola khusus Flutter
 
 ### 4.1 Ujian siswa (prioritas 1)
@@ -305,14 +366,23 @@ Alur: Daftar ujian → Instruksi dan cek kesiapan → Pengerjaan → Tinjau → 
 | `ExamListCard` | Mapel, jadwal + zona, durasi, jumlah soal, status: Akan datang, Bisa dimulai, Sedang dikerjakan, Terkumpul, Terlewat. |
 | `ExamHeader` | Timer netral; `warning` pada 5 menit; `danger` pada 1 menit. Disertai ikon dan pengumuman screen reader di ambang itu saja. |
 | `QuestionNavigator` | Bottom sheet grid, sel 48 dp. Terjawab = terisi; kosong = garis tepi; ragu = ikon bendera; aktif = cincin tebal. Ada legenda dan jumlah. |
-| `ChoiceOption` | Seluruh baris bisa diketuk, tinggi minimal 56 dp, terpilih = border 2 dp + radio terisi. Mendukung teks panjang dan gambar. |
-| `EssayAnswer` | Area teks yang membesar, hitung kata, simpan lokal 500 ms setelah berhenti mengetik dan saat pindah soal atau app ke latar. |
+| `ChoiceOption` | Seluruh baris bisa diketuk, tinggi minimal 56 dp, terpilih = border 2 dp + radio terisi. Mendukung teks panjang, gambar, dan teks Arab RTL. |
+| `QuestionImage` | Ketuk untuk lightbox: pinch/zoom, pan, tombol tutup 48 dp, alt text dari soal. Gambar di-cache offline; tampilkan skeleton selama memuat. |
+| `FlagButton` | Tombol "Ragu" per soal. Status disimpan di SQLite lokal dan ikut disinkronkan (`exam_answers.is_flagged`); menandai ragu tidak mengubah jawaban. |
 | `SyncIndicator` | Selalu terlihat, ikon + teks + waktu terakhir terkirim. |
 | `OfflineBanner` | "Offline. Jawaban aman di perangkat dan akan dikirim saat tersambung." Hanya tampil bila penyimpanan lokal memang berhasil. |
 
 Urutan status simpan:
 
-&#91;embedded content: status simpan jawaban ujian\]
+| Dari | Ke | Syarat |
+| --- | --- | --- |
+| `saving` | `saved_local` | SQLite lokal sudah commit |
+| `saved_local` | `queued_offline` | perangkat tidak online; jawaban masuk antrean |
+| `saved_local` / `queued_offline` | `synced` | server mengonfirmasi revisi yang sama |
+| `queued_offline` | `sync_failed` | kiriman gagal setelah backoff; tetap di antrean |
+| `sync_failed` | `synced` | percobaan berikutnya berhasil |
+
+`saving` tidak pernah menjadi status akhir. `synced` hanya boleh tampil setelah server mengonfirmasi, bukan setelah request dikirim.
 
 Panah dari perangkat ke server hanya dianggap selesai setelah server mengonfirmasi. Setiap jawaban membawa nomor revisi agar kiriman lama tidak menimpa yang baru.
 
@@ -342,6 +412,16 @@ Panah dari perangkat ke server hanya dianggap selesai setelah server mengonfirma
 | `ReceiptView` | Nomor kuitansi, sekolah, siswa, rincian, petugas TU, tanggal; unduh dan bagikan PDF. |
 
 Saat anak diganti, kosongkan data lama dan tampilkan skeleton supaya data dua anak tidak tercampur. Simpan cache per `tenantId` + `studentId`. Data offline diberi label "Terakhir diperbarui 08 Des, 07:10". Pembayaran dilakukan lewat TU, jadi layar tagihan menampilkan petunjuk bayar di TU, bukan tombol "Bayar".
+
+### 4.3 Perangkat absensi (LCD 20×4)
+
+LCD karakter tidak menampilkan grafik, warna, atau Arab. Aturan konten:
+
+- Maksimum 20 karakter per baris, 4 baris; ASCII saja (tanpa aksen/emoji). Nama panjang dipotong dengan elipsis di akhir.
+- Baris 1 status (`SCAN KARTU`, `HADIR`, `TERLAMBAT`, `TIDAK DIKENAL`), baris 2 nama (maks 20), baris 3 kelas + jam server, baris 4 pesan atau aksi.
+- Jangan mengandalkan warna LED saja; status juga ditulis sebagai teks.
+- Pesan galat jaringan: `OFFLINE - TERSIMPAN` dan jumlah antrean, bukan kode internal.
+- Jam di LCD memakai waktu server (zona sekolah), bukan jam perangkat.
 
 ## 5. Aksesibilitas dan multi-tenant
 
@@ -394,9 +474,20 @@ Sekolah hanya memasukkan satu warna (`brandSeed`). Sistem menurunkan token aksi:
 }
 ```
 
+- Pemetaan ke skema: `tenantId` → `schools.id`, `name` → `name`, `shortName` → `short_name` (**belum ada**), `usernamePrefix` → `username_prefix` (**belum ada**), `logoUrl` → `/media/<file>` dari `logo_media_id`, `brandSeed` → `brand_seed` (**belum ada**), `timezone` → `timezone`. Tiga kolom baru ditambahkan pada migrasi T2.1; sebelum itu tema per sekolah belum bisa disimpan, jadi jangan membangun UI yang mengasumsikannya sudah ada.
 - Logo: SVG atau PNG transparan, diperiksa dan disanitasi saat unggah. Fallback berupa inisial.
 - Isolasi: nama sekolah selalu terlihat di shell; cache, penyimpanan lokal, dan antrean offline diberi kunci per `tenantId`; ganti tenant atau logout membersihkan tema dan data.
 - Antrean jawaban ujian yang belum terkirim tidak boleh ikut terhapus saat logout. Peringatkan dan tahan logout.
+
+### 5.4 Cetak
+
+Kuitansi dan kartu kredensial selalu memakai tema terang, juga saat aplikasi dark mode.
+
+- A4, margin 12 mm; konten tidak boleh terpotong saat "print to PDF".
+- Hitam di atas putih; jangan mengandalkan warna status. Sertakan label teks dan ikon.
+- QR minimal 20×20 mm dan tetap terbaca setelah difotokopi.
+- Kartu kredensial massal: 2×4 per A4, garis potong tipis, password dalam `mono` minimal 10 pt.
+- Uji cetak grayscale sebelum rilis; jangan mencetak password ke log atau analytics.
 
 ## 6. Panduan implementasi
 
@@ -473,11 +564,15 @@ Aturan arah impor: `features` boleh memakai `components`/`design`, tidak sebalik
 ```
 
 ```ts
-// lib/format.ts
+// lib/format.ts — nominal selalu integer rupiah
 const rupiah = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 
-export const formatRupiah = (v: number) =>
-  `${v < 0 ? '−' : ''}Rp${rupiah.format(Math.abs(v))}`;
+export function formatRupiah(value: number): string {
+  if (!Number.isSafeInteger(value)) {
+    throw new RangeError('nominal harus integer rupiah');
+  }
+  return `${value < 0 ? '−' : ''}Rp${rupiah.format(Math.abs(value))}`;
+}
 ```
 
 ### 6.5 Kode awal Flutter
@@ -580,3 +675,13 @@ Jangan mengubah file di luar folder <path>.
 ```
 
 Simpan aturan ini juga di file instruksi repo (misalnya `CLAUDE.md`) agar berlaku di setiap sesi.
+
+## 7. Catatan revisi (8 Des 2026)
+
+Revisi 2 diselaraskan dengan implementasi M1 dan keputusan proyek:
+
+- Rupiah selalu bilangan bulat; DB `numeric(18,2)` hanya bentuk skema. Formatter menolak non-integer.
+- `EssayAnswer` dihapus — ujian MCQ-only; "Ragu" membutuhkan `exam_answers.is_flagged`.
+- Status sekolah memakai enum nyata; `trial`/`past_due` ditandai sebagai status turunan langganan.
+- Ditambahkan: token disabled/scrim/skeleton/danger/selection/pressed, palet grafik, font mono, aturan Arab RTL, layar auth, kode sekolah di kartu kredensial, lightbox gambar, spesifikasi cetak, dan aturan LCD 20×4.
+- Diagram status simpan jawaban yang hilang saat ekspor diganti tabel transisi.

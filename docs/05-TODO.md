@@ -71,7 +71,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M2 — Kredensial & RBAC (Minggu 3)
 
-- [ ] **T2.1** Migrasi `0003_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances.
+- [ ] **T2.1** Migrasi `0003_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances; sekaligus `schools.short_name`, `username_prefix`, `brand_seed` (dibutuhkan tema per sekolah).
 - [ ] **T2.2** Generator username + password + Argon2; `POST /users`, `POST /users/:id/reset-password`, `POST /auth/change-password`.
   - Verifikasi: 50 pembuatan paralel → username unik berurutan tanpa duplikat.
 - [ ] **T2.3** `can(actor, permission, resource)` + cache 60 dtk + invalidasi; middleware route.
@@ -101,8 +101,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M4 — Bank Soal & Penjadwalan Ujian (Minggu 6–7)
 
-- [ ] **T4.1** Migrasi `0006_exams.sql`: question groups, questions, options, exams, exam_classes, exam_questions, package versions, participants, answers, events.
-- [ ] **T4.2** Sanitizer rich text + dukungan `direction`; upload gambar ke S3 (maks 2 MB).
+- [ ] **T4.1** Migrasi `0006_exams.sql`: question groups, questions, options, exams, exam_classes, exam_questions, package versions, participants, answers (`is_flagged` untuk "ragu"), events.
+- [ ] **T4.2** Sanitizer rich text + dukungan `direction`; upload gambar ke `/data/media` (maks 2 MB, disajikan Caddy `/media/*`).
 - [ ] **T4.3** CRUD bank soal + validasi tepat satu kunci + optimistic concurrency.
 - [ ] **T4.4** Builder ujian: pilih soal, kelas, durasi, jadwal, pengaturan acak.
 - [ ] **T4.5** Publish: snapshot paket + `answer_key` (kunci & bobot) + checksum + signature; pembuatan participants; idempoten.
@@ -187,7 +187,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M9 — P3 Keuangan (Juli–September)
 
-- [ ] **T9.1** Migrasi `0008_finance.sql`: funds, accounts, periods, sequences, journal, invoices, payments, student_credits, custody, expenses, loans, `idempotency_keys`.
+- [ ] **T9.1** Migrasi `0008_finance.sql`: funds, accounts, periods, sequences, journal, invoices, payments, student_credits, custody, expenses, loans, `idempotency_keys`; semua kolom nominal `numeric(18,2)` + CHECK nilai bulat (`value = trunc(value)`).
 - [ ] **T9.2** Trigger: balance deferred, one-side line, immutability, period-open, `next_document_no`.
   - Verifikasi: tes memaksa jurnal tidak balance → ditolak.
 - [ ] **T9.3** Bagan akun standar saat onboarding + CRUD (tanpa hapus akun bersaldo).

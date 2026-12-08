@@ -48,6 +48,9 @@ create table schools (
   id uuid primary key default gen_random_uuid(),
   code citext not null unique,               -- MTSWSB
   name text not null,
+  short_name text,                           -- kartu kredensial, sidebar
+  username_prefix citext,                    -- dipakai generator username, mis. smpn1
+  brand_seed text,                           -- #RRGGBB; token aksi diturunkan server
   level text not null,                       -- MTs / MA / SMP
   address text, phone text, email citext,
   logo_media_id uuid,
@@ -56,7 +59,8 @@ create table schools (
   plan text, subscription_start date, subscription_end date,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint ck_school_code check (code ~ '^[A-Za-z0-9]{3,8}$')
+  constraint ck_school_code check (code ~ '^[A-Za-z0-9]{3,8}$'),
+  constraint ck_school_brand_seed check (brand_seed is null or brand_seed ~ '^#[0-9A-Fa-f]{6}$')
 );
 
 create table users (
@@ -461,6 +465,7 @@ create table exam_answers (
   question_id uuid not null references questions(id),
   selected_option_id uuid references question_options(id),
   client_revision int not null default 1,
+  is_flagged boolean not null default false, -- "ragu", disinkronkan dari perangkat
   client_updated_at timestamptz,
   server_received_at timestamptz not null default now(),
   is_late boolean not null default false,
