@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { Redis } from 'ioredis';
 import { buildApp } from './app.js';
+import { registerAuthRoutes } from './auth/routes.js';
 import { env } from './config.js';
 import { appDatabaseUrl } from './db.js';
 
@@ -11,6 +12,7 @@ const db = new Pool({
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2 });
 
 const app = buildApp({ db, redis });
+registerAuthRoutes(app, { pool: db, redis, secret: env.AUTH_SECRET });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');

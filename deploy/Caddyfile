@@ -6,6 +6,8 @@
 	}
 
 	handle /api/* {
+		# Publik: /api/v1/... → API internal: /v1/... (sama dengan docs/02-ARCHITECTURE).
+		uri strip_prefix /api
 		reverse_proxy api:3000
 	}
 

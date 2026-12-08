@@ -57,7 +57,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: `0002_tenancy.sql` (`schools`, `users`) + `0004_auth_audit_outbox.sql` (`sessions`, `audit_logs`, `outbox_events`) — semua RLS `force` + policy tenant/platform. `audit_logs` append-only untuk `app_rw` (`revoke update, delete`). Tes integrasi 7 hijau.
 - [ ] **T1.2** `withTenant()` + role DB `app_rw`/`app_ro`/`migrator`; RLS + policy untuk tabel M1.
   - Verifikasi: tes dua tenant (baca/tulis silang ditolak). → `withTenant()` di `apps/api/src/db.ts`, role `app_rw` (`0003_app_role.sql`, tanpa `BYPASSRLS`), API konek sebagai `app_rw`, `pnpm test:integration` 4 tes hijau (baca/tulis lintas tenant ditolak, tanpa konteks = 0 baris). `app_ro`/`migrator` belum dibuat.
-- [ ] **T1.3** Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`; Argon2id; rotasi refresh; cabut sesi.
+- [ ] **T1.3** Auth: `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `GET /v1/me`; Argon2id; rotasi refresh; cabut sesi.
+  - Status: **login selesai** (`apps/api/src/auth/`): Argon2id (19 MiB, t=2), rate limit 5/menit per IP+sekolah+username (Redis, fail closed), lockout 5 gagal → 15 menit, access JWT HS256 15 menit, refresh token opaque (hash SHA-256 di `sessions`, prefix `school_id`), audit `auth.login`. Tes: 25 unit + 16 integrasi. **Belum**: `refresh`, `logout`, `GET /v1/me`, deteksi reuse refresh token.
 - [ ] **T1.4** Middleware: verifikasi JWT, cek status sekolah, set konteks, `requestId`.
 - [ ] **T1.5** `platform_admin` seed + endpoint `POST /platform/schools`, `PATCH /platform/schools/:id/status`.
 - [x] **T1.6** Audit helper + ESLint rule melarang `pool.query` di modul domain.

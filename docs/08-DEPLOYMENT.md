@@ -130,6 +130,8 @@ sudo mkdir -p /var/lib/simos/pg /data/media /data/backups/db /data/wal
 		reverse_proxy api:3000
 	}
 	handle /api/* {
+		# Publik /api/v1/... → internal /v1/... (sama dengan docs/02-ARCHITECTURE).
+		uri strip_prefix /api
 		reverse_proxy api:3000
 	}
 	handle /media/* {

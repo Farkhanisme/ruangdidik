@@ -9,6 +9,8 @@ const schema = z.object({
   APP_RW_PASSWORD: z
     .string()
     .regex(/^[A-Za-z0-9_-]{16,}$/, 'APP_RW_PASSWORD minimal 16 karakter [A-Za-z0-9_-]'),
+  // HS256 untuk access token. Rotasi = ganti nilai ini; token lama mati dalam 15 menit.
+  AUTH_SECRET: z.string().min(32),
   REDIS_URL: z.string().min(1),
 });
 

@@ -15,8 +15,7 @@ export function appDatabaseUrl(ownerUrl: string, password: string): string {
 /**
  * Satu transaksi per konteks tenant. `set_config(..., true)` bersifat LOCAL,
  * jadi school_id hilang saat commit/rollback dan koneksi kembali ke pool bersih.
- */
-export async function withTenant<T>(
+ */ export async function withTenant<T>(
   pool: Pool,
   schoolId: string,
   fn: (client: PoolClient) => Promise<T>,
@@ -34,4 +33,15 @@ export async function withTenant<T>(
   } finally {
     client.release();
   }
+}
+
+/**
+ * Login terjadi sebelum konteks tenant ada, jadi `schools` tidak bisa dibaca lewat RLS.
+ * Fungsi SECURITY DEFINER `auth_school_by_code` hanya mengembalikan id sekolah aktif.
+ */
+export async function resolveSchoolId(pool: Pool, code: string): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string | null }>('select auth_school_by_code($1) as id', [
+    code,
+  ]);
+  return rows[0]?.id ?? null;
 }

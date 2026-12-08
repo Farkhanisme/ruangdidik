@@ -1,0 +1,170 @@
+import { randomUUID } from 'node:crypto';
+import { Redis } from 'ioredis';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from './app.js';
+import { hashPassword } from './auth/password.js';
+import { registerAuthRoutes } from './auth/routes.js';
+import { appDatabaseUrl } from './db.js';
+
+try {
+  process.loadEnvFile(new URL('../../../.env', import.meta.url));
+} catch {
+  // CI menyuntik env langsung.
+}
+
+const ownerUrl = process.env.DATABASE_URL;
+const appPassword = process.env.APP_RW_PASSWORD;
+const redisUrl = process.env.REDIS_URL;
+if (!ownerUrl || !appPassword || !redisUrl) throw new Error('env belum lengkap');
+
+const SECRET = 'rahasia-uji-yang-cukup-panjang-32';
+const PASSWORD = 'kata-sandi-uji-123';
+
+const owner = new Pool({ connectionString: ownerUrl });
+const db = new Pool({ connectionString: appDatabaseUrl(ownerUrl, appPassword) });
+const redis = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
+
+const id = randomUUID().replaceAll('-', '').slice(0, 6);
+const code = `T${id}`;
+const suspendedCode = `S${id}`;
+const username = { ok: `ok_${id}`, wrong: `w_${id}`, lock: `lk_${id}`, rate: `rl_${id}` };
+
+const apps = {
+  normal: buildApp({ db, redis }),
+  lock: buildApp({ db, redis }),
+  rate: buildApp({ db, redis }),
+};
+registerAuthRoutes(apps.normal, { pool: db, redis, secret: SECRET });
+registerAuthRoutes(apps.lock, { pool: db, redis, secret: SECRET, loginLimit: 1000 });
+registerAuthRoutes(apps.rate, { pool: db, redis, secret: SECRET, loginLimit: 2 });
+
+const login = (app: (typeof apps)['normal'], user: string, password = PASSWORD, school = code) =>
+  app.inject({
+    method: 'POST',
+    url: '/v1/auth/login',
+    payload: { school, username: user, password },
+  });
+
+let schoolId: string;
+let suspendedId: string;
+
+beforeAll(async () => {
+  const hash = await hashPassword(PASSWORD);
+
+  schoolId = (
+    await owner.query(
+      "insert into schools (code, name, level) values ($1, 'Tenant Auth', 'MTs') returning id",
+      [code],
+    )
+  ).rows[0].id;
+  suspendedId = (
+    await owner.query(
+      "insert into schools (code, name, level, status) values ($1, 'Tenant Suspend', 'MTs', 'suspended') returning id",
+      [suspendedCode],
+    )
+  ).rows[0].id;
+
+  for (const [key, user] of Object.entries(username)) {
+    await owner.query(
+      'insert into users (school_id, username, password_hash, full_name) values ($1, $2, $3, $4)',
+      [key === 'rate' ? suspendedId : schoolId, user, hash, `User ${key}`],
+    );
+  }
+});
+
+afterAll(async () => {
+  const ids = [[schoolId, suspendedId]];
+  await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from users where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from schools where id = any($1::uuid[])', ids);
+
+  await redis.del(
+    ...Object.values(username).map((user) => `login:127.0.0.1:${code}:${user}`),
+    ...Object.values(username).map((user) => `login:127.0.0.1:${suspendedCode}:${user}`),
+  );
+
+  for (const app of Object.values(apps)) await app.close();
+  await owner.end();
+  await db.end();
+  redis.disconnect();
+});
+
+describe('POST /v1/auth/login', () => {
+  it('menerbitkan token, menyimpan sesi, dan menulis audit', async () => {
+    const res = await login(apps.normal, username.ok);
+
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    expect(data.accessToken.split('.')).toHaveLength(3);
+    expect(data.refreshToken.startsWith(`${schoolId}.`)).toBe(true);
+    expect(data.expiresIn).toBe(900);
+    expect(data.user).toMatchObject({ username: username.ok, mustChangePassword: true });
+
+    const sessions = await owner.query(
+      'select refresh_token_hash, revoked_at from sessions where school_id = $1',
+      [schoolId],
+    );
+    expect(sessions.rowCount).toBe(1);
+    expect(sessions.rows[0].refresh_token_hash).toHaveLength(64);
+    expect(sessions.rows[0].revoked_at).toBeNull();
+
+    const audit = await owner.query(
+      "select action, actor_user_id from audit_logs where school_id = $1 and action = 'auth.login'",
+      [schoolId],
+    );
+    expect(audit.rowCount).toBe(1);
+  });
+
+  it('menolak password salah dan menambah hitungan gagal', async () => {
+    const res = await login(apps.normal, username.wrong, 'salah');
+
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error.code).toBe('INVALID_CREDENTIALS');
+
+    const user = await owner.query('select failed_attempts from users where username = $1', [
+      username.wrong,
+    ]);
+    expect(user.rows[0].failed_attempts).toBe(1);
+  });
+
+  it('mengunci akun setelah 5 percobaan gagal', async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      expect((await login(apps.lock, username.lock, 'salah')).statusCode).toBe(401);
+    }
+
+    // Password benar tetap ditolak selama kunci aktif.
+    expect((await login(apps.lock, username.lock)).statusCode).toBe(401);
+
+    const user = await owner.query('select locked_until from users where username = $1', [
+      username.lock,
+    ]);
+    expect(user.rows[0].locked_until).not.toBeNull();
+  });
+
+  it('menolak sekolah yang tidak ada atau tidak aktif', async () => {
+    expect((await login(apps.normal, username.ok, PASSWORD, 'TIDAKADA')).statusCode).toBe(401);
+    expect((await login(apps.normal, username.rate, PASSWORD, suspendedCode)).statusCode).toBe(401);
+  });
+
+  it('membatasi percobaan per IP dan username', async () => {
+    expect((await login(apps.rate, username.rate, 'salah')).statusCode).toBe(401);
+    expect((await login(apps.rate, username.rate, 'salah')).statusCode).toBe(401);
+
+    const third = await login(apps.rate, username.rate, 'salah');
+    expect(third.statusCode).toBe(429);
+    expect(third.json().error.code).toBe('TOO_MANY_REQUESTS');
+  });
+
+  it('menolak body yang tidak valid', async () => {
+    const res = await apps.normal.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { school: 'x', username: '', password: '' },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('VALIDATION_ERROR');
+  });
+});

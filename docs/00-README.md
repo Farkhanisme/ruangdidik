@@ -52,6 +52,7 @@
 | D13 | Pilot: 1 madrasah dulu, tetapi arsitektur multi-tenant sejak hari pertama | Menghindari migrasi ulang | Tidak ada "mode single school" |
 | D14 | Produksi = **server madrasah sendiri** + **Cloudflare Tunnel** (tanpa IP publik); Postgres lokal, media di HDD, backup offsite R2 | Tidak ada biaya VPS; akses publik tanpa membuka port | Semua service bind `127.0.0.1`; tunnel & ISP jadi jalur kritis saat ujian (`08-DEPLOYMENT.md`) |
 | D15 | Media di **filesystem `/data/media`**, bukan S3/MinIO | Image `minio/minio` tidak lagi tersedia publik (404 Docker Hub, 401 quay.io) | API menulis file langsung; disajikan Caddy `/media/*`; backup `rclone`; bisa pindah ke S3-compatible lain tanpa ubah skema |
+| D16 | Login menyertakan **kode sekolah** di body (`school`, 3–8 alfanumerik) | `username` unik per sekolah, jadi tanpa kode sekolah user tidak bisa diidentifikasi | Resolusi kode lewat fungsi `SECURITY DEFINER` `auth_school_by_code` yang hanya mengembalikan id sekolah **aktif**; login `platform_admin` (school_id NULL) ditunda ke T1.5 |
 
 ## 4. Peta Jalan & Kalender
 
