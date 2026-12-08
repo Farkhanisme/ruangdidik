@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Menyelaraskan password role runtime app_rw dengan APP_RW_PASSWORD di .env.
-# Tanpa langkah ini, API (yang konek sebagai app_rw) gagal autentikasi.
+# Menyelaraskan role runtime app_rw dengan APP_RW_PASSWORD di .env.
+# Aman dijalankan berulang, dan wajib setelah memulihkan dump / .env dari backup:
+# pg_dump tidak menyertakan pg_authid, jadi role app_rw tidak ikut pulih.
 set -euo pipefail
 cd /data/project
 . ./.env
@@ -9,7 +10,22 @@ cd /data/project
 case "$APP_RW_PASSWORD" in *"'"*) echo "APP_RW_PASSWORD tidak boleh mengandung kutip tunggal" >&2; exit 1 ;; esac
 
 # Password dikirim lewat stdin, bukan argumen psql, agar tidak muncul di daftar proses.
-printf "alter role app_rw with password '%s';\n" "$APP_RW_PASSWORD" |
-  docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q
+{
+  cat <<'SQL'
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'app_rw') then
+    create role app_rw login nosuperuser nocreatedb nocreaterole noreplication;
+  end if;
+end $$;
+grant connect on database :"DBNAME" to app_rw;
+grant usage on schema public to app_rw;
+grant select, insert, update, delete on all tables in schema public to app_rw;
+grant usage, select on all sequences in schema public to app_rw;
+alter default privileges in schema public grant select, insert, update, delete on tables to app_rw;
+alter default privileges in schema public grant usage, select on sequences to app_rw;
+SQL
+  printf "alter role app_rw with password '%s';\n" "$APP_RW_PASSWORD"
+} | docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -v ON_ERROR_STOP=1 -v DBNAME="$POSTGRES_DB" -q
 
-echo "app_rw: password diselaraskan"
+echo "app_rw: role + hak + password diselaraskan"

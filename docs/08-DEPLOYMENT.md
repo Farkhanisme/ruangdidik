@@ -176,6 +176,8 @@ sudo docker compose exec -T postgres psql -U simos -d simos -tAc \
 
 Semua akses domain lewat `withTenant(pool, schoolId, fn)` (`apps/api/src/db.ts`): satu transaksi + `set_config('app.school_id', ..., true)`. Tanpa konteks itu, `app_rw` melihat **nol baris**, bukan semua baris.
 
+> **Penjaga otomatis:** `eslint.config.mjs` menolak `pool.query`/`pool.connect` di `apps/api/src/**` (kecuali `db.ts`); hanya `client.query` di dalam `withTenant()` yang lolos. Batasnya: aturan ini mendeteksi variabel bernama `pool`, bukan tipe — `shortcut:` naikkan ke aturan berbasis tipe bila sudah ada modul domain nyata.
+
 > **Uji isolasi wajib jalan sebelum menyentuh data nyata:** `pnpm test:integration` membuat 2 tenant sementara, lalu membuktikan baca/tulis lintas tenant ditolak. Tes ini butuh Postgres hidup + `.env`; `pnpm test` biasa melewatinya.
 
 
@@ -298,6 +300,8 @@ systemctl list-timers | grep simos
 Semua skrip di `deploy/ops/`. Kegagalan mengirim notifikasi ke **ntfy.sh** dengan topik acak di `/etc/simos/alert.env` (mode 600); berlangganan lewat aplikasi ntfy. Tidak ada kredensial, tidak ada data siswa yang dikirim — hanya ringkasan kegagalan.
 
 **Restore manual** (kalau drill otomatis perlu ditelusuri):
+
+> **Urutan DR yang benar:** jalankan `sudo bash deploy/set-app-role.sh` **sebelum** `pg_restore`. `pg_dump` tidak menyertakan role (katalog `pg_authid` bersifat level cluster), padahal dump memuat `GRANT ... TO app_rw` yang gagal bila role belum ada. Drill otomatis memulihkan ke cluster yang sama, tempat role sudah ada, jadi drill **tidak** menguji langkah ini. Hal yang sama berlaku untuk `.env` yang dipulihkan dari backup: password `app_rw` diselaraskan ulang oleh skrip itu.
 
 ```bash
 docker compose exec -T postgres createdb -U simos simos_restore

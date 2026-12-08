@@ -61,7 +61,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T1.4** Middleware: verifikasi JWT, cek status sekolah, set konteks, `requestId`.
 - [ ] **T1.5** `platform_admin` seed + endpoint `POST /platform/schools`, `PATCH /platform/schools/:id/status`.
 - [ ] **T1.6** Audit helper + ESLint rule melarang `pool.query` di modul domain.
-  - Verifikasi: `pnpm lint` menolak contoh pelanggaran.
+  - Verifikasi: `pnpm lint` menolak contoh pelanggaran. → aturan lint selesai: `no-restricted-syntax` menolak `pool.query`/`pool.connect` di `apps/api/src/**` kecuali `db.ts`; diuji dengan file pelanggaran sementara (1 error, lalu dihapus). Batas: hanya mendeteksi variabel bernama `pool`. Audit helper **belum** — menunggu tabel `audit_logs`.
 
 **Gate M1:** tes RLS 2 tenant hijau; login/logout/refresh jalan; sekolah suspended ditolak.
 
