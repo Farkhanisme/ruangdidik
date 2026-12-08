@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildApp } from './app.js';
+import { buildApp, clientIp } from './app.js';
 import { DomainError } from './errors.js';
 
 const healthy = {
@@ -49,6 +49,35 @@ describe('GET /health', () => {
 
     expect(res.headers['x-request-id']).toBe('req-123');
     await app.close();
+  });
+});
+
+describe('trustProxy', () => {
+  it('memakai IP klien dari X-Forwarded-For, bukan 127.0.0.1', async () => {
+    const app = buildApp(healthy);
+    app.get('/ip', (request) => ({ ip: request.ip }));
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/ip',
+      headers: { 'x-forwarded-for': '203.0.113.9' },
+    });
+
+    expect(res.json().ip).toBe('203.0.113.9');
+    await app.close();
+  });
+});
+
+describe('clientIp', () => {
+  it('memakai CF-Connecting-IP bila ada', () => {
+    expect(clientIp({ headers: { 'cf-connecting-ip': '203.0.113.9' }, ip: '172.18.0.1' })).toBe(
+      '203.0.113.9',
+    );
+  });
+
+  it('jatuh ke request.ip bila header kosong', () => {
+    expect(clientIp({ headers: {}, ip: '127.0.0.1' })).toBe('127.0.0.1');
+    expect(clientIp({ headers: { 'cf-connecting-ip': '' }, ip: '127.0.0.1' })).toBe('127.0.0.1');
   });
 });
 

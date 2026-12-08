@@ -3,9 +3,34 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { DomainError } from './errors.js';
 import { registerHealth, type HealthDeps } from './health.js';
 
+/**
+ * Cloudflare menimpa `CF-Connecting-IP` di edge, jadi nilainya adalah IP klien asli.
+ * Caddy 2.7+ membuang X-Forwarded-For dari peer yang tidak tepercaya, sehingga
+ * rantai XFF berhenti di IP Docker.
+ */
+export function clientIp(request: {
+  headers: Record<string, string | string[] | undefined>;
+  ip: string;
+}): string {
+  const forwarded = request.headers['cf-connecting-ip'];
+  return typeof forwarded === 'string' && forwarded.length > 0 ? forwarded : request.ip;
+}
+
 export function buildApp(deps: HealthDeps): FastifyInstance {
   const app = Fastify({
-    logger: true,
+    logger: {
+      // Serializer bawaan mencatat alamat socket (IP Docker), bukan IP klien.
+      serializers: {
+        req: (request) => ({
+          method: request.method,
+          url: request.url,
+          ip: clientIp(request),
+          requestId: request.id,
+        }),
+      },
+    },
+    // Origin hanya terjangkau lewat loopback + tunnel, jadi hop Caddy/cloudflared tepercaya.
+    trustProxy: true,
     genReqId: (request) => {
       const incoming = request.headers['x-request-id'];
       return typeof incoming === 'string' && incoming.length > 0 ? incoming : randomUUID();
