@@ -252,7 +252,7 @@ DNS: satu-satunya record proxied adalah `CNAME ruangdidik` → `<UUID>.cfargotun
 | Data | Metode | Frekuensi | Retensi |
 |---|---|---|---|
 | Database | `pg_dump -Fc` → `/data/backups/db/` | harian 01:00 WIB | 14 hari lokal |
-| WAL | `archive_command` → `/data/wal/` | kontinu, `archive_timeout=300` | 2 GB terakhir (dipantau) |
+| WAL | `archive_command` → `/data/wal/` | kontinu, `archive_timeout=300` | 3 hari (dipangkas `backup.sh`) |
 | Offsite | `rclone sync` DB → `r2:simos-backup/db` | tiap backup | 30 hari |
 | Media | `rclone sync /data/media` | mingguan | 30 hari |
 | Konfigurasi | `deploy/`, `compose.yml`, `.env.example` | tiap perubahan | git |
@@ -280,6 +280,8 @@ docker compose exec -T postgres pg_restore -U simos -d simos_restore /backup/db/
 docker compose exec -T postgres psql -U simos -d simos_restore -tAc "select count(*) from information_schema.tables where table_schema='public'"
 docker compose exec -T postgres dropdb -U simos --force simos_restore
 ```
+
+> Segmen WAL hanya diarsipkan saat ada tulisan baru; database yang menganggur bisa membuat `/data/wal` kosong berjam-jam. Itu normal — `archive_timeout` tidak memaksa segmen kosong. Uji dengan `select pg_switch_wal()` bila perlu memastikan jalur arsip hidup.
 
 > **WAL tidak memberi perlindungan disk.** `archive_command` menyalin ke `/data/wal` di HDD yang sama; gunanya untuk PITR, bukan untuk bencana disk. Karena itu dump harian + R2 tetap jalur utama. `healthcheck.sh` memantau `pg_stat_archiver.failed_count` dan ukuran `pg_wal` supaya `archive_command` yang macet tidak mengisi disk sampai Postgres berhenti.
 

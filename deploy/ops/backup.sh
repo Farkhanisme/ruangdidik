@@ -24,6 +24,8 @@ trap - ERR
 
 size=$(du -h "$file" | cut -f1)
 find "$dir" -name 'simos-*.dump' -mtime +14 -delete
+# WAL arsip hanya berguna untuk PITR jangka pendek; tanpa prune, 16 MB/segmen menumpuk.
+find /data/wal -name '0000*' -mtime +3 -delete
 
 offsite="lokal saja"
 if rclone listremotes 2>/dev/null | grep -qx 'r2:'; then

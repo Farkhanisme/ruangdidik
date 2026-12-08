@@ -63,6 +63,10 @@ arch_fail=$(psql_q "select failed_count from pg_stat_archiver")
 wal_bytes=$(psql_q "select coalesce(sum(size),0) from pg_ls_waldir()")
 [ -n "$wal_bytes" ] && [ "$wal_bytes" -gt 2147483648 ] && fail+=("pg_wal $(numfmt --to=iec "$wal_bytes")")
 
+# 8. Arsip WAL di /data/wal harus dipangkas backup.sh; kalau membengkak, prune gagal.
+archive_kb=$(du -sk /data/wal 2>/dev/null | cut -f1)
+[ -n "$archive_kb" ] && [ "$archive_kb" -gt 5242880 ] && warn+=("/data/wal $(numfmt --to=iec $((archive_kb * 1024)))")
+
 if [ ${#fail[@]} -gt 0 ] || [ ${#warn[@]} -gt 0 ]; then
   body=$(printf '%s\n' "${fail[@]:-}" "${warn[@]:-}" | grep -v '^$')
   title="SIMOS: ${#fail[@]} gagal, ${#warn[@]} peringatan"
