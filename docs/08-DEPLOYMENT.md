@@ -283,7 +283,20 @@ docker compose exec -T postgres dropdb -U simos --force simos_restore
 
 > **WAL tidak memberi perlindungan disk.** `archive_command` menyalin ke `/data/wal` di HDD yang sama; gunanya untuk PITR, bukan untuk bencana disk. Karena itu dump harian + R2 tetap jalur utama. `healthcheck.sh` memantau `pg_stat_archiver.failed_count` dan ukuran `pg_wal` supaya `archive_command` yang macet tidak mengisi disk sampai Postgres berhenti.
 
-**Kredensial R2** disimpan di `/etc/rclone/rclone.conf` (mode 600). Selama remote `r2:` belum ada, `backup.sh` tetap berjalan dan mencatat `offsite=lokal saja` — backup tidak gagal, hanya belum keluar dari server.
+**Offsite R2 (belum aktif).** Selama remote `r2:` belum ada, `backup.sh` tetap berjalan dan mencatat `offsite=lokal saja` — backup tidak gagal, hanya belum keluar dari server. Untuk mengaktifkan:
+
+```bash
+# 1. Cloudflare dashboard → R2 → Create bucket: simos-backup
+# 2. R2 → Manage API Tokens → Create token (Object Read & Write, bucket simos-backup)
+# 3. Daftarkan di server (dijalankan sebagai root, karena timer berjalan sebagai root)
+sudo rclone config create r2 s3 provider=Cloudflare \
+  access_key_id=AKSES_KUNCI secret_access_key=KUNCI_RAHASIA \
+  endpoint=https://ACCOUNT_ID.r2.cloudflarestorage.com
+sudo rclone lsd r2:
+sudo bash deploy/ops/backup.sh     # baris terakhir harus offsite=r2:simos-backup/db
+```
+
+Konfigurasi rclone ada di `/root/.config/rclone/rclone.conf` (mode 600). Kuota gratis R2 10 GB; dump saat ini < 1 MB.
 
 ## 8. Monitoring minimal
 
