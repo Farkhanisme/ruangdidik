@@ -28,7 +28,13 @@ const redis = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
 const id = randomUUID().replaceAll('-', '').slice(0, 6);
 const code = `T${id}`;
 const suspendedCode = `S${id}`;
-const username = { ok: `ok_${id}`, wrong: `w_${id}`, lock: `lk_${id}`, rate: `rl_${id}` };
+const username = {
+  ok: `ok_${id}`,
+  wrong: `w_${id}`,
+  lock: `lk_${id}`,
+  rate: `rl_${id}`,
+  flow: `fl_${id}`,
+};
 
 const apps = {
   normal: buildApp({ db, redis }),
@@ -45,6 +51,14 @@ const login = (app: (typeof apps)['normal'], user: string, password = PASSWORD, 
     url: '/v1/auth/login',
     payload: { school, username: user, password },
   });
+
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+const me = (app: (typeof apps)['normal'], token: string) =>
+  app.inject({ method: 'GET', url: '/v1/me', headers: bearer(token) });
+
+const refresh = (app: (typeof apps)['normal'], refreshToken: string) =>
+  app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken } });
 
 let schoolId: string;
 let suspendedId: string;
@@ -166,5 +180,57 @@ describe('POST /v1/auth/login', () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('refresh, me, logout', () => {
+  it('alur lengkap: login → me → refresh → logout', async () => {
+    const start = (await login(apps.normal, username.flow)).json().data;
+
+    const profil = await me(apps.normal, start.accessToken);
+    expect(profil.statusCode).toBe(200);
+    expect(profil.json().data).toMatchObject({ username: username.flow, mustChangePassword: true });
+
+    const rotated = await refresh(apps.normal, start.refreshToken);
+    expect(rotated.statusCode).toBe(200);
+    const next = rotated.json().data;
+    expect(next.refreshToken).not.toBe(start.refreshToken);
+
+    // Sesi lama sudah dicabut, jadi access token lamanya ikut mati.
+    expect((await me(apps.normal, start.accessToken)).statusCode).toBe(401);
+    expect((await me(apps.normal, next.accessToken)).statusCode).toBe(200);
+
+    const logout = await apps.normal.inject({
+      method: 'POST',
+      url: '/v1/auth/logout',
+      headers: bearer(next.accessToken),
+    });
+    expect(logout.statusCode).toBe(200);
+
+    expect((await me(apps.normal, next.accessToken)).statusCode).toBe(401);
+    expect((await refresh(apps.normal, next.refreshToken)).statusCode).toBe(401);
+  });
+
+  it('mendeteksi reuse lalu mencabut semua sesi user', async () => {
+    const first = (await login(apps.normal, username.flow)).json().data;
+    const second = (await refresh(apps.normal, first.refreshToken)).json().data;
+    expect((await me(apps.normal, second.accessToken)).statusCode).toBe(200);
+
+    // Token yang sudah diputar dipakai lagi.
+    expect((await refresh(apps.normal, first.refreshToken)).statusCode).toBe(401);
+
+    // Sesi terbaru pun ikut dicabut.
+    expect((await me(apps.normal, second.accessToken)).statusCode).toBe(401);
+
+    const audit = await owner.query(
+      "select count(*)::int as n from audit_logs where school_id = $1 and action = 'auth.refresh_reused'",
+      [schoolId],
+    );
+    expect(audit.rows[0].n).toBeGreaterThan(0);
+  });
+
+  it('menolak token akses palsu dan refresh token rusak', async () => {
+    expect((await me(apps.normal, 'bukan.jwt.sah')).statusCode).toBe(401);
+    expect((await refresh(apps.normal, 'bukan-token')).statusCode).toBe(401);
   });
 });

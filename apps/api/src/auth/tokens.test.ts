@@ -1,13 +1,15 @@
-import { jwtVerify } from 'jose';
+import { SignJWT, jwtVerify } from 'jose';
 import { describe, expect, it } from 'vitest';
 import {
   ACCESS_TTL_SECONDS,
   createRefreshToken,
   parseRefreshToken,
   signAccessToken,
+  verifyAccessToken,
 } from './tokens.js';
 
 const SCHOOL = '11111111-1111-4111-8111-111111111111';
+const SESSION = '22222222-2222-4222-8222-222222222222';
 const SECRET = 'rahasia-uji-yang-cukup-panjang-32';
 
 describe('refresh token', () => {
@@ -53,5 +55,56 @@ describe('access token', () => {
     await expect(
       jwtVerify(token, new TextEncoder().encode('secret-yang-berbeda-dan-panjang-32')),
     ).rejects.toThrow();
+  });
+});
+
+describe('verifyAccessToken', () => {
+  const key = new TextEncoder().encode(SECRET);
+
+  it('mengembalikan klaim token yang sah', async () => {
+    const token = await signAccessToken(SECRET, {
+      userId: 'user-1',
+      sessionId: SESSION,
+      schoolId: SCHOOL,
+    });
+
+    expect(await verifyAccessToken(SECRET, token)).toEqual({
+      userId: 'user-1',
+      sessionId: SESSION,
+      schoolId: SCHOOL,
+    });
+  });
+
+  it('menolak secret lain dan token kedaluwarsa', async () => {
+    const token = await signAccessToken(SECRET, {
+      userId: 'user-1',
+      sessionId: SESSION,
+      schoolId: SCHOOL,
+    });
+    const expired = await new SignJWT({ sid: SESSION, school: SCHOOL })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject('user-1')
+      .setIssuedAt(Math.floor(Date.now() / 1000) - 7200)
+      .setExpirationTime(Math.floor(Date.now() / 1000) - 3600)
+      .sign(key);
+
+    expect(await verifyAccessToken('secret-yang-berbeda-dan-panjang-32', token)).toBeNull();
+    expect(await verifyAccessToken(SECRET, expired)).toBeNull();
+  });
+
+  it('menolak klaim yang hilang atau school_id bukan uuid', async () => {
+    const noSid = await new SignJWT({ school: SCHOOL })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject('user-1')
+      .setExpirationTime('5m')
+      .sign(key);
+    const badSchool = await new SignJWT({ sid: SESSION, school: 'bukan-uuid' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setSubject('user-1')
+      .setExpirationTime('5m')
+      .sign(key);
+
+    expect(await verifyAccessToken(SECRET, noSid)).toBeNull();
+    expect(await verifyAccessToken(SECRET, badSchool)).toBeNull();
   });
 });
