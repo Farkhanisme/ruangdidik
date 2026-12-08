@@ -149,7 +149,9 @@ sudo mkdir -p /var/lib/simos/pg /data/media /data/backups/db /data/wal
 }
 ```
 
-API: `trustProxy` aktif, baca `CF-Connecting-IP`, cookie `Secure`, `SameSite=Lax`.
+API: `trustProxy` aktif, IP klien diambil dari `CF-Connecting-IP` (lihat catatan di bawah), cookie `Secure`, `SameSite=Lax`.
+
+> **Jangan andalkan `X-Forwarded-For`.** Caddy 2.7+ membuang XFF dari peer yang tidak tepercaya, sehingga rantai berhenti di IP Docker (`172.18.0.1`) — terverifikasi di server ini. `CF-Connecting-IP` ditimpa Cloudflare di edge dan diteruskan apa adanya, jadi itulah sumber IP yang benar. Dipakai oleh `clientIp()` di `apps/api/src/app.ts`.
 
 ## 5. Cloudflare Tunnel
 

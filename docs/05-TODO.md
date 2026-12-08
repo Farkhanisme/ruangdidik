@@ -39,6 +39,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: `pnpm db:migrate` di DB kosong.
 - [ ] **T0.6** CI: lint, typecheck, unit, integration (Postgres service).
   - Verifikasi: pipeline hijau.
+  - Status: `eslint` + `typescript-eslint` + `prettier` terpasang, `pnpm lint`/`format:check` hijau; pipeline CI belum dibuat.
 - [ ] **T0.7** `AGENTS.md` disalin ke root repo.
 - [x] **T0.8** Infrastruktur server (lihat `08-DEPLOYMENT.md`): Docker, `ufw` (deny incoming, 22 hanya LAN), sysctl, Postgres params, compose + Caddyfile bind `127.0.0.1`.
   - Verifikasi: `ss -tulpn` hanya loopback untuk 5432/6379/8080; `sudo ufw status`. → Docker 29.1.3, ufw aktif (22 dari LAN saja), sysctl terpasang, Caddy hanya `127.0.0.1:8080`. 5432/6379/8080 terverifikasi di T0.2.
