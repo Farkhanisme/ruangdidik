@@ -1,0 +1,9 @@
+tunnel: 68032d54-30bb-4df4-8e4c-17bcc72b2391
+credentials-file: /etc/cloudflared/68032d54-30bb-4df4-8e4c-17bcc72b2391.json
+ingress:
+  - hostname: ruangdidik.mtsmaariftieng.sch.id
+    service: http://127.0.0.1:8080
+    originRequest:
+      connectTimeout: 10s
+      httpHostHeader: ruangdidik.mtsmaariftieng.sch.id
+  - service: http_status:404

@@ -1,0 +1,22 @@
+import { Pool } from 'pg';
+import { Redis } from 'ioredis';
+import { buildApp } from './app.js';
+import { env } from './config.js';
+
+const db = new Pool({ connectionString: env.DATABASE_URL, max: 20 });
+const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2 });
+
+const app = buildApp({ db, redis });
+
+async function shutdown(signal: string): Promise<void> {
+  app.log.info({ signal }, 'shutting down');
+  await app.close();
+  await db.end();
+  redis.disconnect();
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
+
+await app.listen({ host: env.HOST, port: env.PORT });

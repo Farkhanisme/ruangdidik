@@ -1,0 +1,71 @@
+name: simos
+
+# Media disimpan di filesystem (/data/media), bukan MinIO: image minio/minio
+# tidak lagi tersedia publik (404 di Docker Hub, 401 di quay.io). Lihat 08-DEPLOYMENT §4.
+services:
+  postgres:
+    image: postgres:16
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - /var/lib/simos/pg:/var/lib/postgresql/data
+      - /data/backups:/backup:ro
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-simos}
+      POSTGRES_USER: ${POSTGRES_USER:-simos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+    command: >
+      postgres
+      -c shared_buffers=2GB
+      -c effective_cache_size=6GB
+      -c work_mem=16MB
+      -c maintenance_work_mem=256MB
+      -c max_connections=100
+    shm_size: 1gb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--maxmemory", "384mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    ports: ["127.0.0.1:3000:3000"]
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      NODE_ENV: production
+      # Di dalam jaringan compose, host bukan 127.0.0.1.
+      DATABASE_URL: postgres://${POSTGRES_USER:-simos}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-simos}
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/site:/srv/web:ro
+      - /data/media:/srv/media:ro
+    restart: unless-stopped

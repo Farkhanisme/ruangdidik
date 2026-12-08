@@ -1,0 +1,347 @@
+# 08 — Deployment, Jaringan & Operasi Server
+
+Dokumen ini menggantikan asumsi "VPS + Postgres managed" di `02-ARCHITECTURE.md` §8. Server adalah komputer madrasah sendiri, diakses lewat **Cloudflare Tunnel** (tanpa IP publik, tanpa port terbuka).
+
+## 0. Status per 8 Desember 2026
+
+| Item | Kondisi |
+|---|---|
+| Domain | `mtsmaariftieng.sch.id` (registrar Jagoanhosting) |
+| Nameserver | ✅ **`erin.ns.cloudflare.com` + `henry.ns.cloudflare.com`** (aktif, terverifikasi dari 1.1.1.1/9.9.9.9/8.8.8.8) |
+| Record | ✅ 27 record, **semua DNS-only**; `A @` → `101.50.1.84` (website + mail Jagoan) |
+| Hostname aplikasi | `ruangdidik.mtsmaariftieng.sch.id` — **CNAME proxied aktif**; tunnel `simos` = `68032d54-30bb-4df4-8e4c-17bcc72b2391`, **2 connector aktif** (`simos-tunnel@a`, `@b`) |
+| Website & email | ✅ HTTP/HTTPS 200, SMTP 465 / IMAP 993 / webmail / cPanel 2083 normal |
+| Server | Ubuntu 26.04, Xeon E3-1220 v6 (4C/4T), **15,7 GiB RAM**, SSD 116 GB (`/`), HDD 1 TB (`/data`) |
+| Jaringan | USB-LAN 100 Mbps `enxec9a0c1626e2` @ `192.168.1.77`; `eno1` mati; path MTU 1492, interface **1492** (netplan persisten) |
+| Docker / firewall | ✅ Docker 29.1.3 + Compose 2.40.3, cloudflared 2026.12.0; `ufw` aktif, 22 hanya LAN |
+| Stack | ✅ `postgres:16` (healthy, `shared_buffers=2GB`), `redis:7` (healthy), `api` (Fastify, healthy), `caddy` — semua `127.0.0.1` |
+| Media | `/data/media` via Caddy `/media/*` (MinIO tidak tersedia publik) |
+| Aplikasi | ✅ `GET /health` (DB + Redis) → 200 lewat `https://ruangdidik…/health`; `/api/*` → `api:3000`; SPA placeholder di `/` |
+
+**Jangan diubah tanpa alasan kuat:**
+
+- Jangan aktifkan **Email Routing** di Cloudflare (menimpa MX Jagoan).
+- Jangan proxy `A @` (MX + SPF `+a` menunjuk ke apex ⇒ email mati).
+- Jangan hapus/re-add zona Cloudflare.
+- Rollback DNS: kembalikan NS ke `best/great/one.jagoanhosting.com` (zona Jagoan sudah ditarik, jadi rollback butuh re-create zona di sisi Jagoan — hindari).
+
+## 1. Topologi
+
+```
+Internet ──► Cloudflare edge (TLS, WAF, cache)
+                 │ outbound-only dari server
+                 ▼
+        cloudflared A + B (systemd, 2 connector)
+                 │ 127.0.0.1:8080
+                 ▼
+        caddy (container)  ── static SPA, /api, /media
+          ├─ /        → dist web
+          ├─ /api/*   → api:3000
+          └─ /media/* → /data/media (filesystem)
+                 │
+   postgres:5432  redis:6379  worker
+   (semua bind 127.0.0.1, tanpa port publik)
+```
+
+Prinsip: **tidak ada port masuk dari internet**. Tunnel adalah koneksi keluar. `cloudflared` di host, sisanya di Docker.
+
+## 2. Server & anggaran memori
+
+| Layanan | Target RSS | Catatan |
+|---|---|---|
+| OS + systemd | 700 MB | tanpa GUI |
+| PostgreSQL | 4 GB | `shared_buffers=2GB`, `work_mem=16MB`, `max_connections=100` |
+| API (1–2 instance) | 1 GB | `--max-old-space-size=512`; 2 instance saat ujian jika perlu |
+| Worker | 400 MB | |
+| Redis | 384 MB | `maxmemory 384mb`, `allkeys-lru` |
+| Caddy | 100 MB | |
+| cloudflared ×2 | 120 MB | |
+| Monitoring | 300 MB | opsional |
+| **Headroom** | **±8 GB** | untuk Python (P2) + page cache |
+
+Penempatan: **PostgreSQL di SSD** (`/var/lib/simos/pg`), media & backup di HDD (`/data`), WAL arsip di `/data/wal`.
+
+```bash
+# sysctl minimal
+sudo tee /etc/sysctl.d/99-simos.conf >/dev/null <<'EOF'
+vm.swappiness = 10
+net.core.somaxconn = 1024
+EOF
+sudo sysctl --system
+sudo timedatectl set-timezone Asia/Jakarta   # log lokal; DB tetap UTC
+```
+
+Postgres (`postgresql.conf`):
+
+```
+shared_buffers = 2GB
+effective_cache_size = 6GB
+work_mem = 16MB
+maintenance_work_mem = 256MB
+max_connections = 100
+wal_level = replica
+archive_mode = on
+archive_command = 'test ! -f /data/wal/%f && cp %p /data/wal/%f'
+```
+
+## 3. Hardening OS
+
+Jalankan sekali: `sudo bash deploy/bootstrap.sh` (install paket, sysctl, direktori, cloudflared, grup docker, firewall). Isi setaranya:
+
+```bash
+sudo apt update && sudo apt install -y ufw unattended-upgrades smartmontools rclone
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+sudo ufw allow from 192.168.1.0/24 to any port 22 proto tcp   # SSH hanya dari LAN
+sudo ufw enable
+sudo systemctl enable --now unattended-upgrades smartd
+```
+
+- SSH: `PasswordAuthentication no`, `PermitRootLogin no`, key-only. **Jangan** buka 22 ke internet.
+- `smartd` memantau HDD (`/data`) — disk tunggal tanpa RAID, kegagalan harus terdeteksi dini.
+- Akses admin jarak jauh: `cloudflared access ssh` (lihat §5), bukan port forwarding.
+
+> ⚠️ Jika SSH saat ini dipakai dari luar LAN, ubah aturan `ufw` **sebelum** `enable`, atau koneksi akan terputus.
+
+## 4. Docker & layout service
+
+```bash
+sudo apt install -y docker.io docker-compose-v2
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"   # logout/login setelah ini
+sudo mkdir -p /var/lib/simos/pg /data/media /data/backups/db /data/wal
+```
+
+`compose.yml` (root repo): **postgres**, **redis**, **api**, **caddy**. Semua port dipublikasikan ke `127.0.0.1` saja; `worker` ditambahkan saat ada job queue (M1).
+
+`apps/api/Dockerfile` — multi-stage `node:24-alpine`, `pnpm install --filter @simos/api...`, lalu `pnpm deploy --prod /out`. Runtime berjalan sebagai user `node`. Di dalam compose, `DATABASE_URL`/`REDIS_URL` di-override memakai nama service (`postgres:5432`, `redis:6379`), bukan `127.0.0.1`.
+
+> **MinIO tidak dipakai.** Image `minio/minio` tidak lagi tersedia publik (404 di Docker Hub, 401 di `quay.io`). Media disimpan di `/data/media` dan disajikan Caddy pada `/media/*`. Konsekuensi: API menulis langsung ke filesystem, tidak ada S3 SDK/multipart; backup cukup `rclone sync`. Kalau kelak butuh object storage, tambahkan S3-compatible lain (Garage/SeaweedFS) tanpa mengubah skema.
+
+`deploy/Caddyfile`:
+
+```
+:8080 {
+	encode zstd gzip
+	request_body { max_size 20MB }
+
+	handle /health {
+		reverse_proxy api:3000
+	}
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+	handle /media/* {
+		root * /srv/media
+		file_server
+	}
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}
+```
+
+API: `trustProxy` aktif, baca `CF-Connecting-IP`, cookie `Secure`, `SameSite=Lax`.
+
+## 5. Cloudflare Tunnel
+
+```bash
+# 0) install cloudflared
+sudo mkdir -p /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
+  | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt update && sudo apt install -y cloudflared
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin cloudflared || true
+sudo mkdir -p /etc/cloudflared /data/wal
+# /data/wal harus bisa ditulis user postgres di dalam container (UID 999 pada image resmi)
+sudo chown -R 999:999 /data/wal
+
+# 1) login & buat tunnel (sekali) — jalankan sebagai user Anda, bukan sudo
+cloudflared tunnel login
+cloudflared tunnel create simos
+cloudflared tunnel route dns simos ruangdidik.mtsmaariftieng.sch.id
+sudo mv ~/.cloudflared/<TUNNEL-UUID>.json ~/.cloudflared/cert.pem /etc/cloudflared/
+sudo chown -R cloudflared:cloudflared /etc/cloudflared
+```
+
+`/etc/cloudflared/config.yml`:
+
+```yaml
+tunnel: <TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<TUNNEL-UUID>.json
+ingress:
+  - hostname: ruangdidik.mtsmaariftieng.sch.id
+    service: http://127.0.0.1:8080
+    originRequest:
+      connectTimeout: 10s
+      httpHostHeader: ruangdidik.mtsmaariftieng.sch.id
+  - service: http_status:404
+```
+
+Dua connector (HA) memakai satu template unit — `deploy/simos-tunnel@.service`:
+
+```ini
+[Unit]
+Description=Cloudflare Tunnel SIMOS (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cloudflared
+ExecStart=/usr/bin/cloudflared --no-autoupdate --config /etc/cloudflared/config.yml tunnel run
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo bash deploy/install-tunnel.sh   # pasang config + credential + enable simos-tunnel@a dan @b
+cloudflared tunnel info simos          # harus 2 connector
+```
+
+Akses SSH dari luar (tanpa membuka port):
+
+```bash
+# di klien
+cloudflared access ssh --hostname ssh.mtsmaariftieng.sch.id
+# butuh Access application + policy email di Cloudflare (gratis ≤50 user)
+```
+
+## 6. Setelan zona Cloudflare
+
+| Setelan | Nilai | Alasan |
+|---|---|---|
+| SSL/TLS mode | **Full** | edge→cloudflared terenkripsi, origin loopback HTTP |
+| Always Use HTTPS | ON | |
+| Automatic HTTPS Rewrites | ON | |
+| Rocket Loader | **OFF** | merusak React |
+| Bot Fight Mode | **OFF** | memblokir klien Flutter/API |
+| Brotli / HTTP/3 | ON | |
+| Development Mode | OFF (kecuali saat debug) | |
+
+Cache Rules (urutan penting):
+
+| Path | Aksi |
+|---|---|
+| `/api/*` | **Bypass cache** |
+| `/media/questions/*` | Cache 1 bulan, `immutable` (nama file UUID) |
+| `/assets/*` | Cache 1 tahun, `immutable` |
+| `/media/receipts/*`, dokumen consent | Bypass + `private, no-store` |
+
+Batas Free plan yang harus diingat: **100 MB/request**, **timeout origin 100 detik**, R2 **10 GB**. Laporan berat (PDF/XLSX) = job async + polling, bukan request sinkron.
+
+DNS: satu-satunya record proxied adalah `CNAME ruangdidik` → `<UUID>.cfargotunnel.com` (dibuat oleh `tunnel route dns`). Semua record lain tetap **DNS-only**.
+
+## 7. Backup & restore
+
+| Data | Metode | Frekuensi | Retensi |
+|---|---|---|---|
+| Database | `pg_dump -Fc` → `/data/backups/db/` | harian 01:00 | 14 hari lokal |
+| WAL | `archive_command` → `/data/wal/` | kontinu | sinkron tiap 5 menit |
+| Offsite | `rclone sync` DB+WAL → `r2:simos-backup` | tiap 15 menit | 30 hari |
+| Media | `rclone sync /data/media` | mingguan | 30 hari |
+| Konfigurasi | `deploy/`, `Caddyfile`, `.env` (terenkripsi) | tiap perubahan | git |
+
+RPO 15 menit, RTO 4 jam. **Uji restore bulanan** ke database scratch — backup yang tidak pernah diuji bukan backup.
+
+```bash
+# restore uji (dijalankan di dalam container postgres)
+docker compose exec -T postgres createdb -U simos simos_restore
+docker compose exec -T postgres pg_restore -U simos -d simos_restore /backup/simos-YYYYMMDD.dump
+# jalankan query sanity: jumlah siswa, saldo jurnal, jumlah soal
+docker compose exec -T postgres dropdb -U simos simos_restore
+```
+
+`.env` tidak pernah masuk git; gunakan `.env.example`. Kredensial R2 disimpan di `/etc/rclone/rclone.conf` (mode 600).
+
+## 8. Monitoring minimal
+
+Tanpa stack Grafana dulu (hemat RAM). Cukup satu timer:
+
+```bash
+# /usr/local/bin/simos-healthcheck
+#!/usr/bin/env bash
+set -euo pipefail
+fail=0
+curl -fsS --max-time 5 http://127.0.0.1:8080/health >/dev/null || fail=1
+[ "$(df --output=pcent /data | tail -1 | tr -dc 0-9)" -lt 85 ] || fail=1
+[ "$(df --output=pcent / | tail -1 | tr -dc 0-9)" -lt 85 ] || fail=1
+[ "$fail" -eq 0 ] || curl -fsS "https://api.telegram.org/bot$TG_TOKEN/sendMessage" \
+  -d chat_id="$TG_CHAT" -d text="SIMOS healthcheck GAGAL $(hostname) $(date -Is)"
+```
+
+Timer tiap 5 menit. Kredensial di `/etc/simos/healthcheck.env` (mode 600), dimuat lewat `EnvironmentFile=`. Alert yang wajib: `/health` gagal, disk > 85%, connector < 2, backup gagal, job rekonsiliasi gagal.
+
+Sertifikat: `ruangdidik` memakai sertifikat edge Cloudflare (tidak perlu dikelola). Sertifikat Jagoan untuk apex berlaku s/d **15 Jan 2027** dan diperpanjang AutoSSL — pastikan tetap 200, karena apex DNS-only.
+
+## 9. UPS & genset
+
+Spesifikasi UPS tidak diketahui dan tidak terdeteksi via USB. Lakukan sekali, catat hasilnya di `docs/`:
+
+1. Cabut listrik → catat waktu sampai server mati (menit).
+2. Ulangi dengan beban nyata (server + router + switch WiFi).
+3. Tetapkan ambang shutdown otomatis ≈ 50% waktu tersebut.
+4. Jika UPS punya port USB: pasang `nut`, konfigurasi `upsmon` untuk shutdown rapi. Jika tidak: prosedur manual tertulis di ruang server.
+
+Genset menutup pemadaman panjang, tetapi transfer switch butuh 10–30 detik — UPS harus menutup celah itu.
+
+## 10. Runbook hari ujian
+
+**H-1**
+
+- [ ] `systemctl status simos-tunnel@a simos-tunnel@b` → 2 connector aktif; `curl https://ruangdidik.…/health`
+- [ ] Backup terakhir sukses + ukuran wajar; `df -h / /data` < 85%
+- [ ] Uji UPS (indikator), cek genset, cek suhu ruang
+- [ ] Paket soal sudah terunduh di perangkat siswa (jendela 30 menit sebelum mulai)
+- [ ] Kode ujian + daftar peserta dicetak sebagai cadangan
+
+**H-0 (30 menit sebelum)**
+
+- [ ] Buka dashboard: jumlah siswa online, paket terunduh
+- [ ] `bulk-start` per kelas (bukan serentak) — pantau error rate
+- [ ] Satu pengawas memegang laptop dengan tethering 4G sebagai kanal cadangan
+
+**Cabang kegagalan**
+
+| Gejala | Tindakan |
+|---|---|
+| Tunnel mati | `systemctl restart simos-tunnel@a simos-tunnel@b`; cek `cloudflared tunnel info`; jika Cloudflare down, tunggu — paket sudah offline di perangkat |
+| Internet ISP putus | Pindah router ke tethering 4G; siswa tetap bisa lanjut karena jawaban tersimpan lokal |
+| Listrik putus | UPS menahan; genset menyala; jika > ambang, shutdown rapi dan lanjutkan setelah server hidup (jawaban lokal tetap ada) |
+| Server hang | Reboot; siswa melanjutkan dari jawaban lokal; jangan `rescore` massal |
+| Disk penuh | Hentikan upload media, hapus file sementara di `/data/tmp`, bukan backup |
+
+## 11. Fallback LAN (belum diputuskan)
+
+Saat internet mati, siswa di WiFi sekolah tetap bisa ujian jika ada jalur lokal. Rencana yang disiapkan (belum dikerjakan):
+
+- Hostname `lan.ruangdidik.mtsmaariftieng.sch.id` → `192.168.1.77` via DNS lokal router (split-DNS).
+- Sertifikat Let's Encrypt **DNS-01** (token API Cloudflare) agar TLS valid tanpa internet.
+- Aplikasi mencoba `lan.` lebih dulu, lalu `ruangdidik.`.
+- Konsekuensi: siswa **wajib** di WiFi sekolah saat ujian.
+
+Keputusan ditunda; jangan dikerjakan sebelum M7. Jika tidak dipakai, jalur cadangan satu-satunya adalah tethering 4G — dan itu tidak realistis untuk 130 siswa.
+
+## 12. Checklist verifikasi setelah tunnel aktif
+
+```bash
+cloudflared tunnel info simos                       # 2 connector
+curl -sS -o /dev/null -w '%{http_code}\n' https://ruangdidik.mtsmaariftieng.sch.id/health
+dig +short ruangdidik.mtsmaariftieng.sch.id          # IP Cloudflare (proxied)
+dig +short A mtsmaariftieng.sch.id                   # 101.50.1.84 (DNS-only, bukan Cloudflare)
+ss -tulpn | grep -E '5432|6379|9000'                 # hanya 127.0.0.1
+sudo ufw status                                      # deny incoming, 22 hanya LAN
+systemctl status simos-tunnel@a simos-tunnel@b caddy docker
+```

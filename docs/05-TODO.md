@@ -1,0 +1,242 @@
+# 05 — Rencana Eksekusi & TODO untuk Vibe Coding
+
+## 0. Protokol Setiap Sesi (wajib)
+
+1. **Pilih satu task** dari daftar. Jangan gabungkan dua task.
+2. **Baca hanya** dokumen terkait (tercantum di task) + file yang akan diubah.
+3. **Tulis tes lebih dulu** untuk logika bisnis (kredensial, skor, jurnal, dedupe).
+4. **Diff kecil**: target < 400 baris berubah. Jika melebihi, pecah task.
+5. **Jalankan verifikasi** yang tercantum. Tempel output di ringkasan sesi.
+6. **Perbarui checkbox** di file ini + catat keputusan baru di `00-README.md` §3.
+7. **Jangan** mengedit migrasi lama, jangan menambah dependency tanpa alasan di task.
+8. Selesai satu milestone → jalankan **gate** sebelum lanjut.
+
+Perintah standar (dibuat di M0):
+
+```bash
+pnpm lint && pnpm typecheck && pnpm test        # cepat
+pnpm test:integration                            # butuh docker
+pnpm db:migrate && pnpm db:seed
+pnpm --filter web build
+cd apps/mobile && flutter analyze && flutter test
+```
+
+Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigger`.
+
+---
+
+## M0 — Scaffolding (Minggu 1, 2–3 hari)
+
+- [x] **T0.1** Inisialisasi monorepo pnpm: `apps/api`, `apps/web`, `apps/mobile`, `services/*`, `packages/*`, `db/`, `firmware/`.
+  - Verifikasi: `pnpm -r exec echo ok`, `pnpm lint`.  → `pnpm -r exec echo ok` = 3× ok (lint menyusul di T0.3/T0.4)
+- [x] **T0.2** `compose.yml`: Postgres 16, Redis 7, Caddy; `.env.example`. (MinIO → filesystem, lihat D15.)
+  - Verifikasi: `docker compose up -d && pg_isready`. → 3 container healthy; `pg_isready` OK; port 5432/6379/8080 hanya `127.0.0.1`; `shared_buffers=2GB`, `work_mem=16MB`.
+- [x] **T0.3** API skeleton: Fastify, Zod, pino, `/health`, error format standar, `requestId`.
+  - Verifikasi: `curl localhost:3000/health`. → `{"status":"ok","checks":{"db":"ok","redis":"ok"}}`; sama lewat Caddy & publik; `x-request-id` diteruskan; 7 unit test hijau; `pnpm typecheck` bersih.
+- [ ] **T0.4** Web skeleton: Vite + React + TS + Tailwind + router + TanStack Query.
+  - Verifikasi: `pnpm --filter web build`.
+- [ ] **T0.5** Migration runner (`node-pg-migrate`) + `0001_extensions.sql` (`pgcrypto`, `citext`, `pg_trgm`).
+  - Verifikasi: `pnpm db:migrate` di DB kosong.
+- [ ] **T0.6** CI: lint, typecheck, unit, integration (Postgres service).
+  - Verifikasi: pipeline hijau.
+- [ ] **T0.7** `AGENTS.md` disalin ke root repo.
+- [x] **T0.8** Infrastruktur server (lihat `08-DEPLOYMENT.md`): Docker, `ufw` (deny incoming, 22 hanya LAN), sysctl, Postgres params, compose + Caddyfile bind `127.0.0.1`.
+  - Verifikasi: `ss -tulpn` hanya loopback untuk 5432/6379/8080; `sudo ufw status`. → Docker 29.1.3, ufw aktif (22 dari LAN saja), sysctl terpasang, Caddy hanya `127.0.0.1:8080`. 5432/6379/8080 terverifikasi di T0.2.
+- [ ] **T0.9** Cloudflare Tunnel: `cloudflared tunnel create simos`, 2 connector systemd, `CNAME ruangdidik` proxied, backup harian + WAL ke R2, healthcheck timer.
+  - Verifikasi: `cloudflared tunnel info simos` = 2 connector; `https://ruangdidik.mtsmaariftieng.sch.id/health` 200; `dig A mtsmaariftieng.sch.id` tetap `101.50.1.84`.
+  - Status: tunnel + 2 connector + CNAME + placeholder **selesai**; backup & healthcheck **menunggu Postgres** (T0.2).
+
+**Gate M0:** `pnpm lint typecheck test` hijau dari repo bersih.
+
+---
+
+## M1 — Tenant, Auth, RLS (Minggu 1–2)
+
+- [ ] **T1.1** Migrasi `0002_tenancy.sql`: `schools`, `users`, `sessions`, `audit_logs`, `outbox_events`.
+- [ ] **T1.2** `withTenant()` + role DB `app_rw`/`app_ro`/`migrator`; RLS + policy untuk tabel M1.
+  - Verifikasi: tes dua tenant (baca/tulis silang ditolak).
+- [ ] **T1.3** Auth: `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /me`; Argon2id; rotasi refresh; cabut sesi.
+- [ ] **T1.4** Middleware: verifikasi JWT, cek status sekolah, set konteks, `requestId`.
+- [ ] **T1.5** `platform_admin` seed + endpoint `POST /platform/schools`, `PATCH /platform/schools/:id/status`.
+- [ ] **T1.6** Audit helper + ESLint rule melarang `pool.query` di modul domain.
+  - Verifikasi: `pnpm lint` menolak contoh pelanggaran.
+
+**Gate M1:** tes RLS 2 tenant hijau; login/logout/refresh jalan; sekolah suspended ditolak.
+
+---
+
+## M2 — Kredensial & RBAC (Minggu 3)
+
+- [ ] **T2.1** Migrasi `0003_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances.
+- [ ] **T2.2** Generator username + password + Argon2; `POST /users`, `POST /users/:id/reset-password`, `POST /auth/change-password`.
+  - Verifikasi: 50 pembuatan paralel → username unik berurutan tanpa duplikat.
+- [ ] **T2.3** `can(actor, permission, resource)` + cache 60 dtk + invalidasi; middleware route.
+  - Verifikasi: tes deny > grant; assignment kedaluwarsa.
+- [ ] **T2.4** Endpoint sub-role & assignment + katalog permission.
+- [ ] **T2.5** Web: halaman login, daftar pengguna, buat pengguna, tampilkan kredensial **sekali**, reset password, kelola sub-role.
+- [ ] **T2.6** Tes: `waka_pengembangan` hanya boleh `finance.expense.record` pada dana yang di-assign.
+
+**Gate M2:** onboarding sekolah + admin pertama dari UI, tanpa SQL manual.
+
+---
+
+## M3 — Akademik & Pendaftaran Siswa (Minggu 4–5)
+
+- [ ] **T3.1** Migrasi `0004_academic.sql`: academic years, terms, classes, subjects, enrollments, teaching_assignments, calendar_days.
+- [ ] **T3.2** CRUD tahun ajaran/semester/kelas/mapel; hanya satu tahun ajaran aktif per sekolah.
+- [ ] **T3.3** Migrasi `0005_students.sql`: students, guardians, guardian_students.
+- [ ] **T3.4** `POST /students` (dengan wali baru/tautan), QR token, akun otomatis.
+- [ ] **T3.5** Import CSV: validasi per baris, laporan hasil, tidak menggagalkan seluruh file.
+- [ ] **T3.6** `GET /students/:id/qr-card.pdf` (kartu QR siap cetak).
+- [ ] **T3.7** Web: daftar siswa, form pendaftaran, import, unduh kredensial sekali, cetak kartu QR.
+- [ ] **T3.8** Tes: satu wali 2 anak; NISN duplikat; pindah kelas.
+
+**Gate M3:** 1 kelas nyata (≥ 30 siswa) terdaftar dari CSV, akun & kartu QR siap.
+
+---
+
+## M4 — Bank Soal & Penjadwalan Ujian (Minggu 6–7)
+
+- [ ] **T4.1** Migrasi `0006_exams.sql`: question groups, questions, options, exams, exam_classes, exam_questions, package versions, participants, answers, events.
+- [ ] **T4.2** Sanitizer rich text + dukungan `direction`; upload gambar ke S3 (maks 2 MB).
+- [ ] **T4.3** CRUD bank soal + validasi tepat satu kunci + optimistic concurrency.
+- [ ] **T4.4** Builder ujian: pilih soal, kelas, durasi, jadwal, pengaturan acak.
+- [ ] **T4.5** Publish: snapshot paket + `answer_key` (kunci & bobot) + checksum + signature; pembuatan participants; idempoten.
+  - Verifikasi: publish 2× → satu versi; edit soal setelah publish → 409.
+- [ ] **T4.6** (Opsional, timebox 1 hari) Import `.docx` → draft soal + review manual.
+- [ ] **T4.7** Web: editor soal (pratinjau Arab RTL), daftar soal, builder ujian, halaman publish.
+- [ ] **T4.8** Tes: soal RTL, stimulus grup, gambar, opsi panjang.
+
+**Gate M4:** satu paket ujian 50 soal dari file contoh berhasil dibuat & dipublikasikan.
+
+---
+
+## M5 — Aplikasi Ujian Flutter (Minggu 7–9)
+
+- [ ] **T5.1** Scaffold Flutter: auth, penyimpanan token aman, routing per peran, tema.
+- [ ] **T5.2** Daftar ujian + unduh paket + verifikasi checksum + cache gambar.
+- [ ] **T5.3** Mulai sesi: token, `serverDeadlineAt`, offset waktu, `shuffleSeed`.
+- [ ] **T5.4** UI ujian: satu soal/layar, navigasi nomor, indikator terjawab, RTL, zoom gambar.
+- [ ] **T5.5** SQLite lokal: jawaban, outbox, status sesi; autosave tiap perubahan.
+- [ ] **T5.6** Event integritas + `FLAG_SECURE` (Android) + deteksi screenshot (iOS).
+- [ ] **T5.7** Submit manual/otomatis + resume setelah app mati + `pending_submit`.
+- [ ] **T5.8** Tes integrasi: offline 15 menit, kill app, jam diubah, dua perangkat.
+- [ ] **T5.9** Kunci layar saat ujian (mode ujian) + panduan siswa 1 halaman.
+
+**Gate M5:** ujian percobaan 1 kelas di lab sekolah; tidak ada jawaban hilang.
+
+---
+
+## M6 — Skoring, Hasil, Monitor (Minggu 9–10)
+
+- [ ] **T6.1** Endpoint submit (snapshot jawaban penuh) + skoring dari `answer_key` snapshot + idempoten; jawaban late tidak dinilai tanpa `rescore`.
+- [ ] **T6.2** Kebijakan rilis hasil (`immediate|after_window|manual`) + `POST /exams/:id/release-results`.
+- [ ] **T6.3** Rekap hasil JSON + ekspor XLSX/PDF (worker Python atau Node).
+- [ ] **T6.4** Monitor pengawas: status peserta, progress, flag, perpanjang waktu, submit paksa.
+- [ ] **T6.5** Web: halaman hasil + unduh rekap; halaman monitor.
+- [ ] **T6.6** Tes: skor 100 jawaban cocok dengan kunci; submit ganda tidak menggandakan.
+
+**Gate M6:** hasil ujian percobaan diekspor & diverifikasi manual oleh guru.
+
+---
+
+## M7 — Hardening + Ujian Nyata (Minggu 10–12)
+
+- [ ] **T7.1** Load test 500 siswa submit bersamaan (k6); perbaiki bottleneck.
+- [ ] **T7.2** Suite keamanan: IDOR antar-siswa, RLS antar-sekolah, rate limit, token.
+- [ ] **T7.3** Observability: log, metrik, alert outbox/error; dashboard dasar.
+- [ ] **T7.4** Backup + uji restore; runbook kejadian (WiFi mati, server down).
+- [ ] **T7.5** Import data nyata: kelas, siswa, akun, kartu QR.
+- [ ] **T7.6** **Dry run** ujian penuh di sekolah (50 soal, 90 menit, perangkat nyata).
+- [ ] **T7.7** Perbaikan temuan dry run; *freeze* kode 2 hari sebelum ujian.
+- [ ] **T7.8** Ujian nyata + tim siaga.
+- [ ] **T7.9** **Drill failover** (`08-DEPLOYMENT.md` §10): matikan tunnel, putus kabel ISP → tethering, simulasi listrik putus; catat waktu pemulihan.
+
+**GATE G1 (wajib sebelum P2):**
+- [ ] 100% peserta submit; 0 jawaban hilang.
+- [ ] Skor cocok dengan kunci (sampel 30 siswa).
+- [ ] Tidak ada soal bocor sebelum ujian (audit akses).
+- [ ] Retrospektif ditulis; temuan masuk backlog.
+
+---
+
+## M8 — P2 Absensi Harian IoT (April–Juni)
+
+- [ ] **T8.1** Migrasi `0007_attendance.sql`: devices, settings, events, daily, corrections, consents, enrollments.
+- [ ] **T8.2** CRUD perangkat + secret hash + rotasi kunci + status.
+- [ ] **T8.3** `POST /iot/attendance/batch`: verifikasi device key (secret terenkripsi), dedupe `event_uuid`, tanggal dari `captured_at`, mapping QR, prioritas manual>qr>system, `ON CONFLICT` upgrade baris `system`.
+- [ ] **T8.4** Kalender sekolah + zona waktu + job `absent` harian.
+- [ ] **T8.5** Koreksi absensi + audit + kunci bulanan.
+- [ ] **T8.6** Rekap harian/bulanan + ekspor XLSX.
+- [ ] **T8.7** Firmware: WiFi provisioning, NTP, QR decode (quirc), **LCD karakter 20×4 I2C (layout 4 baris)**, buzzer, antrean LittleFS.
+- [ ] **T8.8** Firmware: batch sync + backoff + cache token siswa + indikator status.
+- [ ] **T8.9** Web: monitor perangkat, rekap, koreksi.
+- [ ] **T8.10** Uji lapangan: 1 gerbang, 1 minggu, offline 1 jam/hari.
+- [ ] **T8.11** (Opsional) Face enrollment + match Python + consent; hanya setelah QR stabil.
+
+**GATE G2:**
+- [ ] 2 minggu tanpa duplikat; offline 1 jam tersinkron.
+- [ ] Rekap cocok dengan koreksi manual.
+- [ ] Tidak ada event hilang (audit antrean).
+
+---
+
+## M9 — P3 Keuangan (Juli–September)
+
+- [ ] **T9.1** Migrasi `0008_finance.sql`: funds, accounts, periods, sequences, journal, invoices, payments, student_credits, custody, expenses, loans, `idempotency_keys`.
+- [ ] **T9.2** Trigger: balance deferred, one-side line, immutability, period-open, `next_document_no`.
+  - Verifikasi: tes memaksa jurnal tidak balance → ditolak.
+- [ ] **T9.3** Bagan akun standar saat onboarding + CRUD (tanpa hapus akun bersaldo).
+- [ ] **T9.4** Skema tagihan + generator idempoten + status + job overdue.
+- [ ] **T9.5** Pembayaran + alokasi + kuitansi PDF + void (jurnal balik) + Idempotency-Key.
+- [ ] **T9.6** Serah-terima kas + saldo kustodian.
+- [ ] **T9.7** Pengeluaran: draft→submit→approve→paid + otorisasi assignment.
+- [ ] **T9.8** Pinjaman: propose→approve→disburse→repay + rekonsiliasi outstanding.
+- [ ] **T9.9** Laporan: buku kas, saldo dana, rekap, tunggakan, pinjaman, neraca sederhana, audit trail.
+- [ ] **T9.10** Tutup buku + buka kembali (beralasan) + penyesuaian kas.
+- [ ] **T9.11** Web: dashboard TU, pembayaran, pengeluaran, pinjaman, laporan.
+- [ ] **T9.12** Uji rekonsiliasi 1 bulan data sintetis (Python).
+- [ ] **T9.13** Saldo awal cutover (`source_type='opening'`) + validasi balance + uji restore.
+
+**GATE G3:**
+- [ ] Σdebit = Σkredit setiap entri & periode.
+- [ ] Saldo dana & kas cocok dengan kas fisik (setelah penyesuaian).
+- [ ] 100 pembayaran paralel tanpa duplikat kuitansi.
+- [ ] Semua pinjaman punya jejak lengkap.
+
+---
+
+## M10 — P4 Dashboard Wali (Oktober–November)
+
+- [ ] **T10.1** Endpoint `GET /guardian/children` + validasi relasi + tes IDOR.
+- [ ] **T10.2** Irisan kehadiran: kalender bulanan + ringkasan (dari P2).
+- [ ] **T10.3** Irisan nilai: daftar hasil rilis (dari P1).
+- [ ] **T10.4** Irisan tagihan: outstanding, riwayat, kuitansi (dari P3).
+- [ ] **T10.5** Notifikasi FCM: check-in, tagihan, pembayaran + preferensi.
+- [ ] **T10.6** Cache offline + label "data per".
+- [ ] **T10.7** UAT wali 2 anak; perbaikan UX.
+
+**GATE G4:**
+- [ ] Data tidak tercampur antar-anak; IDOR 403.
+- [ ] Angka konsisten dengan modul sumber (uji silang).
+- [ ] UAT selesai; runbook & pelatihan pengguna.
+
+---
+
+## Ringkasan Beban per Minggu (P1)
+
+| Minggu | Fokus | Risiko utama |
+|---|---|---|
+| 1–2 | Scaffold + tenancy + auth | RLS salah desain |
+| 3 | Kredensial + RBAC | race condition penomoran |
+| 4–5 | Akademik + siswa | kualitas data impor |
+| 6–7 | Bank soal + publish | RTL/gambar, snapshot |
+| 7–9 | Flutter ujian | timer & offline sync |
+| 9–10 | Skoring + hasil | ekspor PDF/XLSX |
+| 10–12 | Hardening + ujian nyata | listrik/WiFi, SDM |
+
+**Aturan pemotongan saat terlambat (berurutan):** impor DOCX → hasil PDF (pertahankan XLSX) → monitor realtime (polling tetap) → UI polish. **Jangan pernah** memotong: RLS, idempotensi, autosave, timer server.
+
+## Backlog Setelah Rilis (tidak masuk gate)
+
+- Esai & koreksi manual, rapor, jadwal pelajaran, payment gateway, portal pendaftaran mandiri, anti-spoof biometrik, analitik lanjutan, aplikasi guru native.
