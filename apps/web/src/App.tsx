@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PlatformApp } from './PlatformApp.js';
+import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
 import {
   ApiError,
@@ -522,7 +523,7 @@ function TenantApp() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
-  const [page, setPage] = useState<'users' | 'students'>('users');
+  const [page, setPage] = useState<'users' | 'academic' | 'students'>('users');
 
   const refreshMe = useCallback(async () => {
     try {
@@ -564,7 +565,14 @@ function TenantApp() {
   }
 
   const canUsers = user.permissions.includes('user.read');
+  const canAcademic = user.permissions.includes('academic.read');
   const canStudents = user.permissions.includes('student.read');
+  const tabs = [
+    ...(canUsers ? [{ id: 'users' as const, label: 'Pengguna' }] : []),
+    ...(canAcademic ? [{ id: 'academic' as const, label: 'Akademik' }] : []),
+    ...(canStudents ? [{ id: 'students' as const, label: 'Siswa' }] : []),
+  ];
+  const current = tabs.some((tab) => tab.id === page) ? page : tabs[0]?.id;
 
   return (
     <div className="app">
@@ -584,27 +592,25 @@ function TenantApp() {
         </button>
       </header>
       {error && <p className="error">{error}</p>}
-      {canUsers && canStudents && (
+      {tabs.length > 1 && (
         <nav className="tabs">
-          <button
-            type="button"
-            className={page === 'users' ? 'active' : ''}
-            onClick={() => setPage('users')}
-          >
-            Pengguna
-          </button>
-          <button
-            type="button"
-            className={page === 'students' ? 'active' : ''}
-            onClick={() => setPage('students')}
-          >
-            Siswa
-          </button>
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={current === tab.id ? 'active' : ''}
+              onClick={() => setPage(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </nav>
       )}
-      {canStudents && (page === 'students' || !canUsers) ? (
+      {current === 'students' ? (
         <StudentsPage canManage={user.permissions.includes('student.manage')} />
-      ) : canUsers ? (
+      ) : current === 'academic' ? (
+        <AcademicPage canManage={user.permissions.includes('academic.manage')} />
+      ) : current === 'users' ? (
         <UsersPage onSessionChange={() => void refreshMe()} />
       ) : (
         <ProfileCard user={user} onSessionChange={() => void refreshMe()} />

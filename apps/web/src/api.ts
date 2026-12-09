@@ -216,10 +216,63 @@ export interface CreatedStudent {
 
 export interface ClassOption {
   id: string;
+  academic_year_id: string;
   name: string;
   grade_level: number;
   academic_year_name: string;
 }
+
+export interface AcademicYear {
+  id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  is_active: boolean;
+}
+
+export interface Term {
+  id: string;
+  academic_year_id: string;
+  name: string;
+  starts_on: string;
+  ends_on: string;
+  is_active: boolean;
+}
+
+export interface Subject {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export const listAcademicYears = () => call<AcademicYear[]>('/v1/academic-years');
+
+export const createAcademicYear = (input: { name: string; startsOn: string; endsOn: string }) =>
+  call<AcademicYear>('/v1/academic-years', { method: 'POST', body: JSON.stringify(input) });
+
+export const setAcademicYearActive = (id: string, isActive: boolean) =>
+  call<AcademicYear>(`/v1/academic-years/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ isActive }),
+  });
+
+export const listTerms = () => call<Term[]>('/v1/terms?limit=100');
+
+export const createTerm = (input: {
+  academicYearId: string;
+  name: string;
+  startsOn: string;
+  endsOn: string;
+}) => call<Term>('/v1/terms', { method: 'POST', body: JSON.stringify(input) });
+
+export const createClass = (input: { academicYearId: string; gradeLevel: number; name: string }) =>
+  call<ClassOption>('/v1/classes', { method: 'POST', body: JSON.stringify(input) });
+
+export const listSubjects = () => call<Subject[]>('/v1/subjects?limit=100');
+
+export const createSubject = (input: { code: string; name: string }) =>
+  call<Subject>('/v1/subjects', { method: 'POST', body: JSON.stringify(input) });
 
 export const listStudents = (query: string) => call<StudentRow[]>(`/v1/students?${query}`);
 
