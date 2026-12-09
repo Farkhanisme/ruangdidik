@@ -132,6 +132,7 @@ function LoginPage({ onDone }: { onDone: (user: SessionUser) => void }) {
       <form onSubmit={submit} className="w-full max-w-sm">
         <Card>
           <CardHeader>
+            <img src="/logo-ruang-didik-v4.svg" alt="" className="mb-3 size-12 rounded-xl" />
             <CardTitle className="text-2xl">Ruang Didik</CardTitle>
             <CardDescription>Masuk dengan akun sekolah Anda.</CardDescription>
           </CardHeader>

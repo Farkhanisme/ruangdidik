@@ -88,6 +88,7 @@ function Login({ onDone }: { onDone: (user: PlatformUser) => void }) {
       <form onSubmit={submit} className="w-full max-w-sm">
         <Card>
           <CardHeader>
+            <img src="/logo-ruang-didik-v4.svg" alt="" className="mb-3 size-12 rounded-xl" />
             <CardTitle className="text-2xl">Ruang Didik · Platform</CardTitle>
             <CardDescription>
               Halaman ini dibuka lewat Cloudflare Access (path <code>/platform</code>).
@@ -627,7 +628,7 @@ export function PlatformApp() {
     <div className="mx-auto max-w-[1240px] px-5 pt-5 pb-12">
       <header className="mb-4 flex items-center gap-3 border-b border-border pb-3">
         <div className="flex min-w-0 items-center gap-2.5">
-          <img src="/logo.svg" alt="" className="size-7 shrink-0 rounded-lg" />
+          <img src="/logo-ruang-didik-v4.svg" alt="" className="size-7 shrink-0 rounded-lg" />
           <strong className="truncate text-[15px] font-bold tracking-tight">
             Ruang Didik · Platform
           </strong>

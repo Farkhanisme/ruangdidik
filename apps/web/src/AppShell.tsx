@@ -52,7 +52,7 @@ export function AppShell({
     <div className="min-h-screen bg-background">
       <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <img src="/logo.svg" alt="" className="size-7 shrink-0 rounded-lg" />
+          <img src="/logo-ruang-didik-v4.svg" alt="" className="size-7 shrink-0 rounded-lg" />
           <strong className="truncate text-[15px] font-bold tracking-tight">Ruang Didik</strong>
         </div>
         <span className="flex-1" />
