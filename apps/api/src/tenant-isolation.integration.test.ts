@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { writeAudit } from './audit.js';
-import { appDatabaseUrl, withTenant } from './db.js';
+import { appDatabaseUrl, withPlatform, withTenant } from './db.js';
 
 // `pnpm test:integration` dijalankan dari apps/api; .env ada di root repo.
 try {
@@ -65,10 +65,25 @@ beforeAll(async () => {
   await owner.query(
     "insert into audit_logs (school_id, action, entity_type) values (null, 'test.platform', 'test')",
   );
+
+  // Katalog global (dibuat lewat migrasi di produksi).
+  await owner.query(
+    "insert into sub_role_catalog (code, name) values ('bendahara', 'Bendahara') on conflict do nothing",
+  );
+  await owner.query(
+    "insert into permissions (code, module) values ('finance.expense.record', 'finance') on conflict do nothing",
+  );
 });
 
 afterAll(async () => {
   const ids = [[tenantA, tenantB]];
+  await owner.query('delete from credential_issuances where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from assignments where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from user_sub_roles where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
+  await owner.query("delete from permissions where code = 'finance.expense.record'");
+  await owner.query("delete from sub_role_catalog where code = 'bendahara'");
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from outbox_events where school_id = any($1::uuid[])', ids);
   await owner.query("delete from audit_logs where school_id is null and action = 'test.platform'");
@@ -201,12 +216,122 @@ describe('isolasi tenant (RLS)', () => {
     try {
       await client.query('begin');
       await client.query("select set_config('app.role', 'platform_admin', true)");
-      const rows = await client.query('select action from audit_logs');
+      const rows = await client.query("select action from audit_logs where action = 'test.platform'");
       await client.query('commit');
 
       expect(rows.rows).toEqual([{ action: 'test.platform' }]);
     } finally {
       client.release();
     }
+  });
+});
+
+describe('identitas & RBAC (RLS)', () => {
+  it('menyimpan identitas tenant sendiri dan tidak melihat milik tenant lain', async () => {
+    await withTenant(app, tenantA, async (client) => {
+      await client.query(
+        "insert into user_roles (school_id, user_id, role) values ($1, $2, 'school_admin')",
+        [tenantA, userA],
+      );
+      await client.query(
+        "insert into user_sub_roles (school_id, user_id, sub_role_code) values ($1, $2, 'bendahara')",
+        [tenantA, userA],
+      );
+      await client.query(
+        `insert into assignments (school_id, user_id, permission_code, resource_type)
+         values ($1, $2, 'finance.expense.record', 'school')`,
+        [tenantA, userA],
+      );
+      await client.query(
+        "insert into credential_sequences (school_id, role_key, last_value) values ($1, 'ADM', 1)",
+        [tenantA],
+      );
+      await client.query(
+        `insert into credential_issuances (school_id, user_id, role, username)
+         values ($1, $2, 'school_admin', 'a-adm-00001')`,
+        [tenantA, userA],
+      );
+    });
+
+    const count = (
+      client: { query: (sql: string) => Promise<{ rowCount: number | null }> },
+      sql: string,
+    ) => client.query(sql).then((result) => result.rowCount);
+
+    const own = await withTenant(app, tenantA, async (client) => ({
+      roles: await count(client, 'select id from user_roles'),
+      subRoles: await count(client, 'select id from user_sub_roles'),
+      assignments: await count(client, 'select id from assignments'),
+      sequences: await count(client, 'select school_id from credential_sequences'),
+      issuances: await count(client, 'select id from credential_issuances'),
+    }));
+    expect(own).toEqual({ roles: 1, subRoles: 1, assignments: 1, sequences: 1, issuances: 1 });
+
+    const other = await withTenant(app, tenantB, async (client) => ({
+      roles: await count(client, 'select id from user_roles'),
+      assignments: await count(client, 'select id from assignments'),
+      issuances: await count(client, 'select id from credential_issuances'),
+    }));
+    expect(other).toEqual({ roles: 0, assignments: 0, issuances: 0 });
+  });
+
+  it('menolak menulis identitas untuk tenant lain', async () => {
+    await expect(
+      withTenant(app, tenantA, (client) =>
+        client.query(
+          "insert into user_roles (school_id, user_id, role) values ($1, $2, 'student')",
+          [tenantB, userB],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/i);
+
+    await expect(
+      withTenant(app, tenantA, (client) =>
+        client.query("insert into credential_sequences (school_id, role_key) values ($1, 'SIS')", [
+          tenantB,
+        ]),
+      ),
+    ).rejects.toThrow(/row-level security/i);
+  });
+
+  it('tidak membuka identitas lewat konteks platform atau tanpa konteks', async () => {
+    const platform = await withPlatform(app, async (client) => ({
+      roles: (await client.query('select id from user_roles')).rowCount,
+      assignments: (await client.query('select id from assignments')).rowCount,
+      issuances: (await client.query('select id from credential_issuances')).rowCount,
+    }));
+    expect(platform).toEqual({ roles: 0, assignments: 0, issuances: 0 });
+
+    expect((await app.query('select id from user_roles')).rowCount).toBe(0);
+    expect((await app.query('select id from assignments')).rowCount).toBe(0);
+  });
+
+  it('menjaga cakupan role: platform_admin tanpa sekolah, peran lain wajib ber-tenant', async () => {
+    await expect(
+      owner.query(
+        "insert into user_roles (school_id, user_id, role) values ($1, $2, 'platform_admin')",
+        [tenantA, userA],
+      ),
+    ).rejects.toThrow(/ck_user_roles_scope/);
+
+    await expect(
+      owner.query(
+        "insert into user_roles (school_id, user_id, role) values (null, $1, 'school_admin')",
+        [userA],
+      ),
+    ).rejects.toThrow(/ck_user_roles_scope/);
+  });
+
+  it('katalog referensi bisa dibaca tetapi tidak bisa diubah runtime', async () => {
+    const readable = await withTenant(app, tenantA, (client) =>
+      client.query("select code from permissions where code = 'finance.expense.record'"),
+    );
+    expect(readable.rowCount).toBe(1);
+
+    await expect(
+      withTenant(app, tenantA, (client) =>
+        client.query("insert into permissions (code, module) values ('uji.x', 'uji')"),
+      ),
+    ).rejects.toThrow(/permission denied/i);
   });
 });

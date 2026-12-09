@@ -72,7 +72,9 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M2 — Kredensial & RBAC (Minggu 3)
 
-- [ ] **T2.1** Migrasi `0006_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances; sekaligus `schools.short_name`, `username_prefix`, `brand_seed` (dibutuhkan tema per sekolah).
+- [x] **T2.1** Migrasi `0006_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances; sekaligus `schools.short_name`, `username_prefix`, `brand_seed` (dibutuhkan tema per sekolah).
+  - Status: selesai. Tabel `user_roles`, `sub_role_catalog`, `user_sub_roles`, `permissions`, `role_permissions`, `sub_role_permissions`, `assignments`, `credential_sequences`, `credential_issuances`; semua tabel ber-`school_id` memakai RLS `force` + `tenant_isolation`. `user_roles` punya policy platform untuk baris `school_id NULL` dan constraint `ck_user_roles_scope` (platform_admin ⇔ tanpa sekolah). Katalog global (`permissions`, `role_permissions`, `sub_role_catalog`, `sub_role_permissions`) hanya bisa dibaca `app_rw`. `schools` mendapat `short_name`, `username_prefix`, `brand_seed` + validasi format. Tes integrasi: 5 tes dua tenant (baca/tulis silang ditolak, konteks platform tidak membuka identitas tenant, cakupan role, katalog read-only).
+  - Belum: generator username/password (`T2.2`), `can()` (`T2.3`), endpoint & UI (`T2.4`/`T2.5`).
 - [ ] **T2.2** Generator username + password + Argon2; `POST /users`, `POST /users/:id/reset-password`, `POST /auth/change-password`.
   - Verifikasi: 50 pembuatan paralel → username unik berurutan tanpa duplikat.
 - [ ] **T2.3** `can(actor, permission, resource)` + cache 60 dtk + invalidasi; middleware route.

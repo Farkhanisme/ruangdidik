@@ -1043,7 +1043,8 @@ Catatan:
 - `sessions` dan `device_tokens` membawa `school_id` (NULL untuk platform) + RLS; refresh token tidak boleh terbaca tenant lain.
 - `audit_logs`, `outbox_events`, `media_files` dengan `school_id` NULL hanya terlihat pada konteks platform/worker, tidak oleh tenant.
 - Worker lintas tenant memakai role `app_worker` dengan policy hanya pada `outbox_events`; tidak ada akses ke tabel domain.
-- Tabel referensi global (`permissions`, `role_permissions`, `sub_role_catalog`) tanpa RLS, hanya baca.
+- Tabel referensi global (`permissions`, `role_permissions`, `sub_role_catalog`, `sub_role_permissions`) tanpa RLS; `app_rw` hanya boleh `select` (migrasi `0006`).
+- `user_roles` menegakkan cakupan lewat `ck_user_roles_scope`: `role = 'platform_admin'` ⇔ `school_id IS NULL`; keunikan memakai indeks parsial per sekolah/platform.
 - Role `app_rw` **tidak** memiliki `BYPASSRLS`.
 
 ## 10. Indeks Kritis (Ringkasan)
