@@ -13,12 +13,7 @@ import {
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu.js';
+
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -30,8 +25,15 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import { selectClass } from './lib/ui.js';
-import { BookOpen, GraduationCap, MoreHorizontal, Users } from 'lucide-react';
+import { BookOpen, GraduationCap, Users } from 'lucide-react';
 import { AppShell, type NavItem } from './AppShell.js';
+import { EmptyState } from './components/common/empty-state.js';
+import { FormField } from './components/common/form-field.js';
+import { PageHeader } from './components/common/page-header.js';
+import { RowActions } from './components/common/row-actions.js';
+import { StatusBadge } from './components/common/status-badge.js';
+import { Toaster } from './components/ui/sonner.js';
+import { toast } from 'sonner';
 import { PlatformApp } from './PlatformApp.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
@@ -66,6 +68,12 @@ const ROLES: { value: string; label: string }[] = [
 ];
 
 const roleLabel = (role: string) => ROLES.find((item) => item.value === role)?.label ?? role;
+
+const ACCOUNT_STATUS: Record<string, string> = {
+  active: 'Aktif',
+  inactive: 'Nonaktif',
+  locked: 'Terkunci',
+};
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
@@ -356,6 +364,7 @@ function CreateUser({ onCreated }: { onCreated: (user: CreatedUser) => void }) {
       });
       setFullName('');
       setEmail('');
+      toast.success(`Akun ${created.username} dibuat; kredensial tampil sekali`);
       onCreated(created);
     } catch (err) {
       setError(errorText(err));
@@ -371,17 +380,15 @@ function CreateUser({ onCreated }: { onCreated: (user: CreatedUser) => void }) {
           <CardTitle className="text-lg">Buat pengguna</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3">
-          <div className="grid gap-2">
-            <Label htmlFor="new-full-name">Nama lengkap</Label>
+          <FormField label="Nama lengkap" htmlFor="new-full-name">
             <Input
               id="new-full-name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               required
             />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="new-role">Peran</Label>
+          </FormField>
+          <FormField label="Peran" htmlFor="new-role">
             <select
               id="new-role"
               className={selectClass}
@@ -394,16 +401,15 @@ function CreateUser({ onCreated }: { onCreated: (user: CreatedUser) => void }) {
                 </option>
               ))}
             </select>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="new-email">Email (opsional)</Label>
+          </FormField>
+          <FormField label="Email (opsional)" htmlFor="new-email">
             <Input
               id="new-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
-          </div>
+          </FormField>
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -450,6 +456,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
     setResetTarget(null);
     try {
       const result = await resetPassword(row.id);
+      toast.success(`Password ${result.username} direset`);
       setCredential({
         id: row.id,
         username: result.username,
@@ -462,14 +469,16 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   };
 
   return (
-    <div className="grid items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_336px]">
       <section className="grid min-w-0 gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-xl font-semibold">Pengguna</h1>
+        <PageHeader
+          title="Pengguna"
+          description="Kelola akun sekolah, kredensial sekali tampil, dan sub-role pengguna."
+        >
           <Button type="button" size="sm" variant="outline" onClick={() => setChanging(true)}>
             Ganti password saya
           </Button>
-        </div>
+        </PageHeader>
 
         {changing && (
           <ChangePassword
@@ -517,11 +526,13 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
             </div>
           </CardHeader>
           <CardContent>
+            <p className="mb-2 text-xs text-muted-foreground md:hidden">
+              Geser tabel untuk melihat semua kolom.
+            </p>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Username</TableHead>
-                  <TableHead>Nama</TableHead>
+                  <TableHead>Pengguna</TableHead>
                   <TableHead>Peran</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead />
@@ -531,18 +542,17 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                 {rows.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>
-                      <code>{row.username}</code>
+                      <div className="grid gap-0.5">
+                        <span>{row.full_name}</span>
+                        <code className="text-xs text-muted-foreground">{row.username}</code>
+                      </div>
                     </TableCell>
-                    <TableCell>{row.full_name}</TableCell>
                     <TableCell>{roleLabel(row.role)}</TableCell>
                     <TableCell>
                       <div className="grid gap-0.5">
-                        <Badge
-                          className="w-fit"
-                          variant={row.status === 'active' ? 'secondary' : 'outline'}
-                        >
-                          {row.status}
-                        </Badge>
+                        <StatusBadge tone={row.status === 'active' ? 'success' : 'outline'}>
+                          {ACCOUNT_STATUS[row.status] ?? row.status}
+                        </StatusBadge>
                         {row.must_change_password && (
                           <span className="text-xs text-muted-foreground">
                             wajib ganti password
@@ -551,35 +561,24 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex justify-end">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              aria-label={`Aksi untuk ${row.username}`}
-                            >
-                              <MoreHorizontal />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => setSelected(row)}>
-                              Sub-role
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => setResetTarget(row)}>
-                              Reset password
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
+                      <RowActions
+                        label={`Aksi untuk ${row.username}`}
+                        items={[
+                          { label: 'Sub-role', onSelect: () => setSelected(row) },
+                          { label: 'Reset password', onSelect: () => setResetTarget(row) },
+                        ]}
+                      />
                     </TableCell>
                   </TableRow>
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground">
-                      Belum ada pengguna.
+                    <TableCell colSpan={4}>
+                      <EmptyState
+                        icon={Users}
+                        title="Belum ada pengguna"
+                        description="Buat akun pertama lewat panel di samping."
+                      />
                     </TableCell>
                   </TableRow>
                 )}
@@ -610,7 +609,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
           </AlertDialogContent>
         </AlertDialog>
       </section>
-      <aside>
+      <aside className="min-w-0 xl:sticky xl:top-20">
         <CreateUser
           onCreated={(created) => {
             setCredential(created);
@@ -788,8 +787,12 @@ function TenantApp() {
 
 export function App() {
   // Satu bundle, dua pintu: /platform dilindungi Cloudflare Access terpisah.
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/platform')) {
-    return <PlatformApp />;
-  }
-  return <TenantApp />;
+  const platform =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/platform');
+  return (
+    <>
+      {platform ? <PlatformApp /> : <TenantApp />}
+      <Toaster />
+    </>
+  );
 }

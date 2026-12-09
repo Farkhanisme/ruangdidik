@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { GraduationCap } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Input } from '@/components/ui/input.js';
-import { Label } from '@/components/ui/label.js';
 import {
   Table,
   TableBody,
@@ -26,6 +26,11 @@ import {
   type StudentRow,
 } from './api.js';
 import { selectClass } from './lib/ui.js';
+import { EmptyState } from './components/common/empty-state.js';
+import { FormField } from './components/common/form-field.js';
+import { PageHeader } from './components/common/page-header.js';
+import { StatusBadge } from './components/common/status-badge.js';
+import { toast } from 'sonner';
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
@@ -133,6 +138,7 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
       setGuardianName('');
       setGuardianPhone('');
       setRelation('wali');
+      toast.success(`${created.fullName} terdaftar; kredensial tampil sekali`);
       onCreated(created);
     } catch (err) {
       setError(errorText(err));
@@ -148,21 +154,18 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
           <CardTitle className="text-lg">Daftarkan siswa</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3">
-          <div className="grid gap-2">
-            <Label htmlFor="student-name">Nama lengkap</Label>
+          <FormField label="Nama lengkap" htmlFor="student-name">
             <Input
               id="student-name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               required
             />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="student-nisn">NISN (opsional)</Label>
+          </FormField>
+          <FormField label="NISN (opsional)" htmlFor="student-nisn">
             <Input id="student-nisn" value={nisn} onChange={(e) => setNisn(e.target.value)} />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="student-gender">Jenis kelamin</Label>
+          </FormField>
+          <FormField label="Jenis kelamin" htmlFor="student-gender">
             <select
               id="student-gender"
               className={selectClass}
@@ -173,9 +176,12 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
               <option value="L">Laki-laki</option>
               <option value="P">Perempuan</option>
             </select>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="student-class">Kelas</Label>
+          </FormField>
+          <FormField
+            label="Kelas"
+            htmlFor="student-class"
+            hint="Kelas diambil dari tahun ajaran yang terdaftar."
+          >
             <select
               id="student-class"
               className={selectClass}
@@ -189,25 +195,22 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
                 </option>
               ))}
             </select>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="guardian-name">Nama wali (opsional)</Label>
+          </FormField>
+          <FormField label="Nama wali (opsional)" htmlFor="guardian-name">
             <Input
               id="guardian-name"
               value={guardianName}
               onChange={(e) => setGuardianName(e.target.value)}
             />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="guardian-phone">Telepon wali</Label>
+          </FormField>
+          <FormField label="Telepon wali" htmlFor="guardian-phone">
             <Input
               id="guardian-phone"
               value={guardianPhone}
               onChange={(e) => setGuardianPhone(e.target.value)}
             />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="guardian-relation">Relasi wali</Label>
+          </FormField>
+          <FormField label="Relasi wali" htmlFor="guardian-relation">
             <select
               id="guardian-relation"
               className={selectClass}
@@ -218,7 +221,7 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
               <option value="ayah">Ayah</option>
               <option value="ibu">Ibu</option>
             </select>
-          </div>
+          </FormField>
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -258,7 +261,9 @@ function ImportPanel({ onReport }: { onReport: (report: ImportReport) => void })
     setBusy(true);
     setError('');
     try {
-      onReport(await importStudents(csv));
+      const report = await importStudents(csv);
+      toast.success(`Import selesai: ${report.created} dibuat, ${report.failed} gagal`);
+      onReport(report);
       setFileName('');
       setCsv('');
     } catch (err) {
@@ -408,9 +413,12 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
   };
 
   return (
-    <div className="grid items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_336px]">
       <section className="grid min-w-0 gap-4">
-        <h1 className="text-xl font-semibold">Siswa</h1>
+        <PageHeader
+          title="Siswa"
+          description="Pendaftaran siswa, enrollment kelas, kredensial, dan kartu QR."
+        />
         {created && <CredentialList student={created} onClose={() => setCreated(null)} />}
         {report && <ImportResult report={report} onClose={() => setReport(null)} />}
         {error && (
@@ -433,13 +441,14 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
             </div>
           </CardHeader>
           <CardContent>
+            <p className="mb-2 text-xs text-muted-foreground md:hidden">
+              Geser tabel untuk melihat semua kolom.
+            </p>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Nama</TableHead>
-                  <TableHead>NISN</TableHead>
+                  <TableHead>Siswa</TableHead>
                   <TableHead>Kelas</TableHead>
-                  <TableHead>Akun</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead />
                 </TableRow>
@@ -447,16 +456,20 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
               <TableBody>
                 {rows.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell>{row.full_name}</TableCell>
-                    <TableCell>{row.nisn ?? '—'}</TableCell>
+                    <TableCell>
+                      <div className="grid gap-0.5">
+                        <span>{row.full_name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {row.nisn ? `NISN ${row.nisn} · ` : ''}
+                          {row.username}
+                        </span>
+                      </div>
+                    </TableCell>
                     <TableCell>{row.class_name ?? '—'}</TableCell>
                     <TableCell>
-                      <code>{row.username}</code>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={row.status === 'active' ? 'secondary' : 'outline'}>
+                      <StatusBadge tone={row.status === 'active' ? 'success' : 'outline'}>
                         {STATUS[row.status] ?? row.status}
-                      </Badge>
+                      </StatusBadge>
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end">
@@ -474,8 +487,12 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-muted-foreground">
-                      Belum ada siswa.
+                    <TableCell colSpan={4}>
+                      <EmptyState
+                        icon={GraduationCap}
+                        title="Belum ada siswa"
+                        description="Daftarkan siswa lewat panel di samping atau impor CSV."
+                      />
                     </TableCell>
                   </TableRow>
                 )}
@@ -485,7 +502,7 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
         </Card>
       </section>
       {canManage && (
-        <aside className="grid gap-4">
+        <aside className="grid min-w-0 gap-4">
           <CreateStudent
             onCreated={(student) => {
               setCreated(student);

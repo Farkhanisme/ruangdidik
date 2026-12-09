@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
-import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Input } from '@/components/ui/input.js';
-import { Label } from '@/components/ui/label.js';
 import {
   Table,
   TableBody,
@@ -30,31 +28,18 @@ import {
   type Term,
 } from './api.js';
 import { selectClass } from './lib/ui.js';
+import { EmptyState } from './components/common/empty-state.js';
+import { FormField } from './components/common/form-field.js';
+import { PageHeader } from './components/common/page-header.js';
+import { StatusBadge } from './components/common/status-badge.js';
+import { toast } from 'sonner';
+import { BookOpen, CalendarDays, School, Layers } from 'lucide-react';
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
 
 const yearName = (years: AcademicYear[], id: string) =>
   years.find((year) => year.id === id)?.name ?? '—';
-
-function Field({
-  label,
-  htmlFor,
-  children,
-}: {
-  label: string;
-  htmlFor: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="grid gap-1">
-      <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
-        {label}
-      </Label>
-      {children}
-    </div>
-  );
-}
 
 export function AcademicPage({ canManage }: { canManage: boolean }) {
   const [years, setYears] = useState<AcademicYear[]>([]);
@@ -108,6 +93,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
     try {
       await action();
       await load();
+      toast.success('Perubahan tersimpan');
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -117,7 +103,10 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="grid gap-4">
-      <h1 className="text-xl font-semibold">Akademik</h1>
+      <PageHeader
+        title="Akademik"
+        description="Tahun ajaran, semester, kelas, dan mata pelajaran."
+      />
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -147,7 +136,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   <TableCell>{year.ends_on}</TableCell>
                   <TableCell>
                     {year.is_active ? (
-                      <Badge variant="secondary">Aktif</Badge>
+                      <StatusBadge tone="success">Aktif</StatusBadge>
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}
@@ -171,8 +160,12 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               ))}
               {years.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="text-muted-foreground">
-                    Belum ada tahun ajaran.
+                  <TableCell colSpan={5}>
+                    <EmptyState
+                      icon={CalendarDays}
+                      title="Belum ada tahun ajaran"
+                      description="Tambahkan tahun ajaran lalu aktifkan agar kelas bisa dibuat."
+                    />
                   </TableCell>
                 </TableRow>
               )}
@@ -195,7 +188,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <Field label="Nama" htmlFor="year-name">
+              <FormField label="Nama" htmlFor="year-name">
                 <Input
                   id="year-name"
                   className="max-w-40"
@@ -204,8 +197,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setYearNameInput(e.target.value)}
                   required
                 />
-              </Field>
-              <Field label="Mulai" htmlFor="year-start">
+              </FormField>
+              <FormField label="Mulai" htmlFor="year-start">
                 <Input
                   id="year-start"
                   className="max-w-40"
@@ -214,8 +207,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setYearStart(e.target.value)}
                   required
                 />
-              </Field>
-              <Field label="Selesai" htmlFor="year-end">
+              </FormField>
+              <FormField label="Selesai" htmlFor="year-end">
                 <Input
                   id="year-end"
                   className="max-w-40"
@@ -224,7 +217,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setYearEnd(e.target.value)}
                   required
                 />
-              </Field>
+              </FormField>
               <Button type="submit" disabled={busy}>
                 Tambah
               </Button>
@@ -258,8 +251,12 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               ))}
               {terms.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={4} className="text-muted-foreground">
-                    Belum ada semester.
+                  <TableCell colSpan={4}>
+                    <EmptyState
+                      icon={Layers}
+                      title="Belum ada semester"
+                      description="Semester harus berada di dalam rentang tahun ajaran."
+                    />
                   </TableCell>
                 </TableRow>
               )}
@@ -283,7 +280,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <Field label="Tahun ajaran" htmlFor="term-year">
+              <FormField label="Tahun ajaran" htmlFor="term-year">
                 <select
                   id="term-year"
                   className={selectClass}
@@ -298,8 +295,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                     </option>
                   ))}
                 </select>
-              </Field>
-              <Field label="Nama" htmlFor="term-name">
+              </FormField>
+              <FormField label="Nama" htmlFor="term-name">
                 <Input
                   id="term-name"
                   className="max-w-40"
@@ -308,8 +305,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setTermName(e.target.value)}
                   required
                 />
-              </Field>
-              <Field label="Mulai" htmlFor="term-start">
+              </FormField>
+              <FormField label="Mulai" htmlFor="term-start">
                 <Input
                   id="term-start"
                   className="max-w-40"
@@ -318,8 +315,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setTermStart(e.target.value)}
                   required
                 />
-              </Field>
-              <Field label="Selesai" htmlFor="term-end">
+              </FormField>
+              <FormField label="Selesai" htmlFor="term-end">
                 <Input
                   id="term-end"
                   className="max-w-40"
@@ -328,7 +325,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setTermEnd(e.target.value)}
                   required
                 />
-              </Field>
+              </FormField>
               {!termYear && (
                 <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
               )}
@@ -363,8 +360,12 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               ))}
               {classes.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={3} className="text-muted-foreground">
-                    Belum ada kelas.
+                  <TableCell colSpan={3}>
+                    <EmptyState
+                      icon={School}
+                      title="Belum ada kelas"
+                      description="Tambahkan kelas pada tahun ajaran aktif agar siswa bisa didaftarkan."
+                    />
                   </TableCell>
                 </TableRow>
               )}
@@ -385,7 +386,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <Field label="Tahun ajaran" htmlFor="class-year">
+              <FormField label="Tahun ajaran" htmlFor="class-year">
                 <select
                   id="class-year"
                   className={selectClass}
@@ -400,8 +401,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                     </option>
                   ))}
                 </select>
-              </Field>
-              <Field label="Jenjang" htmlFor="class-grade">
+              </FormField>
+              <FormField label="Jenjang" htmlFor="class-grade">
                 <Input
                   id="class-grade"
                   className="max-w-20"
@@ -412,8 +413,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setClassGrade(e.target.value)}
                   required
                 />
-              </Field>
-              <Field label="Nama kelas" htmlFor="class-name">
+              </FormField>
+              <FormField label="Nama kelas" htmlFor="class-name">
                 <Input
                   id="class-name"
                   className="max-w-40"
@@ -422,7 +423,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setClassNameInput(e.target.value)}
                   required
                 />
-              </Field>
+              </FormField>
               {!classYear && (
                 <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
               )}
@@ -455,16 +456,20 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   </TableCell>
                   <TableCell>{subject.name}</TableCell>
                   <TableCell>
-                    <Badge variant={subject.is_active ? 'secondary' : 'outline'}>
+                    <StatusBadge tone={subject.is_active ? 'success' : 'outline'}>
                       {subject.is_active ? 'Aktif' : 'Nonaktif'}
-                    </Badge>
+                    </StatusBadge>
                   </TableCell>
                 </TableRow>
               ))}
               {subjects.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={3} className="text-muted-foreground">
-                    Belum ada mapel.
+                  <TableCell colSpan={3}>
+                    <EmptyState
+                      icon={BookOpen}
+                      title="Belum ada mapel"
+                      description="Tambahkan kode dan nama mata pelajaran."
+                    />
                   </TableCell>
                 </TableRow>
               )}
@@ -482,7 +487,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <Field label="Kode" htmlFor="subject-code">
+              <FormField label="Kode" htmlFor="subject-code">
                 <Input
                   id="subject-code"
                   className="max-w-24"
@@ -491,8 +496,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setSubjectCode(e.target.value)}
                   required
                 />
-              </Field>
-              <Field label="Nama" htmlFor="subject-name">
+              </FormField>
+              <FormField label="Nama" htmlFor="subject-name">
                 <Input
                   id="subject-name"
                   className="max-w-60"
@@ -501,7 +506,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   onChange={(e) => setSubjectName(e.target.value)}
                   required
                 />
-              </Field>
+              </FormField>
               <Button type="submit" disabled={busy}>
                 Tambah
               </Button>

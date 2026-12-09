@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog.js';
+import { School as SchoolIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -23,6 +24,10 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import { EmptyState } from './components/common/empty-state.js';
+import { FormField } from './components/common/form-field.js';
+import { PageHeader } from './components/common/page-header.js';
+import { toast } from 'sonner';
 import {
   Table,
   TableBody,
@@ -189,6 +194,7 @@ function CreateSchool({
       setCode('');
       setName('');
       setAdminName('');
+      toast.success(`Sekolah ${created.name} dibuat`);
       onCreated(created, created.admin);
     } catch (err) {
       setError(errorText(err));
@@ -204,8 +210,7 @@ function CreateSchool({
           <CardTitle className="text-lg">Buat sekolah</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3">
-          <div className="grid gap-2">
-            <Label htmlFor="school-code">Kode sekolah (3–8 huruf/angka)</Label>
+          <FormField label="Kode sekolah (3–8 huruf/angka)" htmlFor="school-code">
             <Input
               id="school-code"
               value={code}
@@ -214,18 +219,16 @@ function CreateSchool({
               maxLength={8}
               required
             />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="school-name">Nama sekolah</Label>
+          </FormField>
+          <FormField label="Nama sekolah" htmlFor="school-name">
             <Input
               id="school-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
             />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="school-level">Jenjang</Label>
+          </FormField>
+          <FormField label="Jenjang" htmlFor="school-level">
             <select
               id="school-level"
               className={selectClass}
@@ -237,15 +240,14 @@ function CreateSchool({
               <option value="SMP">SMP</option>
               <option value="SMA">SMA</option>
             </select>
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="school-admin">Nama admin pertama (opsional)</Label>
+          </FormField>
+          <FormField label="Nama admin pertama (opsional)" htmlFor="school-admin">
             <Input
               id="school-admin"
               value={adminName}
               onChange={(e) => setAdminName(e.target.value)}
             />
-          </div>
+          </FormField>
           {error && (
             <Alert variant="destructive">
               <AlertDescription>{error}</AlertDescription>
@@ -294,6 +296,7 @@ function SchoolsPage() {
     setError('');
     try {
       const created = await addSchoolAdmin(adminTarget.id, adminName.trim());
+      toast.success(`Admin ${adminTarget.code} dibuat; kredensial tampil sekali`);
       setCredential({ title: `Admin ${adminTarget.code}`, value: created });
       setAdminTarget(null);
       setAdminName('');
@@ -311,6 +314,7 @@ function SchoolsPage() {
     const next = school.status === 'active' ? 'suspended' : 'active';
     try {
       await setSchoolStatus(school.id, next);
+      toast.success(`${school.name} ${next === 'active' ? 'diaktifkan' : 'dinonaktifkan'}`);
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -320,7 +324,10 @@ function SchoolsPage() {
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
       <section className="grid min-w-0 gap-4">
-        <h1 className="text-xl font-semibold">Sekolah</h1>
+        <PageHeader
+          title="Sekolah"
+          description="Onboarding sekolah baru, admin pertama, dan status aktif."
+        />
         {credential && (
           <CredentialBanner
             title={credential.title}
@@ -409,8 +416,12 @@ function SchoolsPage() {
                 ))}
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={5} className="text-muted-foreground">
-                      Belum ada sekolah.
+                    <TableCell colSpan={5}>
+                      <EmptyState
+                        icon={SchoolIcon}
+                        title="Belum ada sekolah"
+                        description="Buat sekolah lewat panel di samping; admin pertama mendapat kredensial sekali."
+                      />
                     </TableCell>
                   </TableRow>
                 )}

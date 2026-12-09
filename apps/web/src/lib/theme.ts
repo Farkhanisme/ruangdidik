@@ -17,6 +17,7 @@ export function applyTheme(choice: ThemeChoice): void {
   const resolved = resolveTheme(choice);
   document.documentElement.classList.toggle('dark', resolved === 'dark');
   document.documentElement.style.colorScheme = resolved;
+  window.dispatchEvent(new Event('simos-theme'));
 }
 
 export function setTheme(choice: ThemeChoice): void {
