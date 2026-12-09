@@ -62,7 +62,7 @@ export function AppShell({
         </Button>
       </header>
 
-      <div className="flex">
+      <div className="flex items-start">
         {items.length > 0 && open && mobile && (
           <button
             type="button"
