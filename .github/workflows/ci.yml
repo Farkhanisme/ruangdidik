@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: simos
+          POSTGRES_PASSWORD: simos
+          POSTGRES_DB: simos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U simos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://simos:simos@127.0.0.1:5432/simos
+      APP_RW_PASSWORD: ci-app-rw-password
+      REDIS_URL: redis://127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      # Migrasi 0003 membuat role app_rw tanpa password; di produksi itu diisi
+      # deploy/set-app-role.sh, di CI diisi di sini.
+      - name: Isi password role app_rw
+        run: >-
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1
+          -c "alter role app_rw with password '$APP_RW_PASSWORD'"
+      - run: pnpm test:integration

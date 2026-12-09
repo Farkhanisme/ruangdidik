@@ -16,7 +16,7 @@
     "test": "pnpm -r test",
     "test:integration": "pnpm --filter @simos/api test:integration",
     "typecheck": "pnpm -r typecheck",
-    "db:migrate": "node --env-file=.env node_modules/node-pg-migrate/bin/node-pg-migrate.js -m db/migrations --migration-file-language sql up",
+    "db:migrate": "node --env-file-if-exists=.env node_modules/node-pg-migrate/bin/node-pg-migrate.js -m db/migrations --migration-file-language sql up",
     "db:seed:platform": "pnpm --filter @simos/api seed:platform",
     "lint": "eslint .",
     "format": "prettier --write .",

@@ -33,14 +33,16 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: `docker compose up -d && pg_isready`. → 3 container healthy; `pg_isready` OK; port 5432/6379/8080 hanya `127.0.0.1`; `shared_buffers=2GB`, `work_mem=16MB`.
 - [x] **T0.3** API skeleton: Fastify, Zod, pino, `/health`, error format standar, `requestId`.
   - Verifikasi: `curl localhost:3000/health`. → `{"status":"ok","checks":{"db":"ok","redis":"ok"}}`; sama lewat Caddy & publik; `x-request-id` diteruskan; 7 unit test hijau; `pnpm typecheck` bersih.
-- [ ] **T0.4** Web skeleton: Vite + React + TS + Tailwind + router + TanStack Query.
-  - Verifikasi: `pnpm --filter web build`.
+- [x] **T0.4** Web skeleton: Vite + React 19 + TypeScript; CSS ditulis sendiri, routing lewat `pathname` (`/` tenant, `/platform`), data lewat `fetch` + state.
+  - Verifikasi: `pnpm --filter @simos/web build`; `pnpm typecheck` mencakup web.
+  - Keputusan: Tailwind, router, dan TanStack Query **tidak dipakai** — UI baru dua pintu dan ±700 baris; tambahkan saat halaman M3 bertambah banyak.
 - [x] **T0.5** Migration runner (`node-pg-migrate`) + `0001_extensions.sql` (`pgcrypto`, `citext`, `pg_trgm`).
   - Verifikasi: `pnpm db:migrate` di DB kosong. → `node-pg-migrate` 9.0.1, migrasi `0001_extensions` jalan; `db:migrate` idempoten ("No migrations to run!"). `vector` sengaja ditunda sampai image `pgvector/pgvector:pg16` dipakai di P2.
 - [ ] **T0.6** CI: lint, typecheck, unit, integration (Postgres service).
   - Verifikasi: pipeline hijau.
-  - Status: `eslint` + `typescript-eslint` + `prettier` terpasang, `pnpm lint`/`format:check` hijau; pipeline CI belum dibuat.
-- [ ] **T0.7** `AGENTS.md` disalin ke root repo.
+  - Status: `.github/workflows/ci.yml` dibuat — job `check` (install, lint, format:check, typecheck, unit) dan `integration` (postgres:16 + redis:7, `pnpm db:migrate`, isi password role `app_rw`, `pnpm test:integration`). Alur migrasi dari DB kosong diuji lokal di database `simos_ci`: 7 file / 73 tes hijau. `db:migrate` memakai `--env-file-if-exists` agar bisa jalan tanpa `.env`. Menunggu run pertama di GitHub Actions.
+- [x] **T0.7** `AGENTS.md` disalin ke root repo.
+  - Status: `AGENTS.md` di root dan ter-track; versi panjang/rujukan ada di `docs/06-AGENTS.md`.
 - [x] **T0.8** Infrastruktur server (lihat `08-DEPLOYMENT.md`): Docker, `ufw` (deny incoming, 22 hanya LAN), sysctl, Postgres params, compose + Caddyfile bind `127.0.0.1`.
   - Verifikasi: `ss -tulpn` hanya loopback untuk 5432/6379/8080; `sudo ufw status`. → Docker 29.1.3, ufw aktif (22 dari LAN saja), sysctl terpasang, Caddy hanya `127.0.0.1:8080`. 5432/6379/8080 terverifikasi di T0.2.
 - [x] **T0.9** Cloudflare Tunnel: `cloudflared tunnel create simos`, 2 connector systemd, `CNAME ruangdidik` proxied, backup harian + WAL ke R2, healthcheck timer.
