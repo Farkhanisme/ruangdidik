@@ -126,7 +126,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M4 — Bank Soal & Penjadwalan Ujian (Minggu 6–7)
 
-- [ ] **T4.1** Migrasi `0009_exams.sql`: question groups, questions, options, exams, exam_classes, exam_questions, package versions, participants, answers (`is_flagged` untuk "ragu"), events.
+- [x] **T4.1** Migrasi `0013_exams.sql`: question groups, questions, options, exams, exam_classes, exam_questions, package versions, participants, answers (`is_flagged` untuk "ragu"), events.
+  - Status: selesai. Enum `question_status`, `exam_status`, `release_policy`, `participant_status`, `submit_reason`, `exam_event_type`; 11 tabel semuanya `school_id` + RLS `force` + `tenant_isolation`. Unique menyertakan `school_id`; FK komposit `exam_answers(question_id, selected_option_id)` dan `exam_participants(exam_id, package_version_id)` mencegah opsi/paket dari soal/ujian lain; partial unique satu opsi benar per soal; `exam_deadline_extensions` ikut dibuat. Kolom `*_media_id` ditunda sampai `media_files` (T4.2). `answer_key` hanya dilindungi RLS tenant — pemisahan akses peserta dijaga di API. Tes integrasi 5 (isolasi, kunci ganda, pasangan opsi/soal, paket lintas ujian, idempotensi jawaban & event).
 - [ ] **T4.2** Sanitizer rich text + dukungan `direction`; upload gambar ke `/data/media` (maks 2 MB, disajikan Caddy `/media/*`).
 - [ ] **T4.3** CRUD bank soal + validasi tepat satu kunci + optimistic concurrency.
 - [ ] **T4.4** Builder ujian: pilih soal, kelas, durasi, jadwal, pengaturan acak.
