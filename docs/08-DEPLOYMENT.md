@@ -251,6 +251,33 @@ cloudflared access ssh --hostname ssh.mtsmaariftieng.sch.id
 # butuh Access application + policy email di Cloudflare (gratis ≤50 user)
 ```
 
+### 5.1 Cloudflare Access untuk rute platform
+
+Rute platform **fail closed**: bila `CF_ACCESS_TEAM_DOMAIN`/`CF_ACCESS_AUD` kosong, rute tidak didaftarkan (404). Bila diisi, origin tetap memverifikasi JWT `Cf-Access-Jwt-Assertion` — Access di edge saja tidak cukup.
+
+Buat **dua** Access application (self-hosted) untuk hostname aplikasi:
+
+| Application | Path | Isi |
+|---|---|---|
+| Platform auth | `/api/v1/auth/platform*` | login, refresh, logout platform |
+| Platform API | `/api/v1/platform*` | kelola sekolah |
+
+Keduanya memakai policy email/domain admin yang sama. Salin AUD masing-masing, lalu isi `.env`:
+
+```bash
+CF_ACCESS_TEAM_DOMAIN=https://<team>.cloudflareaccess.com
+CF_ACCESS_AUD=<aud-platform-auth>,<aud-platform-api>
+```
+
+`CF_ACCESS_AUD` boleh berisi beberapa AUD dipisahkan koma karena satu verifier menerima kedua application. Setelah mengubah `.env`, jalankan ulang API (`docker compose up -d api`). Verifikasi:
+
+```bash
+# tanpa sesi Access: harus ditolak Access/403, bukan 401 kredensial
+curl -i https://ruangdidik.mtsmaariftieng.sch.id/api/v1/platform/schools
+```
+
+Catatan: UI admin (T2.5) harus diakses lewat browser yang sudah melewati Access agar header JWT tersedia. Refresh platform memakai `/api/v1/auth/platform/refresh`; `/api/v1/auth/refresh` khusus tenant.
+
 ## 6. Setelan zona Cloudflare
 
 | Setelan | Nilai | Alasan |

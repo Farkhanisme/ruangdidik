@@ -6,6 +6,7 @@ import { writeAudit } from '../audit.js';
 import { requirePlatformAuth } from '../auth/guard.js';
 import { withPlatform } from '../db.js';
 import { DomainError } from '../errors.js';
+import { requirePlatformAccess, type AccessVerifier } from './access.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,6 +39,7 @@ const params = z.object({ id: z.string().regex(UUID) });
 export interface PlatformDeps {
   pool: Pool;
   secret: string;
+  access: AccessVerifier;
 }
 
 interface SchoolRow {
@@ -59,8 +61,9 @@ function meta(request: FastifyRequest) {
 
 export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps): void {
   const guard = requirePlatformAuth({ pool: deps.pool, secret: deps.secret });
+  const preHandler = [requirePlatformAccess(deps.access), guard];
 
-  app.post('/v1/platform/schools', { preHandler: guard }, async (request, reply) => {
+  app.post('/v1/platform/schools', { preHandler }, async (request, reply) => {
     const parsed = schoolBody.safeParse(request.body);
     if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Data sekolah tidak valid', 400);
 
@@ -103,7 +106,7 @@ export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps)
     return reply.status(201).send({ data: school });
   });
 
-  app.patch('/v1/platform/schools/:id/status', { preHandler: guard }, async (request, reply) => {
+  app.patch('/v1/platform/schools/:id/status', { preHandler }, async (request, reply) => {
     const id = params.safeParse(request.params);
     const body = statusBody.safeParse(request.body);
     if (!id.success || !body.success) {

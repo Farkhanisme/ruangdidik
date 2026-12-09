@@ -6,6 +6,7 @@ import { clientIp } from '../app.js';
 import { writeAudit } from '../audit.js';
 import { resolveSchoolId, withPlatform, withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
+import { requirePlatformAccess, type AccessVerifier } from '../platform/access.js';
 import { requireAuth, requirePlatformAuth } from './guard.js';
 import { isLocked, nextLockState } from './lock.js';
 import { hashPassword, verifyPassword } from './password.js';
@@ -42,6 +43,8 @@ export interface AuthDeps {
   pool: Pool;
   redis: Counter;
   secret: string;
+  /** Tanpa konfigurasi ini, rute platform tidak didaftarkan. */
+  platform?: { access: AccessVerifier };
   /** Hanya untuk tes. */
   limits?: { login?: number; loginIp?: number; refresh?: number };
 }
@@ -254,6 +257,9 @@ interface RefreshInput {
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
+  // Rute platform hanya ada bila Cloudflare Access dikonfigurasi (fail closed).
+  const platformAccess = deps.platform ? requirePlatformAccess(deps.platform.access) : null;
+
   app.post('/v1/auth/login', async (request, reply) => {
     const parsed = loginBody.safeParse(request.body);
     if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Data login tidak valid', 400);
@@ -309,54 +315,84 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     return reply.send({ data: result });
   });
 
-  app.post('/v1/auth/platform/login', async (request, reply) => {
-    const parsed = platformLoginBody.safeParse(request.body);
-    if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Data login tidak valid', 400);
+  if (platformAccess) {
+    app.post('/v1/auth/platform/login', { preHandler: platformAccess }, async (request, reply) => {
+      const parsed = platformLoginBody.safeParse(request.body);
+      if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Data login tidak valid', 400);
 
-    const { username, password } = parsed.data;
-    const meta = requestMeta(request);
-    const limit = deps.limits ?? {};
+      const { username, password } = parsed.data;
+      const meta = requestMeta(request);
+      const limit = deps.limits ?? {};
 
-    const perAccount = await withinLimit(
-      deps.redis,
-      `platform-login:${meta.ip}:${username}`,
-      limit.login ?? LOGIN_LIMIT,
-      WINDOW_SECONDS,
-    );
-    const perIp = await withinLimit(
-      deps.redis,
-      `platform-login-ip:${meta.ip}`,
-      limit.loginIp ?? LOGIN_IP_LIMIT,
-      WINDOW_SECONDS,
-    );
-    if (!perAccount || !perIp) throw tooMany();
+      const perAccount = await withinLimit(
+        deps.redis,
+        `platform-login:${meta.ip}:${username}`,
+        limit.login ?? LOGIN_LIMIT,
+        WINDOW_SECONDS,
+      );
+      const perIp = await withinLimit(
+        deps.redis,
+        `platform-login-ip:${meta.ip}`,
+        limit.loginIp ?? LOGIN_IP_LIMIT,
+        WINDOW_SECONDS,
+      );
+      if (!perAccount || !perIp) throw tooMany();
 
-    // Policy users_platform hanya mengembalikan baris school_id NULL.
-    const user = await withPlatform(deps.pool, (client) => findUser(client, username));
-    if (!user) {
-      await verifyPassword(password, DUMMY_HASH);
-      throw invalidCredentials();
-    }
-
-    const valid = await verifyPassword(password, user.password_hash);
-    const usable = user.status === 'active' && !isLocked(user.locked_until, new Date());
-
-    if (!valid) {
-      if (usable) {
-        await withPlatform(deps.pool, (client) =>
-          recordFailure(client, { schoolId: null, user, meta }),
-        );
+      // Policy users_platform hanya mengembalikan baris school_id NULL.
+      const user = await withPlatform(deps.pool, (client) => findUser(client, username));
+      if (!user) {
+        await verifyPassword(password, DUMMY_HASH);
+        throw invalidCredentials();
       }
-      throw invalidCredentials();
-    }
-    if (!usable) throw invalidCredentials();
 
-    const result = await withPlatform(deps.pool, (client) =>
-      startSession(client, deps.secret, { schoolId: null, username, user, meta }),
+      const valid = await verifyPassword(password, user.password_hash);
+      const usable = user.status === 'active' && !isLocked(user.locked_until, new Date());
+
+      if (!valid) {
+        if (usable) {
+          await withPlatform(deps.pool, (client) =>
+            recordFailure(client, { schoolId: null, user, meta }),
+          );
+        }
+        throw invalidCredentials();
+      }
+      if (!usable) throw invalidCredentials();
+
+      const result = await withPlatform(deps.pool, (client) =>
+        startSession(client, deps.secret, { schoolId: null, username, user, meta }),
+      );
+
+      return reply.send({ data: result });
+    });
+
+    app.post(
+      '/v1/auth/platform/refresh',
+      { preHandler: platformAccess },
+      async (request, reply) => {
+        const meta = requestMeta(request);
+        const allowed = await withinLimit(
+          deps.redis,
+          `refresh:${meta.ip}`,
+          deps.limits?.refresh ?? REFRESH_LIMIT,
+          WINDOW_SECONDS,
+        );
+        if (!allowed) throw tooMany();
+
+        const parsed = refreshBody.safeParse(request.body);
+        if (!parsed.success) throw invalidRefresh();
+
+        const token = parseRefreshToken(parsed.data.refreshToken);
+        if (!token || token.schoolId !== null) throw invalidRefresh();
+
+        const result = await withPlatform(deps.pool, (client) =>
+          rotateRefresh(client, deps.secret, { schoolId: null, hash: token.hash, meta }),
+        );
+        if (!result) throw invalidRefresh();
+
+        return reply.send({ data: result });
+      },
     );
-
-    return reply.send({ data: result });
-  });
+  }
 
   app.post('/v1/auth/refresh', async (request, reply) => {
     const meta = requestMeta(request);
@@ -372,43 +408,48 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     if (!parsed.success) throw invalidRefresh();
 
     const token = parseRefreshToken(parsed.data.refreshToken);
-    if (!token) throw invalidRefresh();
+    // Sesi platform punya rute sendiri di balik Cloudflare Access.
+    if (!token || token.schoolId === null) throw invalidRefresh();
 
-    const run = (client: PoolClient) =>
-      rotateRefresh(client, deps.secret, { schoolId: token.schoolId, hash: token.hash, meta });
-    const result = token.schoolId
-      ? await withTenant(deps.pool, token.schoolId, run)
-      : await withPlatform(deps.pool, run);
+    const result = await withTenant(deps.pool, token.schoolId, (client) =>
+      rotateRefresh(client, deps.secret, { schoolId: token.schoolId, hash: token.hash, meta }),
+    );
     if (!result) throw invalidRefresh();
 
     return reply.send({ data: result });
   });
 
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
-  const platformGuard = requirePlatformAuth({ pool: deps.pool, secret: deps.secret });
 
-  app.post('/v1/auth/platform/logout', { preHandler: platformGuard }, async (request, reply) => {
-    const { userId, sessionId } = request.platform;
+  if (platformAccess) {
+    const platformGuard = requirePlatformAuth({ pool: deps.pool, secret: deps.secret });
+    app.post(
+      '/v1/auth/platform/logout',
+      { preHandler: [platformAccess, platformGuard] },
+      async (request, reply) => {
+        const { userId, sessionId } = request.platform;
 
-    await withPlatform(deps.pool, async (client) => {
-      const { rowCount } = await client.query(
-        'update sessions set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null',
-        [sessionId, userId],
-      );
-      if (rowCount) {
-        await writeAudit(client, {
-          schoolId: null,
-          actorUserId: userId,
-          action: 'auth.logout',
-          entityType: 'session',
-          entityId: sessionId,
-          ...requestMeta(request),
+        await withPlatform(deps.pool, async (client) => {
+          const { rowCount } = await client.query(
+            'update sessions set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null',
+            [sessionId, userId],
+          );
+          if (rowCount) {
+            await writeAudit(client, {
+              schoolId: null,
+              actorUserId: userId,
+              action: 'auth.logout',
+              entityType: 'session',
+              entityId: sessionId,
+              ...requestMeta(request),
+            });
+          }
         });
-      }
-    });
 
-    return reply.send({ data: { ok: true } });
-  });
+        return reply.send({ data: { ok: true } });
+      },
+    );
+  }
 
   app.post('/v1/auth/logout', { preHandler: guard }, async (request, reply) => {
     const { schoolId, userId, sessionId } = request.auth;

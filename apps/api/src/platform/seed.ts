@@ -1,3 +1,4 @@
+import { readFile, stat } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { hashPassword } from '../auth/password.js';
 import { appDatabaseUrl, withPlatform } from '../db.js';
@@ -12,17 +13,31 @@ try {
 const url = process.env.DATABASE_URL;
 const appPassword = process.env.APP_RW_PASSWORD;
 const username = process.env.PLATFORM_ADMIN_USERNAME;
-const password = process.env.PLATFORM_ADMIN_PASSWORD;
+const passwordFile = process.env.PLATFORM_ADMIN_PASSWORD_FILE;
 const fullName = process.env.PLATFORM_ADMIN_NAME ?? 'Admin Platform';
 
-if (!url || !appPassword || !username || !password) {
+if (!url || !appPassword || !username || !passwordFile) {
   console.error(
-    'Isi DATABASE_URL, APP_RW_PASSWORD, PLATFORM_ADMIN_USERNAME, dan PLATFORM_ADMIN_PASSWORD.',
+    'Isi DATABASE_URL, APP_RW_PASSWORD, PLATFORM_ADMIN_USERNAME, dan PLATFORM_ADMIN_PASSWORD_FILE.',
   );
   process.exit(1);
 }
+
+/** File password sekali pakai; tolak permission yang bisa dibaca user lain. */
+async function readPassword(path: string): Promise<string> {
+  const info = await stat(path);
+  if ((info.mode & 0o077) !== 0) {
+    throw new Error('Permission file password terlalu terbuka; jalankan chmod 600 dulu.');
+  }
+  return (await readFile(path, 'utf8')).replace(/\r?\n$/, '');
+}
+
+const password = await readPassword(passwordFile).catch((error: Error) => {
+  console.error(error.message);
+  process.exit(1);
+});
 if (password.length < 12) {
-  console.error('PLATFORM_ADMIN_PASSWORD minimal 12 karakter.');
+  console.error('Password platform minimal 12 karakter.');
   process.exit(1);
 }
 
@@ -40,4 +55,5 @@ const { rows } = await withPlatform(pool, (client) =>
 );
 
 console.log(`Platform admin siap: ${username} (${rows[0]!.id})`);
+console.log(`Hapus file password sekarang: ${passwordFile}`);
 await pool.end();

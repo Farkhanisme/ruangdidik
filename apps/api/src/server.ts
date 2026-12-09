@@ -4,6 +4,7 @@ import { buildApp } from './app.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { env } from './config.js';
 import { appDatabaseUrl } from './db.js';
+import { cloudflareAccess } from './platform/access.js';
 import { registerPlatformRoutes } from './platform/routes.js';
 
 const db = new Pool({
@@ -13,8 +14,27 @@ const db = new Pool({
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2 });
 
 const app = buildApp({ db, redis });
-registerAuthRoutes(app, { pool: db, redis, secret: env.AUTH_SECRET });
-registerPlatformRoutes(app, { pool: db, secret: env.AUTH_SECRET });
+
+// Rute platform fail closed: hanya aktif bila Cloudflare Access dikonfigurasi,
+// dan setiap request tetap diverifikasi JWT Access-nya di origin.
+const access =
+  env.CF_ACCESS_TEAM_DOMAIN && env.CF_ACCESS_AUD
+    ? cloudflareAccess({
+        teamDomain: env.CF_ACCESS_TEAM_DOMAIN,
+        audience: env.CF_ACCESS_AUD.split(',')
+          .map((aud) => aud.trim())
+          .filter(Boolean),
+      })
+    : null;
+if (!access) app.log.warn('rute platform nonaktif: CF_ACCESS_TEAM_DOMAIN/CF_ACCESS_AUD kosong');
+
+registerAuthRoutes(app, {
+  pool: db,
+  redis,
+  secret: env.AUTH_SECRET,
+  ...(access ? { platform: { access } } : {}),
+});
+if (access) registerPlatformRoutes(app, { pool: db, secret: env.AUTH_SECRET, access });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');

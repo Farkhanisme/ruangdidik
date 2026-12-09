@@ -95,7 +95,7 @@ repo/
 - Semua response sukses: `{ "data": ..., "meta": {...} }`.
 - Semua error: `{ "error": { "code": "EXAM_ALREADY_SUBMITTED", "message": "...", "details": {...}, "requestId": "..." } }`.
 - Semua endpoint tenant memerlukan header `Authorization: Bearer <jwt>`; `school_id` diambil dari klaim token, **bukan** dari body/query. Guard `requireAuth` memeriksa tanda tangan JWT **dan** baris `sessions` (belum dicabut, belum kedaluwarsa) serta status sekolah aktif pada tiap request — logout/rotasi/penangguhan berlaku seketika, bukan setelah 15 menit. Guard mengisi `request.auth = { userId, schoolId, sessionId, username, fullName, mustChangePassword }`; sekolah nonaktif → `403 SCHOOL_SUSPENDED`.
-- `platform_admin` login lewat `POST /v1/auth/platform/login` (tanpa kode sekolah), memakai sesi `school_id NULL` dan konteks `app.role='platform_admin'`. Token platform ditolak `requireAuth`; token tenant ditolak `requirePlatformAuth`. Endpoint platform memakai prefix `/v1/platform/`.
+- `platform_admin` login lewat `POST /v1/auth/platform/login` (tanpa kode sekolah), memakai sesi `school_id NULL` dan konteks `app.role='platform_admin'`. Token platform ditolak `requireAuth`; token tenant ditolak `requirePlatformAuth`. Endpoint platform memakai prefix `/v1/platform/` dan **wajib** berada di balik Cloudflare Access: rute tidak didaftarkan bila `CF_ACCESS_TEAM_DOMAIN`/`CF_ACCESS_AUD` kosong, dan origin memverifikasi `Cf-Access-Jwt-Assertion`.
 - Nominal uang dikirim sebagai **integer rupiah** (tanpa sen); nilai pecahan ditolak `400 VALIDATION_ERROR` (D17).
 
 ### 4.2 Node ↔ Flutter (ujian)
@@ -219,23 +219,22 @@ export async function withTenant<T>(
 
 - `set_config(..., true)` = berlaku lokal untuk transaksi (aman untuk connection pool).
 - **Larangan**: `pool.query()` langsung di modul domain. Ditegakkan dengan ESLint rule kustom + review.
-- Untuk `platform_admin`, konteks `app.school_id` kosong dan policy hanya mengizinkan tabel `schools`, `platform_admins`, serta fungsi `create_school()`; **tidak ada** akses ke tabel domain.
+- Untuk `platform_admin`, konteks `app.school_id` kosong dan `app.role='platform_admin'`; policy hanya membuka tabel `schools` serta baris `users`/`sessions`/`audit_logs`/`outbox_events` dengan `school_id IS NULL`; **tidak ada** akses ke tabel domain.
 
 ### 5.2b Bootstrap & autentikasi tanpa konteks tenant
 
-Login terjadi **sebelum** `school_id` diketahui, sehingga RLS tidak boleh menjadi satu-satunya pintu. Solusinya fungsi `SECURITY DEFINER` dengan grant sempit:
+Login tenant terjadi **sebelum** `school_id` diketahui, sehingga RLS tidak boleh menjadi satu-satunya pintu. Satu-satunya fungsi `SECURITY DEFINER` saat ini:
 
 | Fungsi | Dipanggil oleh | Mengembalikan | Grant |
 |---|---|---|---|
-| `auth_lookup(username)` | `app_auth` | `user_id, school_id, password_hash, status, school_status` | hanya `app_auth` |
-| `auth_lookup_session(token_hash)` | `app_auth` | `user_id, school_id, expires_at, revoked_at` | hanya `app_auth` |
-| `provision_school(...)` | `app_platform` (`app.is_platform='on'`) | `school_id, admin_username, temp_password_hash` | hanya `app_platform` |
+| `auth_school_by_code(p_code citext)` | `app_rw` | `id` sekolah berstatus `active` | `execute` untuk `app_rw` |
 
-- Username sudah berprefix sekolah sehingga unik global; lookup tidak perlu memindai semua tenant.
-- Setelah password diverifikasi, aplikasi baru menetapkan `app.school_id`, lalu semua query domain berjalan di bawah RLS.
+- Setelah kode sekolah resolve, `withTenant(school_id)` dipakai untuk membaca `users` dan `sessions`; tidak ada lookup lintas tenant.
+- Login `platform_admin` tidak memakai kode sekolah. `withPlatform()` menyetel `app.role='platform_admin'`, lalu policy `users_platform`/`sessions_platform` hanya membuka baris milik platform (`school_id IS NULL`).
+- Rute platform fail closed: hanya didaftarkan bila `CF_ACCESS_TEAM_DOMAIN` dan `CF_ACCESS_AUD` diisi. Setiap request juga diverifikasi terhadap header `Cf-Access-Jwt-Assertion` di origin, bukan hanya mengandalkan edge Cloudflare Access.
 - **Konteks tanpa tenant = `app.school_id` tidak diset (NULL)**, bukan string kosong. Semua cast memakai `nullif(current_setting('app.school_id', true), '')::uuid` agar tidak error.
-- `platform_admin` **tidak** mendapat grant baca tabel domain. Statistik lintas sekolah diekspos lewat fungsi agregat khusus.
-- Worker lintas tenant memakai role `app_worker` dengan policy hanya pada `outbox_events` (`USING (true)`); tabel domain lain tetap tertutup.
+- `platform_admin` **tidak** mendapat grant baca tabel domain. Statistik lintas sekolah nanti diekspos lewat fungsi agregat khusus.
+- Role `app_ro` (Python read-only), `migrator`, dan `app_worker` **belum dibuat**; dibuat saat konsumennya benar-benar ada.
 - Tidak ada `BYPASSRLS` pada role aplikasi mana pun.
 
 ### 5.3 Policy contoh
@@ -245,19 +244,20 @@ Login terjadi **sebelum** `school_id` diketahui, sehingga RLS tidak boleh menjad
 ALTER TABLE students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE students FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON students
-  USING (school_id = current_setting('app.school_id', true)::uuid)
-  WITH CHECK (school_id = current_setting('app.school_id', true)::uuid);
+  USING (school_id = nullif(current_setting('app.school_id', true), '')::uuid)
+  WITH CHECK (school_id = nullif(current_setting('app.school_id', true), '')::uuid);
 
 -- schools: platform admin boleh semua, tenant hanya sekolahnya
 ALTER TABLE schools ENABLE ROW LEVEL SECURITY;
 CREATE POLICY schools_platform ON schools
-  USING (current_setting('app.is_platform', true) = 'on')
-  WITH CHECK (current_setting('app.is_platform', true) = 'on');
+  USING (current_setting('app.role', true) = 'platform_admin')
+  WITH CHECK (current_setting('app.role', true) = 'platform_admin');
 CREATE POLICY schools_tenant ON schools
-  USING (id = nullif(current_setting('app.school_id', true), '')::uuid);
+  USING (id = nullif(current_setting('app.school_id', true), '')::uuid)
+  WITH CHECK (id = nullif(current_setting('app.school_id', true), '')::uuid);
 ```
 
-Role DB: `app_rw` (NOSUPERUSER, NOBYPASSRLS), `app_ro` untuk Python, `migrator` hanya untuk migrasi.
+Role DB saat ini: `app_rw` (NOSUPERUSER, NOBYPASSRLS). `app_ro`/`migrator` direncanakan, belum dibuat.
 
 ## 6. Mekanisme Offline / Retry
 

@@ -21,6 +21,8 @@ if (!ownerUrl || !appPassword || !redisUrl) throw new Error('env belum lengkap')
 
 const SECRET = 'rahasia-uji-yang-cukup-panjang-32';
 const PASSWORD = 'kata-sandi-platform-123';
+const ACCESS = 'akses-uji';
+const access = async (token: string) => token === ACCESS;
 
 const owner = new Pool({ connectionString: ownerUrl });
 const db = new Pool({ connectionString: appDatabaseUrl(ownerUrl, appPassword) });
@@ -36,9 +38,10 @@ registerAuthRoutes(app, {
   pool: db,
   redis,
   secret: SECRET,
+  platform: { access },
   limits: { login: 1000, loginIp: 1000, refresh: 1000 },
 });
-registerPlatformRoutes(app, { pool: db, secret: SECRET });
+registerPlatformRoutes(app, { pool: db, secret: SECRET, access });
 
 let platformUserId: string;
 let tenantSchoolId: string;
@@ -46,11 +49,13 @@ let tenantToken: string;
 const schoolIds: string[] = [];
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+const accessHeader = { 'cf-access-jwt-assertion': ACCESS };
 
 const platformLogin = () =>
   app.inject({
     method: 'POST',
     url: '/v1/auth/platform/login',
+    headers: accessHeader,
     payload: { username: platformUsername, password: PASSWORD },
   });
 
@@ -66,7 +71,7 @@ async function createSchool(input: { code: string; name: string }) {
   return app.inject({
     method: 'POST',
     url: '/v1/platform/schools',
-    headers: bearer(await platformToken()),
+    headers: { ...bearer(await platformToken()), ...accessHeader },
     payload: { ...input, level: 'MTs' },
   });
 }
@@ -152,12 +157,47 @@ describe('login platform', () => {
     expect(me.statusCode).toBe(401);
   });
 
+  it('menolak request platform tanpa JWT Cloudflare Access', async () => {
+    const login = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/platform/login',
+      payload: { username: platformUsername, password: PASSWORD },
+    });
+    expect(login.statusCode).toBe(403);
+    expect(login.json().error.code).toBe('ACCESS_DENIED');
+
+    const schools = await app.inject({
+      method: 'POST',
+      url: '/v1/platform/schools',
+      headers: bearer(await platformToken()),
+      payload: { code: `Y${id}`, name: 'Sekolah', level: 'MTs' },
+    });
+    expect(schools.statusCode).toBe(403);
+
+    const refresh = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/platform/refresh',
+      payload: { refreshToken: 'platform.bukan-token' },
+    });
+    expect(refresh.statusCode).toBe(403);
+  });
+
   it('memutar refresh token platform dan logout mencabut sesi', async () => {
     const start = (await platformLogin()).json().data;
 
-    const rotated = await app.inject({
+    // Rute refresh tenant tidak boleh menerima token platform.
+    const tenantRoute = await app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
+      headers: accessHeader,
+      payload: { refreshToken: start.refreshToken },
+    });
+    expect(tenantRoute.statusCode).toBe(401);
+
+    const rotated = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/platform/refresh',
+      headers: accessHeader,
       payload: { refreshToken: start.refreshToken },
     });
     expect(rotated.statusCode).toBe(200);
@@ -167,14 +207,14 @@ describe('login platform', () => {
     const logout = await app.inject({
       method: 'POST',
       url: '/v1/auth/platform/logout',
-      headers: bearer(next.accessToken),
+      headers: { ...bearer(next.accessToken), ...accessHeader },
     });
     expect(logout.statusCode).toBe(200);
 
     const after = await app.inject({
       method: 'POST',
       url: '/v1/platform/schools',
-      headers: bearer(next.accessToken),
+      headers: { ...bearer(next.accessToken), ...accessHeader },
       payload: { code: `Z${id}`, name: 'Sekolah', level: 'MTs' },
     });
     expect(after.statusCode).toBe(401);
@@ -220,7 +260,7 @@ describe('platform schools', () => {
     const badZone = await app.inject({
       method: 'POST',
       url: '/v1/platform/schools',
-      headers: bearer(await platformToken()),
+      headers: { ...bearer(await platformToken()), ...accessHeader },
       payload: {
         code: `U${id}`,
         name: 'Sekolah',
@@ -236,7 +276,7 @@ describe('platform schools', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/v1/platform/schools',
-      headers: bearer(tenantToken),
+      headers: { ...bearer(tenantToken), ...accessHeader },
       payload: { code: `T${id}`, name: 'Sekolah', level: 'MTs' },
     });
 
@@ -264,7 +304,7 @@ describe('platform schools', () => {
     const res = await app.inject({
       method: 'PATCH',
       url: `/v1/platform/schools/${schoolId}/status`,
-      headers: bearer(await platformToken()),
+      headers: { ...bearer(await platformToken()), ...accessHeader },
       payload: { status: 'suspended' },
     });
 
@@ -288,7 +328,7 @@ describe('platform schools', () => {
     const missing = await app.inject({
       method: 'PATCH',
       url: `/v1/platform/schools/${randomUUID()}/status`,
-      headers: bearer(await platformToken()),
+      headers: { ...bearer(await platformToken()), ...accessHeader },
       payload: { status: 'suspended' },
     });
     expect(missing.statusCode).toBe(404);
@@ -297,7 +337,7 @@ describe('platform schools', () => {
     const invalid = await app.inject({
       method: 'PATCH',
       url: `/v1/platform/schools/${tenantSchoolId}/status`,
-      headers: bearer(await platformToken()),
+      headers: { ...bearer(await platformToken()), ...accessHeader },
       payload: { status: 'dihapus' },
     });
     expect(invalid.statusCode).toBe(400);

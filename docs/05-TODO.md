@@ -43,9 +43,9 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T0.7** `AGENTS.md` disalin ke root repo.
 - [x] **T0.8** Infrastruktur server (lihat `08-DEPLOYMENT.md`): Docker, `ufw` (deny incoming, 22 hanya LAN), sysctl, Postgres params, compose + Caddyfile bind `127.0.0.1`.
   - Verifikasi: `ss -tulpn` hanya loopback untuk 5432/6379/8080; `sudo ufw status`. → Docker 29.1.3, ufw aktif (22 dari LAN saja), sysctl terpasang, Caddy hanya `127.0.0.1:8080`. 5432/6379/8080 terverifikasi di T0.2.
-- [ ] **T0.9** Cloudflare Tunnel: `cloudflared tunnel create simos`, 2 connector systemd, `CNAME ruangdidik` proxied, backup harian + WAL ke R2, healthcheck timer.
+- [x] **T0.9** Cloudflare Tunnel: `cloudflared tunnel create simos`, 2 connector systemd, `CNAME ruangdidik` proxied, backup harian + WAL ke R2, healthcheck timer.
   - Verifikasi: `cloudflared tunnel info simos` = 2 connector; `https://ruangdidik.mtsmaariftieng.sch.id/health` 200; `dig A mtsmaariftieng.sch.id` tetap `101.50.1.84`.
-  - Status: tunnel + 2 connector + CNAME + placeholder **selesai**; backup harian + WAL archiving + healthcheck timer + uji restore **sudah dipasang** (`deploy/ops/`); **offsite R2 menunggu kredensial** (selama belum ada, `backup.sh` mencatat `offsite=lokal saja`).
+  - Status: selesai. Tunnel + 2 connector aktif, CNAME proxied, backup harian + WAL archiving + healthcheck + uji restore terpasang. Offsite R2 **aktif** — backup `2026-12-08T18:04:45Z` tercatat `offsite=r2:simos-backup/db`.
 
 **Gate M0:** `pnpm lint typecheck test` hijau dari repo bersih.
 
@@ -55,14 +55,14 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 - [x] **T1.1** Migrasi `0002_tenancy.sql`: `schools`, `users`, `sessions`, `audit_logs`, `outbox_events`.
   - Status: `0002_tenancy.sql` (`schools`, `users`) + `0004_auth_audit_outbox.sql` (`sessions`, `audit_logs`, `outbox_events`) — semua RLS `force` + policy tenant/platform. `audit_logs` append-only untuk `app_rw` (`revoke update, delete`). Tes integrasi 7 hijau.
-- [ ] **T1.2** `withTenant()` + role DB `app_rw`/`app_ro`/`migrator`; RLS + policy untuk tabel M1.
-  - Verifikasi: tes dua tenant (baca/tulis silang ditolak). → `withTenant()` di `apps/api/src/db.ts`, role `app_rw` (`0003_app_role.sql`, tanpa `BYPASSRLS`), API konek sebagai `app_rw`, `pnpm test:integration` 4 tes hijau (baca/tulis lintas tenant ditolak, tanpa konteks = 0 baris). `app_ro`/`migrator` belum dibuat.
+- [x] **T1.2** `withTenant()` + role DB `app_rw`; RLS + policy untuk tabel M1.
+  - Verifikasi: tes dua tenant (baca/tulis silang ditolak). → `withTenant()` di `apps/api/src/db.ts`, role `app_rw` (`0003_app_role.sql`, tanpa `BYPASSRLS`), API konek sebagai `app_rw`, `pnpm test:integration` hijau. `app_ro`/`migrator` sengaja ditunda sampai konsumennya ada (lihat backlog).
 - [x] **T1.3** Auth: `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/logout`, `GET /v1/me`; Argon2id; rotasi refresh; cabut sesi.
   - Status: selesai. Argon2id 19 MiB/t=2 **di luar transaksi** (koneksi DB tidak tertahan saat hashing); rate limit login 5/menit per IP+sekolah+username + 300/menit per IP, refresh 120/menit per IP (Redis, fail closed); lockout 5 gagal → 15 menit + audit `auth.lockout` (kegagalan biasa hanya ke log, tidak ke `audit_logs`); access JWT HS256 15 menit; refresh opaque (SHA-256 di `sessions`, rotasi tiap pakai, reuse → cabut semua sesi + audit `auth.refresh_reused`); `me`/`logout` memeriksa `sessions.revoked_at` ke DB sehingga logout langsung berlaku; hash umpan menutup enumerasi akun lewat waktu respons. Tes: 28 unit + 21 integrasi; alur login→me→refresh→logout terbukti lewat Caddy. Login `platform_admin` (school_id NULL) menyusul di T1.5.
 - [x] **T1.4** Middleware: verifikasi JWT, cek status sekolah, set konteks, `requestId`.
   - Status: selesai. `requireAuth` di `apps/api/src/auth/guard.ts`: verifikasi HS256 + baca `sessions`/`users`/`schools` dalam `withTenant` (revoked/expired/user nonaktif → 401, sekolah nonaktif → `SCHOOL_SUSPENDED` 403), lalu mengisi `request.auth` lewat augmentasi tipe Fastify. `logout` dan `/v1/me` memakai guard yang sama; tidak ada lagi lookup sesi per-route. `requestId` sudah dari `app.ts`. Tes: 28 unit + 22 integrasi (termasuk suspend → 403 → pulih → 200).
 - [x] **T1.5** `platform_admin` seed + endpoint `POST /platform/schools`, `PATCH /platform/schools/:id/status`.
-  - Status: selesai. Seed `pnpm db:seed:platform` (`apps/api/src/platform/seed.ts`) memakai `app_rw` + konteks platform, idempoten, membaca `PLATFORM_ADMIN_USERNAME`/`PLATFORM_ADMIN_PASSWORD`. Login `POST /v1/auth/platform/login` (tanpa kode sekolah) memakai sesi `school_id NULL`; refresh token berprefix `platform.`; logout `POST /v1/auth/platform/logout`. `requirePlatformAuth` menolak token tenant dan `requireAuth` menolak token platform. `POST /v1/platform/schools` (kode unik → 409 `SCHOOL_CODE_TAKEN`, zona waktu divalidasi, audit `school.created`) dan `PATCH /v1/platform/schools/:id/status` (audit `school.status_changed`, status nonaktif mencabut semua sesi sekolah). Konteks platform tidak bisa membaca users/sessions tenant (dites). Tes: unit + integrasi platform; login→refresh→logout platform terbukti. Belum termasuk pembuatan akun admin pertama, daftar sekolah, dan ganti admin (F.1 lanjutan).
+  - Status: selesai. Seed `pnpm db:seed:platform` (`apps/api/src/platform/seed.ts`) memakai `app_rw` + konteks platform, idempoten, membaca `PLATFORM_ADMIN_USERNAME` dan password dari `PLATFORM_ADMIN_PASSWORD_FILE` (wajib `chmod 600`, hapus setelah seed). Login `POST /v1/auth/platform/login` (tanpa kode sekolah) memakai sesi `school_id NULL`; refresh token berprefix `platform.`; logout `POST /v1/auth/platform/logout`. `requirePlatformAuth` menolak token tenant dan `requireAuth` menolak token platform. **Rute platform fail closed**: tidak didaftarkan bila `CF_ACCESS_TEAM_DOMAIN`/`CF_ACCESS_AUD` kosong, dan setiap request wajib JWT `Cf-Access-Jwt-Assertion` yang diverifikasi di origin (Cloudflare Access tetap wajib dikonfigurasi di dashboard). `POST /v1/platform/schools` (kode unik → 409 `SCHOOL_CODE_TAKEN`, zona waktu divalidasi, audit `school.created`) dan `PATCH /v1/platform/schools/:id/status` (audit `school.status_changed`, status nonaktif mencabut semua sesi sekolah). Konteks platform tidak bisa membaca users/sessions tenant (dites). Tes: unit + integrasi platform; login→refresh→logout platform terbukti. Belum termasuk pembuatan akun admin pertama, daftar sekolah, dan ganti admin (F.1 lanjutan).
 - [x] **T1.6** Audit helper + ESLint rule melarang `pool.query` di modul domain.
   - Verifikasi: `pnpm lint` menolak contoh pelanggaran. → aturan `no-restricted-syntax` menolak `pool.query`/`pool.connect` di `apps/api/src/**` kecuali `db.ts` (diuji dengan file pelanggaran sementara). `writeAudit(client, entry)` di `apps/api/src/audit.ts`; tes unit menutup pemetaan NULL/JSON, tes integrasi membuktikan insert berjalan di konteks tenant dan **ditolak** bila `school_id` tidak cocok. Batas: aturan lint hanya mendeteksi variabel bernama `pool`.
 
@@ -72,7 +72,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M2 — Kredensial & RBAC (Minggu 3)
 
-- [ ] **T2.1** Migrasi `0003_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances; sekaligus `schools.short_name`, `username_prefix`, `brand_seed` (dibutuhkan tema per sekolah).
+- [ ] **T2.1** Migrasi `0006_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances; sekaligus `schools.short_name`, `username_prefix`, `brand_seed` (dibutuhkan tema per sekolah).
 - [ ] **T2.2** Generator username + password + Argon2; `POST /users`, `POST /users/:id/reset-password`, `POST /auth/change-password`.
   - Verifikasi: 50 pembuatan paralel → username unik berurutan tanpa duplikat.
 - [ ] **T2.3** `can(actor, permission, resource)` + cache 60 dtk + invalidasi; middleware route.
@@ -87,9 +87,9 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M3 — Akademik & Pendaftaran Siswa (Minggu 4–5)
 
-- [ ] **T3.1** Migrasi `0004_academic.sql`: academic years, terms, classes, subjects, enrollments, teaching_assignments, calendar_days.
+- [ ] **T3.1** Migrasi `0007_academic.sql`: academic years, terms, classes, subjects, enrollments, teaching_assignments, calendar_days.
 - [ ] **T3.2** CRUD tahun ajaran/semester/kelas/mapel; hanya satu tahun ajaran aktif per sekolah.
-- [ ] **T3.3** Migrasi `0005_students.sql`: students, guardians, guardian_students.
+- [ ] **T3.3** Migrasi `0008_students.sql`: students, guardians, guardian_students.
 - [ ] **T3.4** `POST /students` (dengan wali baru/tautan), QR token, akun otomatis.
 - [ ] **T3.5** Import CSV: validasi per baris, laporan hasil, tidak menggagalkan seluruh file.
 - [ ] **T3.6** `GET /students/:id/qr-card.pdf` (kartu QR siap cetak).
@@ -102,7 +102,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M4 — Bank Soal & Penjadwalan Ujian (Minggu 6–7)
 
-- [ ] **T4.1** Migrasi `0006_exams.sql`: question groups, questions, options, exams, exam_classes, exam_questions, package versions, participants, answers (`is_flagged` untuk "ragu"), events.
+- [ ] **T4.1** Migrasi `0009_exams.sql`: question groups, questions, options, exams, exam_classes, exam_questions, package versions, participants, answers (`is_flagged` untuk "ragu"), events.
 - [ ] **T4.2** Sanitizer rich text + dukungan `direction`; upload gambar ke `/data/media` (maks 2 MB, disajikan Caddy `/media/*`).
 - [ ] **T4.3** CRUD bank soal + validasi tepat satu kunci + optimistic concurrency.
 - [ ] **T4.4** Builder ujian: pilih soal, kelas, durasi, jadwal, pengaturan acak.
@@ -167,7 +167,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M8 — P2 Absensi Harian IoT (April–Juni)
 
-- [ ] **T8.1** Migrasi `0007_attendance.sql`: devices, settings, events, daily, corrections, consents, enrollments.
+- [ ] **T8.1** Migrasi `0010_attendance.sql`: devices, settings, events, daily, corrections, consents, enrollments.
 - [ ] **T8.2** CRUD perangkat + secret hash + rotasi kunci + status.
 - [ ] **T8.3** `POST /iot/attendance/batch`: verifikasi device key (secret terenkripsi), dedupe `event_uuid`, tanggal dari `captured_at`, mapping QR, prioritas manual>qr>system, `ON CONFLICT` upgrade baris `system`.
 - [ ] **T8.4** Kalender sekolah + zona waktu + job `absent` harian.
@@ -188,7 +188,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M9 — P3 Keuangan (Juli–September)
 
-- [ ] **T9.1** Migrasi `0008_finance.sql`: funds, accounts, periods, sequences, journal, invoices, payments, student_credits, custody, expenses, loans, `idempotency_keys`; semua kolom nominal `numeric(18,2)` + CHECK nilai bulat (`value = trunc(value)`).
+- [ ] **T9.1** Migrasi `0011_finance.sql`: funds, accounts, periods, sequences, journal, invoices, payments, student_credits, custody, expenses, loans, `idempotency_keys`; semua kolom nominal `numeric(18,2)` + CHECK nilai bulat (`value = trunc(value)`).
 - [ ] **T9.2** Trigger: balance deferred, one-side line, immutability, period-open, `next_document_no`.
   - Verifikasi: tes memaksa jurnal tidak balance → ditolak.
 - [ ] **T9.3** Bagan akun standar saat onboarding + CRUD (tanpa hapus akun bersaldo).
@@ -244,6 +244,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## Backlog Setelah Rilis (tidak masuk gate)
 
+- **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
 - **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.
 - **Drill restore hanya membandingkan jumlah tabel**, bukan jumlah baris.
 - Esai & koreksi manual, rapor, jadwal pelajaran, payment gateway, portal pendaftaran mandiri, anti-spoof biometrik, analitik lanjutan, aplikasi guru native.
