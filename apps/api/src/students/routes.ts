@@ -8,6 +8,7 @@ import { withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import type { Can } from '../rbac/can.js';
 import { parseCsv, rowToSpec } from './csv.js';
+import { buildQrCard } from './qr-card.js';
 import { registerStudent, type RequestMeta } from './service.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,6 +44,16 @@ const studentBody = z.object({
 });
 
 const importBody = z.object({ csv: z.string().min(1).max(2_000_000) });
+
+const idParams = z.object({ id: z.string().regex(UUID) });
+
+interface CardRow {
+  school_name: string;
+  full_name: string;
+  nisn: string | null;
+  qr_token: string;
+  class_name: string | null;
+}
 
 export interface StudentDeps {
   pool: Pool;
@@ -179,5 +190,44 @@ export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): 
     });
 
     return reply.send({ data: { total: report.length, created, failed, rows: report } });
+  });
+
+  app.get('/v1/students/:id/qr-card.pdf', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'student.read');
+    const params = idParams.safeParse(request.params);
+    if (!params.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Id siswa tidak valid', 400);
+    }
+
+    const row = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query<CardRow>(
+        `select sc.name as school_name, s.full_name, s.nisn, s.qr_token,
+                (select c.name
+                   from student_enrollments e
+                   join classes c on c.id = e.class_id
+                  where e.student_id = s.id and e.status = 'active'
+                  order by e.enrolled_at desc
+                  limit 1) as class_name
+           from students s
+           join schools sc on sc.id = s.school_id
+          where s.id = $1`,
+        [params.data.id],
+      );
+      return rows[0] ?? null;
+    });
+    if (!row) throw new DomainError('STUDENT_NOT_FOUND', 'Siswa tidak ada', 404);
+
+    const pdf = await buildQrCard({
+      schoolName: row.school_name,
+      studentName: row.full_name,
+      nisn: row.nisn,
+      className: row.class_name,
+      qrToken: row.qr_token,
+    });
+
+    return reply
+      .header('content-type', 'application/pdf')
+      .header('content-disposition', `inline; filename="kartu-${params.data.id}.pdf"`)
+      .send(Buffer.from(pdf));
   });
 }

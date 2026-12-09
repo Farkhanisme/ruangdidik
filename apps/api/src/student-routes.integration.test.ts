@@ -50,6 +50,8 @@ let teacherToken: string;
 let classA: string;
 let classB: string;
 let firstGuardianId: string;
+let studentId: string;
+let studentRoleToken: string;
 
 const login = async (school: string, username: string) =>
   (
@@ -88,9 +90,11 @@ beforeAll(async () => {
 
   const adminId = await insert(schoolId, `sis_admin_${id}`);
   const teacherId = await insert(schoolId, `sis_guru_${id}`);
+  const studentUserId = await insert(schoolId, `sis_siswa_${id}`);
   await owner.query(
-    "insert into user_roles (school_id, user_id, role) values ($1, $2, 'school_admin'), ($1, $3, 'teacher_staff')",
-    [schoolId, adminId, teacherId],
+    `insert into user_roles (school_id, user_id, role) values
+       ($1, $2, 'school_admin'), ($1, $3, 'teacher_staff'), ($1, $4, 'student')`,
+    [schoolId, adminId, teacherId, studentUserId],
   );
 
   const yearId = (
@@ -120,6 +124,7 @@ beforeAll(async () => {
 
   adminToken = await login(code, `sis_admin_${id}`);
   teacherToken = await login(code, `sis_guru_${id}`);
+  studentRoleToken = await login(code, `sis_siswa_${id}`);
 });
 
 afterAll(async () => {
@@ -155,6 +160,7 @@ describe('POST /v1/students', () => {
 
     expect(res.statusCode).toBe(201);
     const data = res.json().data;
+    studentId = data.id;
     expect(data).toMatchObject({ fullName: 'Ahmad Siswa', classId: classA, status: 'active' });
     expect(data.credentials.temporaryPassword).toHaveLength(12);
     expect(data.qrToken.length).toBeGreaterThan(20);
@@ -312,5 +318,36 @@ describe('POST /v1/students/import', () => {
       payload: { csv: 'nama\nSiswa' },
     });
     expect(forbidden.statusCode).toBe(403);
+  });
+});
+
+describe('GET /v1/students/:id/qr-card.pdf', () => {
+  it('mengunduh kartu QR sebagai PDF', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/v1/students/${studentId}/qr-card.pdf`,
+      headers: bearer(teacherToken),
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(res.rawPayload.length).toBeGreaterThan(2000);
+  });
+
+  it('menolak siswa tanpa izin baca dan siswa sekolah lain', async () => {
+    const forbidden = await app.inject({
+      method: 'GET',
+      url: `/v1/students/${studentId}/qr-card.pdf`,
+      headers: bearer(studentRoleToken),
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const missing = await app.inject({
+      method: 'GET',
+      url: `/v1/students/${randomUUID()}/qr-card.pdf`,
+      headers: bearer(adminToken),
+    });
+    expect(missing.statusCode).toBe(404);
   });
 });

@@ -111,7 +111,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. `POST /v1/students` membuat akun siswa berurutan (`-SIS-`), `qr_token` acak 32 byte base64url, wali baru (`-WAL-`) atau tautkan wali lama via `guardianId` tanpa akun baru, dan enrollment aktif bila `classId` diisi (tahun diambil dari kelas). Password sementara hanya muncul di respons sekali. NISN ganda → 409, kelas/wali sekolah lain → 404. Izin `student.read`/`student.manage` (migrasi `0012`). Foto ditunda sampai `media_files`. Tes integrasi 4.
 - [x] **T3.5** Import CSV: validasi per baris, laporan hasil, tidak menggagalkan seluruh file.
   - Status: selesai. `POST /v1/students/import` dengan body `{ csv }` (maks 2 MB), header `nama` wajib, kolom lain opsional (`nisn`, `nis`, `gender`, `tanggal_lahir` ISO, `tempat_lahir`, `alamat`, `kelas`, `wali_nama`, `wali_telepon`, `wali_relasi`). Maks **200 baris per unggahan** (Argon2 per akun + timeout proxy 100 dtk; lihat backlog), setiap baris satu transaksi sehingga kegagalan baris tidak membatalkan yang lain, laporan per baris berisi kredensial sekali. Kelas hanya dicari di tahun ajaran aktif. Parser CSV mendukung kutip, koma, dan baris baru di dalam kutip. Tes unit 4 + integrasi 2.
-- [ ] **T3.6** `GET /students/:id/qr-card.pdf` (kartu QR siap cetak).
+- [x] **T3.6** `GET /students/:id/qr-card.pdf` (kartu QR siap cetak).
+  - Status: selesai. Kartu 85×54 mm berisi nama sekolah, nama siswa, NISN, kelas, dan QR berisi `qr_token` (bukan NISN). `pdf-lib` + `qrcode` (dependency baru, keduanya JS murni, tanpa build native). Izin `student.read`; karakter di luar WinAnsi disanitasi agar PDF tidak gagal; siswa sekolah lain → 404. Tes unit 2 + integrasi 2.
 - [ ] **T3.7** Web: daftar siswa, form pendaftaran, import, unduh kredensial sekali, cetak kartu QR.
 - [ ] **T3.8** Tes: satu wali 2 anak; NISN duplikat; pindah kelas.
 
