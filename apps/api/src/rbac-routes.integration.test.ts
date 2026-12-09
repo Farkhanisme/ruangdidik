@@ -148,6 +148,23 @@ describe('katalog permission', () => {
   });
 });
 
+describe('katalog sub-role', () => {
+  it('mengembalikan katalog yang berlaku untuk peran', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/sub-roles',
+      headers: bearer(teacherToken),
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toContainEqual({
+      code: SUB_ROLE,
+      name: 'Bendahara',
+      applies_to: 'teacher_staff',
+    });
+  });
+});
+
 describe('sub-role', () => {
   it('menambah dan menghapus sub-role, serta invalidasi cache izin', async () => {
     // Panaskan cache: sebelum sub-role, guru tidak punya permission keuangan.

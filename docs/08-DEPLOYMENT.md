@@ -178,6 +178,17 @@ sudo docker compose exec -T postgres psql -U simos -d simos -tAc \
 
 Semua akses domain lewat `withTenant(pool, schoolId, fn)` (`apps/api/src/db.ts`): satu transaksi + `set_config('app.school_id', ..., true)`. Tanpa konteks itu, `app_rw` melihat **nol baris**, bukan semua baris.
 
+### 4.1 Build web
+
+Caddy menyajikan hasil build Vite dari `apps/web/dist` (mount read-only di `compose.yml`). Setelah menarik perubahan frontend:
+
+```bash
+pnpm --filter @simos/web build     # atau: pnpm build (semua paket)
+sudo docker compose restart caddy  # cukup restart Caddy, API tidak perlu
+```
+
+`apps/web/dist` di-ignore git; clone baru wajib build sebelum Caddy bisa menyajikan UI.
+
 > **Penjaga otomatis:** `eslint.config.mjs` menolak `pool.query`/`pool.connect` di `apps/api/src/**` (kecuali `db.ts`); hanya `client.query` di dalam `withTenant()` yang lolos. Batasnya: aturan ini mendeteksi variabel bernama `pool`, bukan tipe — `shortcut:` naikkan ke aturan berbasis tipe bila sudah ada modul domain nyata.
 
 > **Uji isolasi wajib jalan sebelum menyentuh data nyata:** `pnpm test:integration` membuat 2 tenant sementara, lalu membuktikan baca/tulis lintas tenant ditolak. Tes ini butuh Postgres hidup + `.env`; `pnpm test` biasa melewatinya.

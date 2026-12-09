@@ -84,6 +84,7 @@ services:
     ports: ['127.0.0.1:8080:8080']
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./deploy/site:/srv/web:ro
+      # Hasil `pnpm --filter @simos/web build` (Vite), di-serve Caddy.
+      - ./apps/web/dist:/srv/web:ro
       - /data/media:/srv/media:ro
     restart: unless-stopped

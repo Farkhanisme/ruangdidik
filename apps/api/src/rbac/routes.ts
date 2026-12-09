@@ -82,6 +82,13 @@ export function registerRbacRoutes(app: FastifyInstance, deps: RbacDeps): void {
     return reply.send({ data: rows.rows });
   });
 
+  app.get('/v1/sub-roles', { preHandler: guard }, async (request, reply) => {
+    const rows = await withTenant(deps.pool, request.auth.schoolId, (client) =>
+      client.query('select code, name, applies_to from sub_role_catalog order by code'),
+    );
+    return reply.send({ data: rows.rows });
+  });
+
   app.get('/v1/users/:id/permissions', { preHandler: guard }, async (request, reply) => {
     const parsed = params.safeParse(request.params);
     if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'ID pengguna tidak valid', 400);
