@@ -21,23 +21,61 @@ export interface ParseResult {
   warnings: string[];
 }
 
+export interface DocumentContent {
+  text: string;
+  html: string;
+}
+
 const QUESTION_RE = /^\s*(\d{1,3})[.)]\s+(.+)$/;
 const OPTION_RE = /^\s*([A-Ea-e])[.)]\s+(.+)$/;
 const KEY_RE = /^\s*(?:kunci|jawaban)(?:\s+jawaban)?\s*[:=]?\s*([A-Ea-e])\b/i;
 const ARABIC_RE = /[\u0600-\u06FF]/;
+const MAX_OPTIONS = 5;
 
 const escapeHtml = (text: string) =>
   text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
-/** .docx lewat mammoth (OOXML), .doc lewat word-extractor (format biner lama). */
-export async function extractDocumentText(buffer: Buffer, kind: DocumentKind): Promise<string> {
+const decodeHtml = (text: string) =>
+  text
+    .replaceAll('&nbsp;', ' ')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'");
+
+const stripTags = (html: string) =>
+  decodeHtml(
+    html
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
+
+/** Soal biasanya diakhiri `?` atau elipsis; titik dua terlalu sering muncul di kop. */
+const endsQuestion = (text: string) =>
+  /[?]\s*$/.test(text) || /…\.?\s*$/.test(text) || /\.{3,}\s*$/.test(text);
+
+/** Baris kop/instruksi yang bukan soal. */
+const META_RE =
+  /^(kementerian|kantor|fkk|forum|kelompok|asesmen|penilaian|ulangan|tahun pelajaran|mata pelajaran|hari|tanggal|kelas|waktu|nama|no\.?|petunjuk|pilihlah|jawablah|gunakanlah|gunakan|perhatikan|bacalah)\b/i;
+
+/** .docx lewat mammoth (teks + HTML), .doc lewat word-extractor. */
+export async function extractDocument(
+  buffer: Buffer,
+  kind: DocumentKind,
+): Promise<DocumentContent> {
   if (kind === 'docx') {
-    const result = await mammoth.extractRawText({ buffer });
-    return result.value;
+    const [raw, html] = await Promise.all([
+      mammoth.extractRawText({ buffer }),
+      mammoth.convertToHtml({ buffer }, { ignoreEmptyParagraphs: true }),
+    ]);
+    return { text: raw.value, html: html.value };
   }
   const extractor = new WordExtractor();
   const document = await extractor.extract(buffer);
-  return document.getBody();
+  return { text: document.getBody(), html: '' };
 }
 
 interface WorkingOption {
@@ -51,82 +89,154 @@ interface WorkingQuestion {
   options: WorkingOption[];
 }
 
+function finishQuestion(
+  current: WorkingQuestion,
+  questions: ParsedQuestion[],
+  warnings: string[],
+): void {
+  const stem = current.stem.join(' ').trim();
+  if (!stem) return;
+
+  const seen = new Set<string>();
+  const options: ParsedOption[] = [];
+  for (const option of current.options) {
+    const label = option.label.toUpperCase();
+    if (seen.has(label)) {
+      warnings.push(`Opsi ${label} duplikat pada soal "${stem.slice(0, 40)}" dilewati`);
+      continue;
+    }
+    seen.add(label);
+    options.push({
+      label,
+      text: escapeHtml(option.text.join(' ').trim()),
+      isCorrect: option.isCorrect,
+    });
+  }
+  if (options.length < 2) {
+    warnings.push(`Soal "${stem.slice(0, 40)}" punya kurang dari 2 opsi dan dilewati`);
+    return;
+  }
+
+  const correct = options.filter((option) => option.isCorrect);
+  let warning: string | undefined;
+  if (correct.length === 0) {
+    warning = 'Kunci jawaban belum ditemukan; isi saat meninjau draft';
+    warnings.push(`Soal "${stem.slice(0, 40)}": ${warning}`);
+  } else if (correct.length > 1) {
+    for (const extra of correct.slice(1)) extra.isCorrect = false;
+    warning = 'Lebih dari satu kunci terdeteksi; hanya yang pertama dipakai';
+    warnings.push(`Soal "${stem.slice(0, 40)}": ${warning}`);
+  }
+
+  questions.push({
+    stem: `<p>${escapeHtml(stem)}</p>`,
+    direction: ARABIC_RE.test(stem) ? 'rtl' : 'ltr',
+    options,
+    ...(warning ? { warning } : {}),
+  });
+}
+
+function applyKey(current: WorkingQuestion, line: string): boolean {
+  const key = KEY_RE.exec(line);
+  if (!key) return false;
+  const label = key[1]!.toUpperCase();
+  const target = current.options.find((option) => option.label.toUpperCase() === label);
+  if (target) target.isCorrect = true;
+  return true;
+}
+
 /**
- * Heuristik dokumen soal: nomor `1.` / `1)` memulai soal, `A.`/`A)` memulai
- * opsi, baris `Kunci: A` menandai jawaban. Teks lain dianggap lanjutan dari
- * stem/opsi terakhir. Bukan parser sempurna — hasilnya draft untuk ditinjau guru.
+ * Parser HTML dari Word. Dokumen nyata (contoh ASAS) menaruh soal dan opsi
+ * sebagai satu daftar bernomor tanpa label A/B, jadi soal dikenali dari akhir
+ * kalimat tanya/elipsis, bukan dari penomoran.
  */
+export function parseHtmlBlocks(html: string): ParseResult {
+  const warnings: string[] = [];
+  const questions: ParsedQuestion[] = [];
+  let current: WorkingQuestion | null = null;
+
+  const blocks: { tag: string; text: string }[] = [];
+  const regex = /<(p|li)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  for (const match of html.matchAll(regex)) {
+    const text = stripTags(match[2]!);
+    if (text) blocks.push({ tag: match[1]!.toLowerCase(), text });
+  }
+
+  for (const block of blocks) {
+    const text = block.text;
+
+    if (current && applyKey(current, text)) continue;
+
+    const numbered = QUESTION_RE.exec(text);
+    const labelled = OPTION_RE.exec(text);
+
+    if (numbered) {
+      // Daftar "1. Petunjuk" di kop juga bernomor; abaikan berdasarkan kata kunci.
+      if (META_RE.test(numbered[2]!)) continue;
+      if (current) finishQuestion(current, questions, warnings);
+      current = { stem: [numbered[2]!], options: [] };
+      continue;
+    }
+
+    if (!current) {
+      if (!META_RE.test(text) && text.length > 15 && endsQuestion(text)) {
+        current = { stem: [text], options: [] };
+      }
+      continue;
+    }
+
+    if (labelled) {
+      if (current.options.length >= MAX_OPTIONS) {
+        warnings.push(
+          `Opsi lebih dari ${MAX_OPTIONS} pada soal "${current.stem.join(' ').slice(0, 40)}"; sisanya dilewati`,
+        );
+        continue;
+      }
+      current.options.push({ label: labelled[1]!, text: [labelled[2]!], isCorrect: false });
+      continue;
+    }
+
+    if (endsQuestion(text)) {
+      if (current.options.length >= 2) {
+        finishQuestion(current, questions, warnings);
+        current = { stem: [text], options: [] };
+      } else {
+        current.stem.push(text);
+      }
+      continue;
+    }
+
+    if (current.options.length >= MAX_OPTIONS) {
+      warnings.push(
+        `Opsi lebih dari ${MAX_OPTIONS} pada soal "${current.stem.join(' ').slice(0, 40)}"; sisanya dilewati`,
+      );
+      continue;
+    }
+
+    const label = String.fromCharCode(65 + current.options.length);
+    current.options.push({ label, text: [text], isCorrect: false });
+  }
+
+  if (current) finishQuestion(current, questions, warnings);
+  return { questions, warnings };
+}
+
+/** Parser teks untuk format bernomor eksplisit (`1.`, `A.`, `Kunci: A`). */
 export function parseQuestions(text: string): ParseResult {
   const warnings: string[] = [];
   const questions: ParsedQuestion[] = [];
   let current: WorkingQuestion | null = null;
 
-  const finish = () => {
-    if (!current) return;
-    const stem = current.stem.join(' ').trim();
-    if (!stem) {
-      warnings.push('Soal tanpa teks dilewati');
-      current = null;
-      return;
-    }
-
-    const seen = new Set<string>();
-    const options: ParsedOption[] = [];
-    for (const option of current.options) {
-      const label = option.label.toUpperCase();
-      if (seen.has(label)) {
-        warnings.push(`Opsi ${label} duplikat pada soal "${stem.slice(0, 40)}" dilewati`);
-        continue;
-      }
-      seen.add(label);
-      options.push({
-        label,
-        text: escapeHtml(option.text.join(' ').trim()),
-        isCorrect: option.isCorrect,
-      });
-    }
-    if (options.length < 2) {
-      warnings.push(`Soal "${stem.slice(0, 40)}" punya kurang dari 2 opsi dan dilewati`);
-      current = null;
-      return;
-    }
-
-    const correct = options.filter((option) => option.isCorrect);
-    let warning: string | undefined;
-    if (correct.length === 0) {
-      warning = 'Kunci jawaban belum ditemukan; isi saat meninjau draft';
-      warnings.push(`Soal "${stem.slice(0, 40)}": ${warning}`);
-    } else if (correct.length > 1) {
-      for (const extra of correct.slice(1)) extra.isCorrect = false;
-      warning = 'Lebih dari satu kunci terdeteksi; hanya yang pertama dipakai';
-      warnings.push(`Soal "${stem.slice(0, 40)}": ${warning}`);
-    }
-
-    questions.push({
-      stem: `<p>${escapeHtml(stem)}</p>`,
-      direction: ARABIC_RE.test(stem) ? 'rtl' : 'ltr',
-      options,
-      ...(warning ? { warning } : {}),
-    });
-    current = null;
-  };
-
   for (const rawLine of text.replaceAll('\r\n', '\n').split('\n')) {
     const line = rawLine.trim();
     if (!line) continue;
 
-    const key = KEY_RE.exec(line);
-    if (key && current) {
-      const label = key[1]!.toUpperCase();
-      const target = current.options.find((option) => option.label.toUpperCase() === label);
-      if (!target) warnings.push(`Kunci ${label} tidak punya opsi yang cocok`);
-      else target.isCorrect = true;
-      continue;
-    }
+    if (current && applyKey(current, line)) continue;
 
     const question = QUESTION_RE.exec(line);
     if (question) {
-      finish();
+      if (META_RE.test(question[2]!)) continue;
+      if (current) finishQuestion(current, questions, warnings);
       current = { stem: [question[2]!], options: [] };
       continue;
     }
@@ -142,14 +252,21 @@ export function parseQuestions(text: string): ParseResult {
     }
 
     if (current) {
-      const lastOption = current.options.at(-1);
-      if (lastOption) lastOption.text.push(line);
+      if (current.options.length > 0) current.options.at(-1)!.text.push(line);
       else current.stem.push(line);
     } else {
       warnings.push(`Teks sebelum soal pertama dilewati: "${line.slice(0, 40)}"`);
     }
   }
-  finish();
-
+  if (current) finishQuestion(current, questions, warnings);
   return { questions, warnings };
+}
+
+/** Coba struktur HTML dulu; jika tidak terdeteksi, jatuh ke parser teks. */
+export function parseDocument(content: DocumentContent): ParseResult {
+  if (content.html) {
+    const structured = parseHtmlBlocks(content.html);
+    if (structured.questions.length > 0) return structured;
+  }
+  return parseQuestions(content.text);
 }

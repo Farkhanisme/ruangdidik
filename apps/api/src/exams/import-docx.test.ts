@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseQuestions } from './import-docx.js';
+import { parseHtmlBlocks, parseQuestions } from './import-docx.js';
 
 describe('parseQuestions', () => {
   it('memisahkan soal, opsi, dan kunci', () => {
@@ -61,5 +61,41 @@ describe('parseQuestions', () => {
     );
     expect(questions[0]?.stem).toContain('Soal panjang yang berlanjut');
     expect(questions[0]?.options[0]?.text).toBe('Opsi juga berlanjut');
+  });
+});
+
+describe('parseHtmlBlocks (format Word daftar)', () => {
+  it('mengenali soal dari tanda tanya/elipsis tanpa penomoran', () => {
+    const html = [
+      '<p>KEMENTERIAN AGAMA</p>',
+      '<p>Pilihlah jawaban yang tepat!</p>',
+      '<ol>',
+      '<li>Fungsi printer adalah….</li>',
+      '<li>Menampilkan dokumen</li>',
+      '<li>Menggerakkan kursor</li>',
+      '<li>Mencetak dokumen</li>',
+      '<li>Alat pemindai barcode adalah…</li>',
+      '<li>Scanner</li>',
+      '<li>Monitor</li>',
+      '<li>Keyboard</li>',
+      '</ol>',
+    ].join('');
+
+    const { questions, warnings } = parseHtmlBlocks(html);
+    expect(questions).toHaveLength(2);
+    expect(questions[0]?.options.map((option) => option.label)).toEqual(['A', 'B', 'C']);
+    expect(questions[0]?.options[2]?.text).toBe('Mencetak dokumen');
+    expect(warnings.filter((warning) => warning.includes('kurang dari 2 opsi'))).toHaveLength(0);
+  });
+
+  it('menghormati label A-E dan kunci, serta mengabaikan header', () => {
+    const html = [
+      '<p>Judul dokumen</p>',
+      '<ol><li>Apa ibukota Indonesia?</li><li>A. Bandung</li><li>B. Jakarta</li><li>Kunci: B</li></ol>',
+    ].join('');
+
+    const { questions } = parseHtmlBlocks(html);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.options.find((option) => option.isCorrect)?.label).toBe('B');
   });
 });

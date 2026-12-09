@@ -10,7 +10,7 @@ import { DomainError } from '../errors.js';
 import type { Can } from '../rbac/can.js';
 import { sanitizeRichText, type Direction } from '../media/sanitize.js';
 import { checksumOf, packageJson, signChecksum, type PackagePayload } from './package.js';
-import { extractDocumentText, parseQuestions, type DocumentKind } from './import-docx.js';
+import { extractDocument, parseDocument, type DocumentKind } from './import-docx.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -1076,14 +1076,14 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
         throw new DomainError('FILE_TOO_LARGE', 'Maksimal 10 MB', 413);
       }
 
-      let text: string;
+      let questions;
+      let warnings;
       try {
-        text = await extractDocumentText(body, kind);
+        const content = await extractDocument(body, kind);
+        ({ questions, warnings } = parseDocument(content));
       } catch {
         throw new DomainError('PARSE_ERROR', 'Dokumen tidak bisa dibaca', 400);
       }
-
-      const { questions, warnings } = parseQuestions(text);
       if (questions.length === 0) {
         throw new DomainError('NO_QUESTIONS', 'Tidak ada soal yang terdeteksi', 400);
       }
