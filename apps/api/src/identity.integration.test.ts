@@ -73,7 +73,7 @@ beforeAll(async () => {
   const insert = async (school: string, username: string) =>
     (
       await owner.query(
-        'insert into users (school_id, username, password_hash, full_name) values ($1, $2, $3, $4) returning id',
+        'insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, $4, false) returning id',
         [school, username, hash, `User ${username}`],
       )
     ).rows[0].id;
@@ -407,6 +407,52 @@ describe('GET /v1/users', () => {
     expect(invalid.statusCode).toBe(400);
   });
 
+  it('mengunci akses selama password masih sementara', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/users',
+      headers: bearer(await tokenOf(code, `admin_${id}`)),
+      payload: { fullName: 'Sandi Sementara', role: 'teacher_staff' },
+    });
+    const data = created.json().data;
+    const token = await tokenOf(code, data.username, data.temporaryPassword);
+
+    const blocked = await app.inject({
+      method: 'GET',
+      url: '/v1/users',
+      headers: bearer(token),
+    });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+
+    // /v1/me tetap boleh dibaca supaya UI bisa menampilkan form ganti password.
+    const me = await app.inject({ method: 'GET', url: '/v1/me', headers: bearer(token) });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().data).toMatchObject({ mustChangePassword: true, roles: ['teacher_staff'] });
+    expect(me.json().data.permissions).toEqual([]);
+
+    const adminMe = await app.inject({
+      method: 'GET',
+      url: '/v1/me',
+      headers: bearer(await tokenOf(code, `admin_${id}`)),
+    });
+    expect(adminMe.json().data.roles).toEqual(['school_admin']);
+    expect(adminMe.json().data.permissions).toEqual(
+      expect.arrayContaining(['user.read', 'role.manage']),
+    );
+
+    const changed = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/change-password',
+      headers: bearer(token),
+      payload: { currentPassword: data.temporaryPassword, newPassword: 'sandi-sementara-aman-1' },
+    });
+    expect(changed.statusCode).toBe(200);
+
+    const after = await app.inject({ method: 'GET', url: '/v1/me', headers: bearer(token) });
+    expect(after.json().data.mustChangePassword).toBe(false);
+  });
+
   it('menolak pengguna tanpa izin user.read', async () => {
     const adminToken = await tokenOf(code, `admin_${id}`);
     const created = await app.inject({
@@ -416,12 +462,20 @@ describe('GET /v1/users', () => {
       payload: { fullName: 'Siswa Tanpa Izin', role: 'student' },
     });
     const student = created.json().data;
+    const token = await tokenOf(code, student.username, student.temporaryPassword);
 
-    const res = await app.inject({
-      method: 'GET',
-      url: '/v1/users',
-      headers: bearer(await tokenOf(code, student.username, student.temporaryPassword)),
+    await app.inject({
+      method: 'POST',
+      url: '/v1/auth/change-password',
+      headers: bearer(token),
+      payload: {
+        currentPassword: student.temporaryPassword,
+        newPassword: 'sandi-siswa-panjang-1',
+      },
     });
+
+    const res = await app.inject({ method: 'GET', url: '/v1/users', headers: bearer(token) });
     expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe('FORBIDDEN');
   });
 });

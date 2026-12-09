@@ -7,6 +7,7 @@ import { writeAudit } from '../audit.js';
 import { resolveSchoolId, withPlatform, withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import { requirePlatformAccess, type AccessVerifier } from '../platform/access.js';
+import { loadGrants } from '../rbac/can.js';
 import { requireAuth, requirePlatformAuth } from './guard.js';
 import { isLocked, nextLockState } from './lock.js';
 import { hashPassword, verifyPassword } from './password.js';
@@ -38,6 +39,11 @@ const platformLoginBody = z.object({
 });
 
 const refreshBody = z.object({ refreshToken: z.string().min(1).max(200) });
+
+const changePasswordBody = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: z.string().min(12).max(200),
+});
 
 export interface AuthDeps {
   pool: Pool;
@@ -449,6 +455,72 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
         return reply.send({ data: { ok: true } });
       },
     );
+
+    app.get(
+      '/v1/auth/platform/me',
+      { preHandler: [platformAccess, platformGuard] },
+      async (request, reply) => {
+        const { userId, username, fullName, mustChangePassword } = request.platform;
+        return reply.send({
+          data: { id: userId, username, fullName, mustChangePassword },
+        });
+      },
+    );
+
+    app.post(
+      '/v1/auth/platform/change-password',
+      { preHandler: [platformAccess, platformGuard] },
+      async (request, reply) => {
+        const parsed = changePasswordBody.safeParse(request.body);
+        if (!parsed.success) {
+          throw new DomainError('VALIDATION_ERROR', 'Data password tidak valid', 400);
+        }
+        const { currentPassword, newPassword } = parsed.data;
+        const { userId, sessionId, username } = request.platform;
+
+        if (newPassword.toLowerCase() === username.toLowerCase()) {
+          throw new DomainError(
+            'PASSWORD_IS_USERNAME',
+            'Password tidak boleh sama dengan username',
+            400,
+          );
+        }
+
+        const digest = await withPlatform(deps.pool, async (client) => {
+          const { rows } = await client.query<{ password_hash: string }>(
+            'select password_hash from users where id = $1 and school_id is null',
+            [userId],
+          );
+          return rows[0]?.password_hash ?? null;
+        });
+        if (!digest || !(await verifyPassword(currentPassword, digest))) {
+          throw new DomainError('INVALID_CREDENTIALS', 'Password saat ini salah', 401);
+        }
+
+        const passwordHash = await hashPassword(newPassword);
+
+        await withPlatform(deps.pool, async (client) => {
+          await client.query(
+            'update users set password_hash = $1, must_change_password = false where id = $2 and school_id is null',
+            [passwordHash, userId],
+          );
+          await client.query(
+            'update sessions set revoked_at = now() where user_id = $1 and id <> $2 and revoked_at is null',
+            [userId, sessionId],
+          );
+          await writeAudit(client, {
+            schoolId: null,
+            actorUserId: userId,
+            action: 'user.password_changed',
+            entityType: 'user',
+            entityId: userId,
+            ...requestMeta(request),
+          });
+        });
+
+        return reply.send({ data: { ok: true, mustChangePassword: false } });
+      },
+    );
   }
 
   app.post('/v1/auth/logout', { preHandler: guard }, async (request, reply) => {
@@ -477,6 +549,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
   app.get('/v1/me', { preHandler: guard }, async (request, reply) => {
     const { auth } = request;
 
+    // Untuk menu UI saja; otorisasi tetap di `can()`.
+    const { roles, grants } = await withTenant(deps.pool, auth.schoolId, async (client) => {
+      const roleRows = await client.query<{ role: string }>(
+        'select role from user_roles where user_id = $1',
+        [auth.userId],
+      );
+      return {
+        roles: roleRows.rows.map((row) => row.role),
+        grants: await loadGrants(client, auth.userId),
+      };
+    });
+
     return reply.send({
       data: {
         id: auth.userId,
@@ -484,6 +568,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
         fullName: auth.fullName,
         mustChangePassword: auth.mustChangePassword,
         schoolId: auth.schoolId,
+        roles,
+        permissions: [...new Set([...grants.rolePermissions, ...grants.subRolePermissions])],
       },
     });
   });

@@ -110,6 +110,14 @@ export const platformLogout = async () => {
   forgetPlatform();
 };
 
+export const platformMe = () => call<PlatformUser>('/v1/auth/platform/me');
+
+export const changePlatformPassword = (currentPassword: string, newPassword: string) =>
+  call<{ ok: true; mustChangePassword: false }>('/v1/auth/platform/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+
 export const listSchools = (query: string) => call<School[]>(`/v1/platform/schools?${query}`);
 
 export const createSchool = (input: {

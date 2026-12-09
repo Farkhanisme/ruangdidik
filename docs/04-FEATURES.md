@@ -75,6 +75,7 @@ Setiap modul ditulis dengan pola: **Input → Proses/Validasi → Output/API/Eve
 - `POST /v1/users` → `{ username, temporaryPassword, mustChangePassword: true }`
 - `POST /v1/users/:id/reset-password`
 - `POST /v1/auth/change-password`
+- `POST /v1/auth/platform/change-password` (akun platform, `school_id NULL`; `/v1/auth/platform/me` untuk identitas)
 - `GET /v1/users?role=&q=` (tanpa password)
 
 **Validasi**

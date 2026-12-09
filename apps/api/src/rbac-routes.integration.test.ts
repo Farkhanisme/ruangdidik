@@ -82,7 +82,7 @@ beforeAll(async () => {
   const insert = async (school: string, username: string) =>
     (
       await owner.query(
-        'insert into users (school_id, username, password_hash, full_name) values ($1, $2, $3, $4) returning id',
+        'insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, $4, false) returning id',
         [school, username, hash, username],
       )
     ).rows[0].id;

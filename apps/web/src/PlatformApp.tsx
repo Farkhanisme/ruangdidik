@@ -2,11 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   PlatformError,
   addSchoolAdmin,
+  changePlatformPassword,
   createSchool,
+  forgetPlatform,
   hasPlatformSession,
   listSchools,
   platformLogin,
   platformLogout,
+  platformMe,
   setSchoolStatus,
   type Credential,
   type PlatformUser,
@@ -307,13 +310,92 @@ function SchoolsPage() {
   );
 }
 
+function ChangePassword({ onDone, onLogout }: { onDone: () => void; onLogout: () => void }) {
+  const [currentPassword, setCurrent] = useState('');
+  const [newPassword, setNew] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (newPassword !== confirm) {
+      setError('Ulangi password baru dengan tepat');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await changePlatformPassword(currentPassword, newPassword);
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="login">
+      <form onSubmit={submit}>
+        <h1>Ganti password</h1>
+        <p className="muted">Akun platform masih memakai password sementara.</p>
+        <label>
+          Password saat ini
+          <input
+            type="password"
+            value={currentPassword}
+            onChange={(e) => setCurrent(e.target.value)}
+            required
+            autoFocus
+          />
+        </label>
+        <label>
+          Password baru (min. 12 karakter)
+          <input
+            type="password"
+            minLength={12}
+            value={newPassword}
+            onChange={(e) => setNew(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Ulangi password baru
+          <input
+            type="password"
+            minLength={12}
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            required
+          />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <button type="submit" disabled={busy}>
+          {busy ? 'Menyimpan…' : 'Simpan'}
+        </button>
+        <button type="button" className="ghost" onClick={onLogout}>
+          Keluar
+        </button>
+      </form>
+    </main>
+  );
+}
+
 export function PlatformApp() {
   const [user, setUser] = useState<PlatformUser | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    // Sesi platform hanya dicek lewat refresh; halaman ini selalu di balik Access.
-    setReady(true);
+    // Sesi platform hanya dicek lewat refresh token; halaman ini selalu di balik Access.
+    if (!hasPlatformSession()) {
+      setReady(true);
+      return;
+    }
+    void platformMe()
+      .then(setUser)
+      .catch(() => forgetPlatform())
+      .finally(() => setReady(true));
   }, []);
 
   if (!ready)
@@ -322,13 +404,23 @@ export function PlatformApp() {
         <p className="muted">Memuat…</p>
       </main>
     );
-  if (!user && !hasPlatformSession()) return <Login onDone={setUser} />;
+  if (!user) return <Login onDone={setUser} />;
+  if (user.mustChangePassword) {
+    return (
+      <ChangePassword
+        onDone={() => setUser({ ...user, mustChangePassword: false })}
+        onLogout={() => {
+          void platformLogout().then(() => setUser(null));
+        }}
+      />
+    );
+  }
 
   return (
     <div className="app">
       <header>
         <strong>SIMOS · Platform</strong>
-        <span className="muted">{user ? user.fullName : 'sesi tersimpan'}</span>
+        <span className="muted">{user.fullName}</span>
         <button
           type="button"
           className="ghost"

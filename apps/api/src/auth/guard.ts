@@ -49,6 +49,28 @@ type PlatformGuardRow = Omit<GuardRow, 'school_status'>;
 const unauthorized = (): DomainError =>
   new DomainError('UNAUTHORIZED', 'Token tidak valid, kedaluwarsa, atau sesi sudah berakhir', 401);
 
+// Password sementara hanya membuka jalan untuk menggantinya (ditambah keluar
+// dan perpanjangan sesi), supaya kredensial yang tercetak sekali tidak menjadi
+// akses penuh bila bocor.
+const ALLOWED_WHEN_PASSWORD_TEMP = new Set([
+  '/v1/me',
+  '/v1/auth/change-password',
+  '/v1/auth/logout',
+  '/v1/auth/refresh',
+]);
+
+const PLATFORM_ALLOWED_WHEN_PASSWORD_TEMP = new Set([
+  '/v1/auth/platform/me',
+  '/v1/auth/platform/change-password',
+  '/v1/auth/platform/logout',
+  '/v1/auth/platform/refresh',
+]);
+
+const pathOf = (request: FastifyRequest): string => request.url.split('?')[0] ?? request.url;
+
+const passwordChangeRequired = (): DomainError =>
+  new DomainError('PASSWORD_CHANGE_REQUIRED', 'Ganti password sementara sebelum melanjutkan', 403);
+
 /**
  * Verifikasi tanda tangan JWT saja tidak cukup: sesi dan status sekolah dibaca
  * dari DB, sehingga logout, rotasi token, dan penangguhan sekolah berlaku seketika.
@@ -78,6 +100,9 @@ export function requireAuth(deps: GuardDeps) {
     if (!row || row.user_status !== 'active') throw unauthorized();
     if (row.school_status !== 'active') {
       throw new DomainError('SCHOOL_SUSPENDED', 'Sekolah tidak aktif', 403);
+    }
+    if (row.must_change_password && !ALLOWED_WHEN_PASSWORD_TEMP.has(pathOf(request))) {
+      throw passwordChangeRequired();
     }
 
     request.auth = {
@@ -114,6 +139,9 @@ export function requirePlatformAuth(deps: GuardDeps) {
     });
 
     if (!row || row.user_status !== 'active') throw unauthorized();
+    if (row.must_change_password && !PLATFORM_ALLOWED_WHEN_PASSWORD_TEMP.has(pathOf(request))) {
+      throw passwordChangeRequired();
+    }
 
     request.platform = {
       userId: row.id,

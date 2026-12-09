@@ -306,7 +306,7 @@ function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChan
   const [error, setError] = useState('');
   const [credential, setCredential] = useState<CreatedUser | null>(null);
   const [selected, setSelected] = useState<UserRow | null>(null);
-  const [changing, setChanging] = useState(false);
+  const [changing, setChanging] = useState(user.mustChangePassword);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -321,8 +321,9 @@ function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChan
   }, [search, role]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    // Server menolak semua rute lain saat password masih sementara.
+    if (!user.mustChangePassword) void load();
+  }, [load, user.mustChangePassword]);
 
   const reset = async (row: UserRow) => {
     if (!confirm(`Reset password ${row.username}? Semua sesinya akan dicabut.`)) return;
@@ -446,6 +447,48 @@ function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChan
   );
 }
 
+function ProfileCard({
+  user,
+  onSessionChange,
+}: {
+  user: SessionUser;
+  onSessionChange: () => void;
+}) {
+  // Password sementara ditegakkan server; langsung buka formnya agar tidak buntu.
+  const [changing, setChanging] = useState(user.mustChangePassword);
+
+  return (
+    <div className="card">
+      <h2>Akun saya</h2>
+      <p>
+        {user.fullName} · <code>{user.username}</code>
+      </p>
+      <p className="muted small">
+        Peran: {user.roles.map(roleLabel).join(', ') || '—'}
+        {user.permissions.length > 0 && ` · Izin: ${user.permissions.join(', ')}`}
+      </p>
+      {user.mustChangePassword && (
+        <p className="warn">Anda masih memakai password sementara. Ganti sekarang.</p>
+      )}
+      <div className="row">
+        <button type="button" className="ghost" onClick={() => setChanging(true)}>
+          Ganti password
+        </button>
+      </div>
+      {changing && (
+        <ChangePassword
+          onDone={() => {
+            setChanging(false);
+            onSessionChange();
+          }}
+          onCancel={() => setChanging(false)}
+        />
+      )}
+      {!user.mustChangePassword && <p className="muted small">Belum ada menu untuk peran Anda.</p>}
+    </div>
+  );
+}
+
 function TenantApp() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
@@ -497,7 +540,11 @@ function TenantApp() {
         </button>
       </header>
       {error && <p className="error">{error}</p>}
-      <UsersPage user={user} onSessionChange={() => void refreshMe()} />
+      {user.permissions.includes('user.read') ? (
+        <UsersPage user={user} onSessionChange={() => void refreshMe()} />
+      ) : (
+        <ProfileCard user={user} onSessionChange={() => void refreshMe()} />
+      )}
     </div>
   );
 }

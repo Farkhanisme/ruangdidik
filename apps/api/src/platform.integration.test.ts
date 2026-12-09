@@ -44,6 +44,7 @@ registerAuthRoutes(app, {
 registerPlatformRoutes(app, { pool: db, secret: SECRET, access });
 
 let platformUserId: string;
+const tempPlatformUserIds: string[] = [];
 let tenantSchoolId: string;
 let tenantToken: string;
 const schoolIds: string[] = [];
@@ -81,7 +82,7 @@ beforeAll(async () => {
 
   platformUserId = (
     await owner.query(
-      'insert into users (school_id, username, password_hash, full_name) values (null, $1, $2, $3) returning id',
+      'insert into users (school_id, username, password_hash, full_name, must_change_password) values (null, $1, $2, $3, false) returning id',
       [platformUsername, hash, 'Admin Platform'],
     )
   ).rows[0].id;
@@ -93,7 +94,7 @@ beforeAll(async () => {
     )
   ).rows[0].id;
   await owner.query(
-    'insert into users (school_id, username, password_hash, full_name) values ($1, $2, $3, $4)',
+    'insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, $4, false)',
     [tenantSchoolId, tenantUsername, hash, 'Admin Tenant'],
   );
 
@@ -109,6 +110,13 @@ afterAll(async () => {
   await owner.query('delete from sessions where user_id = $1', [platformUserId]);
   await owner.query('delete from audit_logs where actor_user_id = $1', [platformUserId]);
   await owner.query('delete from users where id = $1', [platformUserId]);
+
+  if (tempPlatformUserIds.length > 0) {
+    const ids = tempPlatformUserIds;
+    await owner.query('delete from sessions where user_id = any($1::uuid[])', [ids]);
+    await owner.query('delete from audit_logs where actor_user_id = any($1::uuid[])', [ids]);
+    await owner.query('delete from users where id = any($1::uuid[])', [ids]);
+  }
 
   await owner.query('delete from sessions where school_id = $1', [tenantSchoolId]);
   await owner.query('delete from audit_logs where school_id = $1', [tenantSchoolId]);
@@ -135,6 +143,58 @@ afterAll(async () => {
   await owner.end();
   await db.end();
   redis.disconnect();
+});
+
+describe('ganti password platform', () => {
+  it('mengunci API platform sampai password sementara diganti', async () => {
+    const username = `platform_temp_${id}`;
+    const created = await owner.query(
+      `insert into users (school_id, username, password_hash, full_name, must_change_password)
+       values (null, $1, $2, 'Admin Sementara', true) returning id`,
+      [username, await hashPassword(PASSWORD)],
+    );
+    tempPlatformUserIds.push(created.rows[0].id as string);
+
+    const login = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/platform/login',
+      headers: accessHeader,
+      payload: { username, password: PASSWORD },
+    });
+    expect(login.statusCode).toBe(200);
+    const token = login.json().data.accessToken as string;
+
+    const blocked = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/schools',
+      headers: { ...bearer(token), ...accessHeader },
+    });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+
+    const me = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/platform/me',
+      headers: { ...bearer(token), ...accessHeader },
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().data).toMatchObject({ username, mustChangePassword: true });
+
+    const changed = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/platform/change-password',
+      headers: { ...bearer(token), ...accessHeader },
+      payload: { currentPassword: PASSWORD, newPassword: 'sandi-platform-baru-1' },
+    });
+    expect(changed.statusCode).toBe(200);
+
+    const allowed = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/schools',
+      headers: { ...bearer(token), ...accessHeader },
+    });
+    expect(allowed.statusCode).toBe(200);
+  });
 });
 
 describe('login platform', () => {
@@ -331,7 +391,7 @@ describe('platform schools', () => {
     const hash = await hashPassword(PASSWORD);
     const userId = (
       await owner.query(
-        'insert into users (school_id, username, password_hash, full_name) values ($1, $2, $3, $4) returning id',
+        'insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, $4, false) returning id',
         [schoolId, `siswa_${id}`, hash, 'Siswa'],
       )
     ).rows[0].id;

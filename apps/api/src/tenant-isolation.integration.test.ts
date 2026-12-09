@@ -40,13 +40,13 @@ beforeAll(async () => {
 
   userA = (
     await owner.query(
-      "insert into users (school_id, username, password_hash, full_name) values ($1, 'admin_a', 'x', 'Admin A') returning id",
+      "insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, 'admin_a', 'x', 'Admin A', false) returning id",
       [tenantA],
     )
   ).rows[0].id;
   userB = (
     await owner.query(
-      "insert into users (school_id, username, password_hash, full_name) values ($1, 'admin_b', 'x', 'Admin B') returning id",
+      "insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, 'admin_b', 'x', 'Admin B', false) returning id",
       [tenantB],
     )
   ).rows[0].id;
@@ -132,7 +132,7 @@ describe('isolasi tenant (RLS)', () => {
   it('menolak menulis baris tenant lain', async () => {
     const write = withTenant(app, tenantA, (client) =>
       client.query(
-        "insert into users (school_id, username, password_hash, full_name) values ($1, 'penyusup', 'x', 'Penyusup')",
+        "insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, 'penyusup', 'x', 'Penyusup', false)",
         [tenantB],
       ),
     );

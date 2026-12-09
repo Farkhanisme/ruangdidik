@@ -18,6 +18,9 @@ export interface SessionUser {
   username: string;
   fullName: string;
   mustChangePassword: boolean;
+  schoolId: string;
+  roles: string[];
+  permissions: string[];
 }
 
 interface LoginResult {
@@ -93,7 +96,8 @@ export async function login(school: string, username: string, password: string) 
   });
   const result = await parse<LoginResult>(res);
   remember(result);
-  return result.user;
+  // Login hanya mengembalikan identitas; peran/izin diambil dari /v1/me.
+  return call<SessionUser>('/v1/me');
 }
 
 /** Dipanggil sekali saat aplikasi dibuka; memulihkan sesi dari refresh token. */

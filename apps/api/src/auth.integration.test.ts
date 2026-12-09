@@ -104,7 +104,7 @@ beforeAll(async () => {
 
   for (const [key, user] of Object.entries(username)) {
     await owner.query(
-      'insert into users (school_id, username, password_hash, full_name) values ($1, $2, $3, $4)',
+      'insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, $4, false)',
       [key === 'rate' ? suspendedId : schoolId, user, hash, `User ${key}`],
     );
   }
@@ -137,7 +137,7 @@ describe('POST /v1/auth/login', () => {
     expect(data.accessToken.split('.')).toHaveLength(3);
     expect(data.refreshToken.startsWith(`${schoolId}.`)).toBe(true);
     expect(data.expiresIn).toBe(900);
-    expect(data.user).toMatchObject({ username: username.ok, mustChangePassword: true });
+    expect(data.user).toMatchObject({ username: username.ok, mustChangePassword: false });
 
     const sessions = await owner.query(
       'select refresh_token_hash, revoked_at from sessions where school_id = $1',
@@ -240,7 +240,10 @@ describe('refresh, me, logout', () => {
 
     const profil = await me(apps.normal, start.accessToken);
     expect(profil.statusCode).toBe(200);
-    expect(profil.json().data).toMatchObject({ username: username.flow, mustChangePassword: true });
+    expect(profil.json().data).toMatchObject({
+      username: username.flow,
+      mustChangePassword: false,
+    });
 
     const rotated = await refresh(apps.normal, start.refreshToken);
     expect(rotated.statusCode).toBe(200);

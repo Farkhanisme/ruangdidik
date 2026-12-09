@@ -89,7 +89,9 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [x] **T2.5** Web: halaman login, daftar pengguna, buat pengguna, tampilkan kredensial **sekali**, reset password, kelola sub-role.
   - Tambahan: `GET /v1/platform/schools` + halaman `/platform` (login platform, daftar sekolah, buat sekolah + admin pertama, tambah admin, aktif/nonaktif). `/platform*` wajib ditambahkan sebagai destination Access.
   - Status: selesai (React 19 + Vite). Login kode sekolah, pulihkan sesi dari refresh token, ganti password (termasuk peringatan password sementara), daftar pengguna dengan cari/filter peran, buat pengguna (kredensial ditampilkan sekali + tombol salin), reset password, panel sub-role (katalog dari `GET /v1/sub-roles`). Caddy menyajikan `apps/web/dist` (`pnpm --filter @simos/web build`). Tes: 8 integrasi endpoint pendukung; UI belum punya tes otomatis.
+  - Lanjutan akses: guard menolak `403 PASSWORD_CHANGE_REQUIRED` untuk semua rute selain `/v1/me`, ganti password, logout, dan refresh selama `must_change_password` aktif (platform punya allowlist sendiri: `/v1/auth/platform/me`, change-password, logout, refresh). `GET /v1/me` mengembalikan `roles` + `permissions`, UI tenant hanya menampilkan daftar pengguna bila punya `user.read` (selain itu kartu "Akun saya"), dan `/platform` memaksa ganti password lebih dulu. Tes integrasi 67.
 - [ ] **T2.6** Tes: `waka_pengembangan` hanya boleh `finance.expense.record` pada dana yang di-assign.
+  - Tertunda sampai M9: permission `finance.expense.record` dan tabel dana belum ada. Mekanisme yang dibutuhkan (assignment per resource + deny menang) sudah ada dan teruji di T2.3/T2.4.
 
 **Gate M2:** onboarding sekolah + admin pertama dari UI, tanpa SQL manual.
 
@@ -256,7 +258,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 - **Cache izin lintas proses** — `can()` menyimpan keputusan di memori proses (60 dtk); pindah ke Redis bila API dijalankan lebih dari satu instance.
 - **Scope resolver sub-role** — permission sub-role masih berlaku seluruh sekolah; resolver (`wali_kelas`, guru mapel, `waka_pengembangan`) menunggu tabel akademik/keuangan (T3.x/T9.x).
-- **Penegakan `must_change_password`** — guard belum memaksa ganti password sebelum mengakses rute lain; endpoint ganti password sudah ada (T2.2), penegakan menunggu UI web (T2.5) agar pengguna punya jalan keluar.
+- **Penegakan `must_change_password`** — ✅ selesai (T2.5 lanjutan): guard menolak rute lain, UI memaksa ganti password di tenant dan platform.
 - **Service token Access** — dibuat saat ada skrip/CI yang perlu memanggil endpoint platform; `curl` biasa tidak bisa menembus Access, perlu policy Service Auth + header `CF-Access-Client-Id`/`CF-Access-Client-Secret`.
 - **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
 - **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.
