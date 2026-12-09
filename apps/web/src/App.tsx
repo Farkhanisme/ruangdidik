@@ -24,6 +24,8 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import { selectClass } from './lib/ui.js';
+import { BookOpen, GraduationCap, Users } from 'lucide-react';
+import { AppShell, type NavItem } from './AppShell.js';
 import { PlatformApp } from './PlatformApp.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
@@ -734,50 +736,27 @@ function TenantApp() {
   const canUsers = user.permissions.includes('user.read');
   const canAcademic = user.permissions.includes('academic.read');
   const canStudents = user.permissions.includes('student.read');
-  const tabs = [
-    ...(canUsers ? [{ id: 'users' as const, label: 'Pengguna' }] : []),
-    ...(canAcademic ? [{ id: 'academic' as const, label: 'Akademik' }] : []),
-    ...(canStudents ? [{ id: 'students' as const, label: 'Siswa' }] : []),
+  const tabs: NavItem[] = [
+    ...(canUsers ? [{ id: 'users', label: 'Pengguna', icon: Users }] : []),
+    ...(canAcademic ? [{ id: 'academic', label: 'Akademik', icon: BookOpen }] : []),
+    ...(canStudents ? [{ id: 'students', label: 'Siswa', icon: GraduationCap }] : []),
   ];
   const current = tabs.some((tab) => tab.id === page) ? page : tabs[0]?.id;
 
   return (
-    <div className="mx-auto grid max-w-[1180px] gap-4 px-5 pt-5 pb-12">
-      <header className="flex items-center gap-3 border-b border-border pb-3">
-        <strong>Ruang Didik</strong>
-        <span className="flex-1 text-sm text-muted-foreground">
-          {user.fullName} · {user.username}
-        </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            void logout().then(() => setUser(null));
-          }}
-        >
-          Keluar
-        </Button>
-      </header>
+    <AppShell
+      user={`${user.fullName} · ${user.username}`}
+      items={tabs}
+      current={current}
+      onSelect={(id) => setPage(id as 'users' | 'academic' | 'students')}
+      onLogout={() => {
+        void logout().then(() => setUser(null));
+      }}
+    >
       {error && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
-      )}
-      {tabs.length > 1 && (
-        <div className="flex flex-wrap gap-2">
-          {tabs.map((tab) => (
-            <Button
-              key={tab.id}
-              type="button"
-              size="sm"
-              variant={current === tab.id ? 'default' : 'outline'}
-              onClick={() => setPage(tab.id)}
-            >
-              {tab.label}
-            </Button>
-          ))}
-        </div>
       )}
       {current === 'students' ? (
         <StudentsPage canManage={user.permissions.includes('student.manage')} />
@@ -788,7 +767,7 @@ function TenantApp() {
       ) : (
         <ProfileCard user={user} onSessionChange={() => void refreshMe()} />
       )}
-    </div>
+    </AppShell>
   );
 }
 
