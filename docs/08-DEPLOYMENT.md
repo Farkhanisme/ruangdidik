@@ -255,28 +255,34 @@ cloudflared access ssh --hostname ssh.mtsmaariftieng.sch.id
 
 Rute platform **fail closed**: bila `CF_ACCESS_TEAM_DOMAIN`/`CF_ACCESS_AUD` kosong, rute tidak didaftarkan (404). Bila diisi, origin tetap memverifikasi JWT `Cf-Access-Jwt-Assertion` — Access di edge saja tidak cukup.
 
-Buat **dua** Access application (self-hosted) untuk hostname aplikasi:
+Status produksi: **aktif**. Satu Access application `SIMOS platform admin` (self-hosted, public DNS) memuat dua destination — jadi hanya ada satu AUD:
 
-| Application | Path | Isi |
-|---|---|---|
-| Platform auth | `/api/v1/auth/platform*` | login, refresh, logout platform |
-| Platform API | `/api/v1/platform*` | kelola sekolah |
+| Destination | Isi |
+|---|---|
+| `ruangdidik.mtsmaariftieng.sch.id/api/v1/auth/platform*` | login, refresh, logout platform |
+| `ruangdidik.mtsmaariftieng.sch.id/api/v1/platform*` | kelola sekolah |
 
-Keduanya memakai policy email/domain admin yang sama. Salin AUD masing-masing, lalu isi `.env`:
+Policy: Allow → Emails admin. `/api/v1/auth/login`, `/api/v1/auth/refresh`, dan `/api/*` lainnya **tidak** ikut terlindungi (Flutter dan login tenant harus tetap jalan).
+
+Bila perlu membangun ulang dari nol: Zero Trust → Access controls → Applications → Create new application → Self-hosted and private → Public DNS, tambahkan dua destination di atas, lalu isi `.env`:
 
 ```bash
-CF_ACCESS_TEAM_DOMAIN=https://<team>.cloudflareaccess.com
-CF_ACCESS_AUD=<aud-platform-auth>,<aud-platform-api>
+CF_ACCESS_TEAM_DOMAIN=https://ruangdidik.cloudflareaccess.com
+CF_ACCESS_AUD=<aud-tag>
 ```
 
-`CF_ACCESS_AUD` boleh berisi beberapa AUD dipisahkan koma karena satu verifier menerima kedua application. Setelah mengubah `.env`, jalankan ulang API (`docker compose up -d api`). Verifikasi:
+`CF_ACCESS_AUD` boleh berisi beberapa AUD dipisahkan koma bila memilih beberapa application. Setelah mengubah `.env`, jalankan ulang API (`docker compose up -d --force-recreate api`). Verifikasi:
 
 ```bash
-# tanpa sesi Access: harus ditolak Access/403, bukan 401 kredensial
+# dari internet tanpa sesi Access: 302 ke halaman login Access
 curl -i https://ruangdidik.mtsmaariftieng.sch.id/api/v1/platform/schools
+
+# langsung ke origin tanpa header Access: harus 403 ACCESS_DENIED
+curl -i -X POST -H 'Host: ruangdidik.mtsmaariftieng.sch.id' \
+  http://127.0.0.1:8080/api/v1/platform/schools
 ```
 
-Catatan: UI admin (T2.5) harus diakses lewat browser yang sudah melewati Access agar header JWT tersedia. Refresh platform memakai `/api/v1/auth/platform/refresh`; `/api/v1/auth/refresh` khusus tenant.
+Catatan: UI admin (T2.5) harus diakses lewat browser yang sudah melewati Access agar header JWT tersedia. Refresh platform memakai `/api/v1/auth/platform/refresh`; `/api/v1/auth/refresh` khusus tenant. Ganti team name setelah `.env` terisi akan menolak semua JWT (`iss` tidak cocok).
 
 ## 6. Setelan zona Cloudflare
 
