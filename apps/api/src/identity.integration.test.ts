@@ -428,7 +428,9 @@ describe('GET /v1/users', () => {
     const me = await app.inject({ method: 'GET', url: '/v1/me', headers: bearer(token) });
     expect(me.statusCode).toBe(200);
     expect(me.json().data).toMatchObject({ mustChangePassword: true, roles: ['teacher_staff'] });
-    expect(me.json().data.permissions).toEqual(['academic.read']);
+    expect(me.json().data.permissions).toEqual(
+      expect.arrayContaining(['academic.read', 'student.read']),
+    );
 
     const adminMe = await app.inject({
       method: 'GET',

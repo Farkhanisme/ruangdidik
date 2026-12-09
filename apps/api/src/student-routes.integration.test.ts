@@ -1,0 +1,247 @@
+import { randomUUID } from 'node:crypto';
+import { Redis } from 'ioredis';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from './app.js';
+import { hashPassword } from './auth/password.js';
+import { registerAuthRoutes } from './auth/routes.js';
+import { appDatabaseUrl } from './db.js';
+import { createCan } from './rbac/can.js';
+import { registerStudentRoutes } from './students/routes.js';
+
+try {
+  process.loadEnvFile(new URL('../../../.env', import.meta.url));
+} catch {
+  // CI menyuntik env langsung.
+}
+
+const ownerUrl = process.env.DATABASE_URL;
+const appPassword = process.env.APP_RW_PASSWORD;
+const redisUrl = process.env.REDIS_URL;
+if (!ownerUrl || !appPassword || !redisUrl) throw new Error('env belum lengkap');
+
+const SECRET = 'rahasia-uji-yang-cukup-panjang-32';
+const PASSWORD = 'kata-sandi-uji-123';
+
+const owner = new Pool({ connectionString: ownerUrl });
+const db = new Pool({ connectionString: appDatabaseUrl(ownerUrl, appPassword) });
+const redis = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
+
+const id = randomUUID().replaceAll('-', '').slice(0, 6);
+const code = `P${id}`;
+const otherCode = `Q${id}`;
+
+const app = buildApp({ db, redis });
+const can = createCan({ pool: db, ttlSeconds: 0 });
+registerAuthRoutes(app, {
+  pool: db,
+  redis,
+  secret: SECRET,
+  limits: { login: 1000, loginIp: 1000 },
+});
+registerStudentRoutes(app, { pool: db, secret: SECRET, can });
+
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+let schoolId: string;
+let otherSchoolId: string;
+let adminToken: string;
+let teacherToken: string;
+let classA: string;
+let classB: string;
+let firstGuardianId: string;
+
+const login = async (school: string, username: string) =>
+  (
+    await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { school, username, password: PASSWORD },
+    })
+  ).json().data.accessToken as string;
+
+const addStudent = (token: string, payload: Record<string, unknown>) =>
+  app.inject({ method: 'POST', url: '/v1/students', headers: bearer(token), payload });
+
+beforeAll(async () => {
+  const hash = await hashPassword(PASSWORD);
+  schoolId = (
+    await owner.query(
+      "insert into schools (code, name, level) values ($1, 'Tenant Siswa API', 'MTs') returning id",
+      [code],
+    )
+  ).rows[0].id;
+  otherSchoolId = (
+    await owner.query(
+      "insert into schools (code, name, level) values ($1, 'Tenant Siswa Lain', 'MTs') returning id",
+      [otherCode],
+    )
+  ).rows[0].id;
+
+  const insert = async (school: string, username: string) =>
+    (
+      await owner.query(
+        'insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, $4, false) returning id',
+        [school, username, hash, username],
+      )
+    ).rows[0].id;
+
+  const adminId = await insert(schoolId, `sis_admin_${id}`);
+  const teacherId = await insert(schoolId, `sis_guru_${id}`);
+  await owner.query(
+    "insert into user_roles (school_id, user_id, role) values ($1, $2, 'school_admin'), ($1, $3, 'teacher_staff')",
+    [schoolId, adminId, teacherId],
+  );
+
+  const yearId = (
+    await owner.query(
+      "insert into academic_years (school_id, name, starts_on, ends_on) values ($1, '2026/2027', '2026-07-01', '2027-06-30') returning id",
+      [schoolId],
+    )
+  ).rows[0].id;
+  classA = (
+    await owner.query(
+      "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 7, 'VII A') returning id",
+      [schoolId, yearId],
+    )
+  ).rows[0].id;
+  const otherYearId = (
+    await owner.query(
+      "insert into academic_years (school_id, name, starts_on, ends_on) values ($1, '2026/2027', '2026-07-01', '2027-06-30') returning id",
+      [otherSchoolId],
+    )
+  ).rows[0].id;
+  classB = (
+    await owner.query(
+      "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 7, 'VII B') returning id",
+      [otherSchoolId, otherYearId],
+    )
+  ).rows[0].id;
+
+  adminToken = await login(code, `sis_admin_${id}`);
+  teacherToken = await login(code, `sis_guru_${id}`);
+});
+
+afterAll(async () => {
+  const ids = [[schoolId, otherSchoolId]];
+  await owner.query('delete from student_enrollments where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from guardian_students where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from guardians where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from students where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from classes where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from academic_years where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from credential_issuances where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from users where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from schools where id = any($1::uuid[])', ids);
+  await app.close();
+  await owner.end();
+  await db.end();
+  redis.disconnect();
+});
+
+describe('POST /v1/students', () => {
+  it('mendaftarkan siswa, akun otomatis, wali baru, dan enrollment', async () => {
+    const res = await addStudent(adminToken, {
+      fullName: 'Ahmad Siswa',
+      nisn: `nisn-${id}`,
+      gender: 'L',
+      classId: classA,
+      guardians: [{ fullName: 'Bapak Ahmad', relation: 'ayah', isPrimary: true, phone: '0812' }],
+    });
+
+    expect(res.statusCode).toBe(201);
+    const data = res.json().data;
+    expect(data).toMatchObject({ fullName: 'Ahmad Siswa', classId: classA, status: 'active' });
+    expect(data.credentials.temporaryPassword).toHaveLength(12);
+    expect(data.qrToken.length).toBeGreaterThan(20);
+    expect(data.guardians).toHaveLength(1);
+    expect(data.guardians[0].credentials.temporaryPassword).toHaveLength(12);
+    firstGuardianId = data.guardians[0].id;
+
+    const stored = await owner.query(
+      `select u.username, u.password_hash, u.must_change_password
+         from users u join students s on s.user_id = u.id where s.id = $1`,
+      [data.id],
+    );
+    expect(stored.rows[0].username).toMatch(/-SIS-00001$/);
+    expect(stored.rows[0].password_hash).not.toContain(data.credentials.temporaryPassword);
+    expect(stored.rows[0].must_change_password).toBe(true);
+
+    const roles = await owner.query(
+      'select role::text from user_roles where school_id = $1 order by role',
+      [schoolId],
+    );
+    expect(roles.rows.map((row) => row.role)).toEqual(
+      expect.arrayContaining(['school_admin', 'teacher_staff', 'student', 'guardian']),
+    );
+
+    const enrollment = await owner.query(
+      'select status::text from student_enrollments where student_id = $1',
+      [data.id],
+    );
+    expect(enrollment.rows).toEqual([{ status: 'active' }]);
+
+    const link = await owner.query(
+      'select relation from guardian_students where guardian_id = $1',
+      [firstGuardianId],
+    );
+    expect(link.rows).toEqual([{ relation: 'ayah' }]);
+  });
+
+  it('menolak NISN ganda dan menautkan wali yang sudah ada tanpa akun baru', async () => {
+    const duplicate = await addStudent(adminToken, {
+      fullName: 'Siswa Ganda',
+      nisn: `nisn-${id}`,
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().error.code).toBe('DUPLICATE');
+
+    const res = await addStudent(adminToken, {
+      fullName: 'Aminah Siswa',
+      guardians: [{ guardianId: firstGuardianId, relation: 'ayah' }],
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().data.guardians[0]).toEqual({
+      id: firstGuardianId,
+      fullName: 'Bapak Ahmad',
+    });
+
+    const users = await owner.query(
+      "select count(*)::int as n from users where school_id = $1 and username like '%-WAL-%'",
+      [schoolId],
+    );
+    expect(users.rows[0].n).toBe(1);
+  });
+
+  it('menolak guru, kelas sekolah lain, dan wali yang tidak ada', async () => {
+    const forbidden = await addStudent(teacherToken, { fullName: 'Tidak Boleh' });
+    expect(forbidden.statusCode).toBe(403);
+
+    const foreignClass = await addStudent(adminToken, { fullName: 'Salah Kelas', classId: classB });
+    expect(foreignClass.statusCode).toBe(404);
+    expect(foreignClass.json().error.code).toBe('CLASS_NOT_FOUND');
+
+    const unknownGuardian = await addStudent(adminToken, {
+      fullName: 'Tanpa Wali',
+      guardians: [{ guardianId: randomUUID(), relation: 'ibu' }],
+    });
+    expect(unknownGuardian.statusCode).toBe(404);
+    expect(unknownGuardian.json().error.code).toBe('GUARDIAN_NOT_FOUND');
+  });
+
+  it('mendaftarkan siswa tanpa kelas tanpa membuat enrollment', async () => {
+    const res = await addStudent(adminToken, { fullName: 'Siswa Tanpa Kelas' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().data.classId).toBeNull();
+
+    const enrollment = await owner.query(
+      'select count(*)::int as n from student_enrollments where student_id = $1',
+      [res.json().data.id],
+    );
+    expect(enrollment.rows[0].n).toBe(0);
+  });
+});
