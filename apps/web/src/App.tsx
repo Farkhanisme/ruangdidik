@@ -112,7 +112,17 @@ function LoginPage({ onDone }: { onDone: (user: SessionUser) => void }) {
   );
 }
 
-function ChangePassword({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+function ChangePassword({
+  onDone,
+  onCancel,
+  cancelLabel = 'Batal',
+  intro,
+}: {
+  onDone: () => void;
+  onCancel: () => void;
+  cancelLabel?: string;
+  intro?: React.ReactNode;
+}) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [error, setError] = useState('');
@@ -134,6 +144,7 @@ function ChangePassword({ onDone, onCancel }: { onDone: () => void; onCancel: ()
 
   return (
     <form className="card" onSubmit={submit}>
+      {intro}
       <h2>Ganti password</h2>
       <label>
         Password saat ini
@@ -142,6 +153,7 @@ function ChangePassword({ onDone, onCancel }: { onDone: () => void; onCancel: ()
           value={current}
           onChange={(e) => setCurrent(e.target.value)}
           required
+          autoFocus
         />
       </label>
       <label>
@@ -160,7 +172,7 @@ function ChangePassword({ onDone, onCancel }: { onDone: () => void; onCancel: ()
           Simpan
         </button>
         <button type="button" className="ghost" onClick={onCancel}>
-          Batal
+          {cancelLabel}
         </button>
       </div>
     </form>
@@ -299,14 +311,14 @@ function CreateUser({ onCreated }: { onCreated: (user: CreatedUser) => void }) {
   );
 }
 
-function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChange: () => void }) {
+function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   const [rows, setRows] = useState<UserRow[]>([]);
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [error, setError] = useState('');
   const [credential, setCredential] = useState<CreatedUser | null>(null);
   const [selected, setSelected] = useState<UserRow | null>(null);
-  const [changing, setChanging] = useState(user.mustChangePassword);
+  const [changing, setChanging] = useState(false);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -321,9 +333,8 @@ function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChan
   }, [search, role]);
 
   useEffect(() => {
-    // Server menolak semua rute lain saat password masih sementara.
-    if (!user.mustChangePassword) void load();
-  }, [load, user.mustChangePassword]);
+    void load();
+  }, [load]);
 
   const reset = async (row: UserRow) => {
     if (!confirm(`Reset password ${row.username}? Semua sesinya akan dicabut.`)) return;
@@ -350,14 +361,6 @@ function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChan
           </button>
         </div>
 
-        {user.mustChangePassword && (
-          <p className="warn">
-            Anda masih memakai password sementara. Ganti sekarang.{' '}
-            <button type="button" className="link" onClick={() => setChanging(true)}>
-              Ganti password
-            </button>
-          </p>
-        )}
         {changing && (
           <ChangePassword
             onDone={() => {
@@ -447,6 +450,35 @@ function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChan
   );
 }
 
+function PasswordGate({
+  user,
+  onDone,
+  onLogout,
+}: {
+  user: SessionUser;
+  onDone: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <main className="login">
+      <ChangePassword
+        cancelLabel="Keluar"
+        onDone={onDone}
+        onCancel={onLogout}
+        intro={
+          <>
+            <h1>SIMOS</h1>
+            <p className="muted">
+              {user.fullName} · {user.username}
+            </p>
+            <p className="warn">Password Anda masih sementara. Ganti dulu sebelum melanjutkan.</p>
+          </>
+        }
+      />
+    </main>
+  );
+}
+
 function ProfileCard({
   user,
   onSessionChange,
@@ -454,8 +486,7 @@ function ProfileCard({
   user: SessionUser;
   onSessionChange: () => void;
 }) {
-  // Password sementara ditegakkan server; langsung buka formnya agar tidak buntu.
-  const [changing, setChanging] = useState(user.mustChangePassword);
+  const [changing, setChanging] = useState(false);
 
   return (
     <div className="card">
@@ -467,9 +498,6 @@ function ProfileCard({
         Peran: {user.roles.map(roleLabel).join(', ') || '—'}
         {user.permissions.length > 0 && ` · Izin: ${user.permissions.join(', ')}`}
       </p>
-      {user.mustChangePassword && (
-        <p className="warn">Anda masih memakai password sementara. Ganti sekarang.</p>
-      )}
       <div className="row">
         <button type="button" className="ghost" onClick={() => setChanging(true)}>
           Ganti password
@@ -484,7 +512,7 @@ function ProfileCard({
           onCancel={() => setChanging(false)}
         />
       )}
-      {!user.mustChangePassword && <p className="muted small">Belum ada menu untuk peran Anda.</p>}
+      <p className="muted small">Belum ada menu untuk peran Anda.</p>
     </div>
   );
 }
@@ -521,6 +549,17 @@ function TenantApp() {
       </main>
     );
   if (!user) return <LoginPage onDone={setUser} />;
+  if (user.mustChangePassword) {
+    return (
+      <PasswordGate
+        user={user}
+        onDone={() => void refreshMe()}
+        onLogout={() => {
+          void logout().then(() => setUser(null));
+        }}
+      />
+    );
+  }
 
   return (
     <div className="app">
@@ -541,7 +580,7 @@ function TenantApp() {
       </header>
       {error && <p className="error">{error}</p>}
       {user.permissions.includes('user.read') ? (
-        <UsersPage user={user} onSessionChange={() => void refreshMe()} />
+        <UsersPage onSessionChange={() => void refreshMe()} />
       ) : (
         <ProfileCard user={user} onSessionChange={() => void refreshMe()} />
       )}
