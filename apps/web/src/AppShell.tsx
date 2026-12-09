@@ -76,7 +76,8 @@ export function AppShell({
           <aside
             className={cn(
               'z-50 shrink-0 border-r border-border bg-card',
-              open ? 'fixed inset-y-0 left-0 top-14 w-60 md:static md:top-auto' : 'w-14',
+              'md:sticky md:top-14 md:z-0 md:h-[calc(100vh_-_3.5rem)] md:overflow-y-auto',
+              open ? 'fixed inset-y-0 left-0 top-14 w-60' : 'w-14',
             )}
           >
             <div className={cn('flex p-2', open ? 'justify-end' : 'justify-center')}>
