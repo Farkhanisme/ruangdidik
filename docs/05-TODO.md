@@ -83,7 +83,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: tes deny > grant; assignment kedaluwarsa.
   - Status: selesai. `rbac/decide.ts` (fungsi murni: deny menang, assignment `school` memenuhi resource anak, resource anak tidak memenuhi level sekolah, masa berlaku dihormati) + `rbac/can.ts` (loader RLS per tenant, cache lokal per proses 60 dtk dengan `invalidate(userId)`). `POST /v1/users` dan reset password memakai `user.create`/`user.reset_password`, bukan cek peran. Migrasi `0007_rbac_seed.sql` mengisi katalog awal (`user.*`) + grant `school_admin`/`principal`. Tes: 8 unit + 5 integrasi (isolasi tenant, deny, kedaluwarsa, cache).
   - Catatan: cache masih per proses (satu instance API); sub-role belum punya scope resolver (butuh tabel akademik).
-- [ ] **T2.4** Endpoint sub-role & assignment + katalog permission.
+- [x] **T2.4** Endpoint sub-role & assignment + katalog permission.
+  - Status: selesai. `GET /v1/permissions` (katalog, cukup terautentikasi), `GET /v1/users/:id/permissions` (dirinya sendiri tanpa izin tambahan, pengguna lain butuh `user.read`), `POST`/`DELETE /v1/users/:id/sub-roles`, `POST /v1/assignments`, `DELETE /v1/assignments/:id`. Semua tulis butuh `role.manage` (migrasi `0008_rbac_manage.sql`, diberikan ke `school_admin`), menulis audit (`user.sub_role_*`, `assignment.*`), dan memanggil `can.invalidate(userId)` sehingga perubahan langsung berlaku. Validasi: sub-role harus cocok `applies_to`, permission harus ada di katalog, `resourceId` wajib untuk resource non-sekolah. Tes integrasi 7: katalog, tambah/hapus sub-role + invalidasi cache, deny menang, isolasi tenant.
 - [ ] **T2.5** Web: halaman login, daftar pengguna, buat pengguna, tampilkan kredensial **sekali**, reset password, kelola sub-role.
 - [ ] **T2.6** Tes: `waka_pengembangan` hanya boleh `finance.expense.record` pada dana yang di-assign.
 

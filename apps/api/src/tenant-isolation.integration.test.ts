@@ -20,6 +20,10 @@ const app = new Pool({ connectionString: appDatabaseUrl(ownerUrl, appPassword) }
 
 const tenantA = randomUUID();
 const tenantB = randomUUID();
+// Katalog global dipakai bersama tes lain: beri akhiran unik per run.
+const SUFFIX = tenantA.slice(0, 8);
+const PERMISSION = `finance.expense.${SUFFIX}`;
+const SUB_ROLE = `bendahara_${SUFFIX}`;
 // Kode sekolah unik per run (8 hex) agar tes ulang tidak bentrok unique index.
 const codeA = `A${tenantA.replaceAll('-', '').slice(0, 7)}`;
 const codeB = `B${tenantB.replaceAll('-', '').slice(0, 7)}`;
@@ -70,10 +74,10 @@ beforeAll(async () => {
 
   // Katalog global (dibuat lewat migrasi di produksi).
   await owner.query(
-    "insert into sub_role_catalog (code, name) values ('bendahara', 'Bendahara') on conflict do nothing",
+    `insert into sub_role_catalog (code, name) values ('${SUB_ROLE}', 'Bendahara') on conflict do nothing`,
   );
   await owner.query(
-    "insert into permissions (code, module) values ('finance.expense.record', 'finance') on conflict do nothing",
+    `insert into permissions (code, module) values ('${PERMISSION}', 'finance') on conflict do nothing`,
   );
 });
 
@@ -83,12 +87,13 @@ afterAll(async () => {
   await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
   await owner.query('delete from assignments where school_id = any($1::uuid[])', ids);
   await owner.query('delete from user_sub_roles where school_id = any($1::uuid[])', ids);
-  await owner.query("delete from user_sub_roles where sub_role_code = 'bendahara'");
+  await owner.query('delete from user_sub_roles where sub_role_code = $1', [SUB_ROLE]);
   await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
   // Sisa dari run yang gagal sebelumnya bisa masih mereferensikan katalog global.
-  await owner.query("delete from assignments where permission_code = 'finance.expense.record'");
-  await owner.query("delete from permissions where code = 'finance.expense.record'");
-  await owner.query("delete from sub_role_catalog where code = 'bendahara'");
+  await owner.query('delete from assignments where permission_code = $1', [PERMISSION]);
+  await owner.query('delete from sub_role_permissions where permission_code = $1', [PERMISSION]);
+  await owner.query('delete from permissions where code = $1', [PERMISSION]);
+  await owner.query('delete from sub_role_catalog where code = $1', [SUB_ROLE]);
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from outbox_events where school_id = any($1::uuid[])', ids);
   await owner.query("delete from audit_logs where school_id is null and action = 'test.platform'");
@@ -241,13 +246,13 @@ describe('identitas & RBAC (RLS)', () => {
         [tenantA, userA],
       );
       await client.query(
-        "insert into user_sub_roles (school_id, user_id, sub_role_code) values ($1, $2, 'bendahara')",
-        [tenantA, userA],
+        'insert into user_sub_roles (school_id, user_id, sub_role_code) values ($1, $2, $3)',
+        [tenantA, userA, SUB_ROLE],
       );
       await client.query(
         `insert into assignments (school_id, user_id, permission_code, resource_type)
-         values ($1, $2, 'finance.expense.record', 'school')`,
-        [tenantA, userA],
+         values ($1, $2, $3, 'school')`,
+        [tenantA, userA, PERMISSION],
       );
       await client.query(
         "insert into credential_sequences (school_id, role_key, last_value) values ($1, 'ADM', 1)",
@@ -331,7 +336,7 @@ describe('identitas & RBAC (RLS)', () => {
 
   it('katalog referensi bisa dibaca tetapi tidak bisa diubah runtime', async () => {
     const readable = await withTenant(app, tenantA, (client) =>
-      client.query("select code from permissions where code = 'finance.expense.record'"),
+      client.query('select code from permissions where code = $1', [PERMISSION]),
     );
     expect(readable.rowCount).toBe(1);
 

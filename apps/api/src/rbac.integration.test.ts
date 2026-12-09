@@ -21,7 +21,7 @@ const db = new Pool({ connectionString: appDatabaseUrl(ownerUrl, appPassword) })
 const id = randomUUID().replaceAll('-', '').slice(0, 6);
 const code = `R${id}`;
 const otherCode = `Q${id}`;
-const PERMISSION = 'finance.expense.record';
+const PERMISSION = `finance.expense.${id}`;
 
 let schoolId: string;
 let otherSchoolId: string;

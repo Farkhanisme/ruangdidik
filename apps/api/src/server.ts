@@ -5,6 +5,8 @@ import { registerAuthRoutes } from './auth/routes.js';
 import { env } from './config.js';
 import { appDatabaseUrl } from './db.js';
 import { registerUserRoutes } from './identity/routes.js';
+import { createCan } from './rbac/can.js';
+import { registerRbacRoutes } from './rbac/routes.js';
 import { cloudflareAccess } from './platform/access.js';
 import { registerPlatformRoutes } from './platform/routes.js';
 
@@ -36,7 +38,11 @@ registerAuthRoutes(app, {
   ...(access ? { platform: { access } } : {}),
 });
 if (access) registerPlatformRoutes(app, { pool: db, secret: env.AUTH_SECRET, access });
-registerUserRoutes(app, { pool: db, secret: env.AUTH_SECRET });
+
+// Satu instance `can` dipakai bersama agar invalidasi cache berlaku menyeluruh.
+const can = createCan({ pool: db });
+registerUserRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+registerRbacRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
