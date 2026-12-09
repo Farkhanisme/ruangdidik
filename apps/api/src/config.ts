@@ -13,6 +13,8 @@ const schema = z
     // HS256 untuk access token. Rotasi = ganti nilai ini; token lama mati dalam 15 menit.
     AUTH_SECRET: z.string().min(32),
     REDIS_URL: z.string().min(1),
+    // Direktori media (gambar soal, foto). Disajikan Caddy lewat /media/*.
+    MEDIA_ROOT: z.string().min(1).default('/data/media'),
     // Cloudflare Access untuk rute platform. Kosong = rute platform tidak didaftarkan.
     CF_ACCESS_TEAM_DOMAIN: z.string().url().optional(),
     CF_ACCESS_AUD: z

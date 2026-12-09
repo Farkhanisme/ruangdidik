@@ -49,12 +49,30 @@ export function buildApp(deps: HealthDeps): FastifyInstance {
 
   app.setErrorHandler((error, request, reply) => {
     const known = error instanceof DomainError;
-    const statusCode = known ? error.statusCode : 500;
+    // Error 4xx bawaan Fastify (body terlalu besar, content-type salah) tetap
+    // diteruskan statusnya; hanya 5xx/unknown yang disamarkan.
+    const fastifyError = error as { statusCode?: number; code?: string; message?: string };
+    const fastifyStatus =
+      typeof fastifyError.statusCode === 'number' &&
+      fastifyError.statusCode >= 400 &&
+      fastifyError.statusCode < 500
+        ? fastifyError.statusCode
+        : 500;
+    const statusCode = known ? error.statusCode : fastifyStatus;
     if (statusCode >= 500) request.log.error({ err: error }, 'unhandled error');
     return reply.status(statusCode).send({
       error: {
-        code: known ? error.code : 'INTERNAL',
-        message: known ? error.message : 'Terjadi kesalahan internal',
+        code: known
+          ? error.code
+          : statusCode >= 500
+            ? 'INTERNAL'
+            : (fastifyError.code ?? 'BAD_REQUEST'),
+        message:
+          known || statusCode >= 500
+            ? known
+              ? error.message
+              : 'Terjadi kesalahan internal'
+            : 'Permintaan tidak valid',
         requestId: request.id,
       },
     });

@@ -10,6 +10,7 @@ import { createCan } from './rbac/can.js';
 import { registerRbacRoutes } from './rbac/routes.js';
 import { cloudflareAccess } from './platform/access.js';
 import { registerPlatformRoutes } from './platform/routes.js';
+import { registerMediaRoutes } from './media/routes.js';
 import { registerStudentRoutes } from './students/routes.js';
 
 const db = new Pool({
@@ -47,6 +48,12 @@ registerUserRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerRbacRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerAcademicRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerStudentRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+registerMediaRoutes(app, {
+  pool: db,
+  secret: env.AUTH_SECRET,
+  can,
+  mediaRoot: env.MEDIA_ROOT,
+});
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
