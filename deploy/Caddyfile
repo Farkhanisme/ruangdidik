@@ -11,7 +11,8 @@
 		reverse_proxy api:3000
 	}
 
-	handle /media/* {
+	# handle_path memotong prefix /media; tanpa itu Caddy mencari /srv/media/media/...
+	handle_path /media/* {
 		root * /srv/media
 		file_server
 	}
