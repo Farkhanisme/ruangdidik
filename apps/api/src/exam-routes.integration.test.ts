@@ -1,0 +1,313 @@
+import { randomUUID } from 'node:crypto';
+import { Redis } from 'ioredis';
+import { Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from './app.js';
+import { hashPassword } from './auth/password.js';
+import { registerAuthRoutes } from './auth/routes.js';
+import { appDatabaseUrl } from './db.js';
+import { registerExamRoutes } from './exams/routes.js';
+import { createCan } from './rbac/can.js';
+
+try {
+  process.loadEnvFile(new URL('../../../.env', import.meta.url));
+} catch {
+  // CI menyuntik env langsung.
+}
+
+const ownerUrl = process.env.DATABASE_URL;
+const appPassword = process.env.APP_RW_PASSWORD;
+const redisUrl = process.env.REDIS_URL;
+if (!ownerUrl || !appPassword || !redisUrl) throw new Error('env belum lengkap');
+
+const SECRET = 'rahasia-uji-yang-cukup-panjang-32';
+const PASSWORD = 'kata-sandi-uji-123';
+
+const owner = new Pool({ connectionString: ownerUrl });
+const db = new Pool({ connectionString: appDatabaseUrl(ownerUrl, appPassword) });
+const redis = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
+
+const id = randomUUID().replaceAll('-', '').slice(0, 6);
+const code = `V${id}`;
+const otherCode = `W${id}`;
+
+const app = buildApp({ db, redis });
+const can = createCan({ pool: db, ttlSeconds: 0 });
+registerAuthRoutes(app, {
+  pool: db,
+  redis,
+  secret: SECRET,
+  limits: { login: 1000, loginIp: 1000 },
+});
+registerExamRoutes(app, { pool: db, secret: SECRET, can });
+
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+let schoolId: string;
+let otherSchoolId: string;
+let subjectId: string;
+let otherSubjectId: string;
+let otherMediaId: string;
+let adminToken: string;
+let teacherToken: string;
+let studentToken: string;
+let outsiderToken: string;
+
+const login = async (school: string, username: string) =>
+  (
+    await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { school, username, password: PASSWORD },
+    })
+  ).json().data.accessToken as string;
+
+const questionPayload = (overrides: Record<string, unknown> = {}) => ({
+  subjectId,
+  stemText: '<p>Berapa <strong>1 + 1</strong>?</p><script>alert(1)</script>',
+  direction: 'ltr',
+  options: [
+    { label: 'A', contentText: '2', isCorrect: true },
+    { label: 'B', contentText: '3', isCorrect: false },
+    { label: 'C', contentText: '4', isCorrect: false },
+  ],
+  ...overrides,
+});
+
+beforeAll(async () => {
+  const hash = await hashPassword(PASSWORD);
+  schoolId = (
+    await owner.query(
+      "insert into schools (code, name, level) values ($1, 'Bank Soal', 'MTs') returning id",
+      [code],
+    )
+  ).rows[0].id as string;
+  otherSchoolId = (
+    await owner.query(
+      "insert into schools (code, name, level) values ($1, 'Bank Soal Lain', 'MTs') returning id",
+      [otherCode],
+    )
+  ).rows[0].id as string;
+
+  const insert = async (school: string, username: string) =>
+    (
+      await owner.query(
+        'insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, $4, false) returning id',
+        [school, username, hash, username],
+      )
+    ).rows[0].id as string;
+
+  const adminId = await insert(schoolId, `soal_admin_${id}`);
+  const teacherId = await insert(schoolId, `soal_guru_${id}`);
+  const studentId = await insert(schoolId, `soal_siswa_${id}`);
+  const outsiderId = await insert(otherSchoolId, `soal_lain_${id}`);
+  await owner.query(
+    `insert into user_roles (school_id, user_id, role) values
+       ($1, $2, 'school_admin'), ($1, $3, 'teacher_staff'), ($1, $4, 'student'), ($5, $6, 'school_admin')`,
+    [schoolId, adminId, teacherId, studentId, otherSchoolId, outsiderId],
+  );
+
+  subjectId = (
+    await owner.query(
+      "insert into subjects (school_id, code, name) values ($1, 'MTK', 'Matematika') returning id",
+      [schoolId],
+    )
+  ).rows[0].id as string;
+  otherSubjectId = (
+    await owner.query(
+      "insert into subjects (school_id, code, name) values ($1, 'MTK', 'Matematika') returning id",
+      [otherSchoolId],
+    )
+  ).rows[0].id as string;
+  otherMediaId = (
+    await owner.query(
+      "insert into media_files (school_id, storage_key, mime, size_bytes, sha256) values ($1, $2, 'image/png', 10, 'x') returning id",
+      [otherSchoolId, `${otherSchoolId}/other.png`],
+    )
+  ).rows[0].id as string;
+
+  adminToken = await login(code, `soal_admin_${id}`);
+  teacherToken = await login(code, `soal_guru_${id}`);
+  studentToken = await login(code, `soal_siswa_${id}`);
+  outsiderToken = await login(otherCode, `soal_lain_${id}`);
+});
+
+afterAll(async () => {
+  const ids = [[schoolId, otherSchoolId]];
+  await owner.query('delete from questions where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from question_options where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from question_groups where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from media_files where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from subjects where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from users where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from schools where id = any($1::uuid[])', ids);
+  await app.close();
+  await owner.end();
+  await db.end();
+  redis.disconnect();
+});
+
+describe('bank soal', () => {
+  it('membuat grup dan soal, membersihkan HTML, menyimpan versi', async () => {
+    const group = await app.inject({
+      method: 'POST',
+      url: '/v1/question-groups',
+      headers: bearer(adminToken),
+      payload: { subjectId, title: 'Stimulus 1', stimulusText: 'Bacaan <b>ini</b>' },
+    });
+    expect(group.statusCode).toBe(201);
+    const groupId = group.json().data.id as string;
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: questionPayload({ groupId }),
+    });
+    expect(created.statusCode).toBe(201);
+    const data = created.json().data;
+    expect(data).toMatchObject({ version: 1, option_count: 3, group_id: groupId });
+    expect(data.stem_text).not.toContain('<script');
+    expect(data.stem_text).toContain('<strong>1 + 1</strong>');
+    expect(data.options).toHaveLength(3);
+
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/questions?subjectId=${subjectId}&q=Berapa`,
+      headers: bearer(teacherToken),
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().data).toHaveLength(1);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/v1/questions/${data.id}`,
+      headers: bearer(teacherToken),
+    });
+    expect(detail.json().data.options.map((option: { label: string }) => option.label)).toEqual([
+      'A',
+      'B',
+      'C',
+    ]);
+  });
+
+  it('menolak dua kunci, label ganda, media sekolah lain, dan peran tanpa izin', async () => {
+    const twoCorrect = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: questionPayload({
+        options: [
+          { label: 'A', contentText: '2', isCorrect: true },
+          { label: 'B', contentText: '3', isCorrect: true },
+        ],
+      }),
+    });
+    expect(twoCorrect.statusCode).toBe(400);
+
+    const duplicateLabel = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: questionPayload({
+        options: [
+          { label: 'A', contentText: '2', isCorrect: true },
+          { label: 'A', contentText: '3', isCorrect: false },
+        ],
+      }),
+    });
+    expect(duplicateLabel.statusCode).toBe(400);
+
+    const foreignMedia = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: questionPayload({
+        options: [
+          { label: 'A', contentText: '2', isCorrect: true },
+          { label: 'B', contentMediaId: otherMediaId, isCorrect: false },
+        ],
+      }),
+    });
+    expect(foreignMedia.statusCode).toBe(400);
+    expect(foreignMedia.json().error.code).toBe('MEDIA_NOT_FOUND');
+
+    const teacherWrite = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(teacherToken),
+      payload: questionPayload(),
+    });
+    expect(teacherWrite.statusCode).toBe(403);
+  });
+
+  it('mengubah soal dengan versi dan menolak versi basi', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/questions?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const question = (list.json().data as { id: string; version: number }[])[0]!;
+
+    const updated = await app.inject({
+      method: 'PATCH',
+      url: `/v1/questions/${question.id}`,
+      headers: bearer(adminToken),
+      payload: {
+        version: question.version,
+        stemText: '<p>Berapa 2 + 2?</p>',
+        options: [
+          { label: 'A', contentText: '4', isCorrect: true },
+          { label: 'B', contentText: '5', isCorrect: false },
+          { label: 'C', contentText: '6', isCorrect: false },
+          { label: 'D', contentText: '7', isCorrect: false },
+        ],
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().data).toMatchObject({ version: question.version + 1, option_count: 4 });
+
+    const stale = await app.inject({
+      method: 'PATCH',
+      url: `/v1/questions/${question.id}`,
+      headers: bearer(adminToken),
+      payload: { version: question.version, status: 'review' },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe('VERSION_CONFLICT');
+  });
+
+  it('menyembunyikan soal sekolah lain dan menolak baca oleh siswa', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/questions?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const questionId = (list.json().data as { id: string }[])[0]!.id;
+
+    const hidden = await app.inject({
+      method: 'GET',
+      url: `/v1/questions/${questionId}`,
+      headers: bearer(outsiderToken),
+    });
+    expect(hidden.statusCode).toBe(404);
+
+    const studentRead = await app.inject({
+      method: 'GET',
+      url: '/v1/questions',
+      headers: bearer(studentToken),
+    });
+    expect(studentRead.statusCode).toBe(403);
+
+    const foreignSubject = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: questionPayload({ subjectId: otherSubjectId }),
+    });
+    expect(foreignSubject.statusCode).toBe(404);
+  });
+});
