@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Menu, X, type LucideIcon } from 'lucide-react';
+import { LogOut, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
 
@@ -25,7 +25,7 @@ export function AppShell({
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(() => {
-    // Di layar kecil sidebar selalu mulai tertutup agar tidak menutupi konten.
+    // Di layar kecil sidebar mulai tertutup (rail) agar konten tetap lapang.
     if (window.innerWidth < 768) return false;
     return localStorage.getItem('simos.sidebar') !== 'closed';
   });
@@ -49,22 +49,13 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-background px-3">
-        {items.length > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => setOpen((value) => !value)}
-            aria-label={open ? 'Tutup menu' : 'Buka menu'}
-            aria-expanded={open}
-          >
-            {open ? <X /> : <Menu />}
-          </Button>
-        )}
-        <strong>Ruang Didik</strong>
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background px-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <img src="/logo.svg" alt="" className="size-8 shrink-0" />
+          <strong className="truncate">Ruang Didik</strong>
+        </div>
         <span className="flex-1" />
-        <span className="hidden text-sm text-muted-foreground sm:inline">{user}</span>
+        <span className="hidden truncate text-sm text-muted-foreground sm:inline">{user}</span>
         <Button type="button" size="sm" variant="outline" onClick={onLogout}>
           <LogOut />
           Keluar
@@ -76,32 +67,59 @@ export function AppShell({
           <button
             type="button"
             aria-label="Tutup menu"
-            className="fixed inset-0 z-40 bg-black/50 md:hidden"
+            className="fixed inset-0 top-14 z-40 bg-black/50 md:hidden"
             onClick={() => setOpen(false)}
           />
         )}
+
         {items.length > 0 && (
           <aside
             className={cn(
-              'z-50 w-60 shrink-0 border-r border-border bg-card',
-              'fixed inset-y-0 left-0 top-14 md:static md:top-auto',
-              open ? 'translate-x-0' : '-translate-x-full md:hidden',
+              'z-50 shrink-0 border-r border-border bg-card',
+              open ? 'fixed inset-y-0 left-0 top-14 w-60 md:static md:top-auto' : 'w-14',
             )}
           >
-            <nav className="grid gap-1 p-3" aria-label="Navigasi utama">
-              {items.map((item) => (
-                <Button
-                  key={item.id}
-                  type="button"
-                  variant={current === item.id ? 'default' : 'ghost'}
-                  className="justify-start gap-2"
-                  aria-current={current === item.id ? 'page' : undefined}
-                  onClick={() => select(item.id)}
-                >
-                  <item.icon className="size-4" />
-                  {item.label}
-                </Button>
-              ))}
+            <div className={cn('flex p-2', open ? 'justify-end' : 'justify-center')}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setOpen((value) => !value)}
+                aria-label={open ? 'Tutup menu' : 'Buka menu'}
+                aria-expanded={open}
+              >
+                {open ? <PanelLeftClose /> : <PanelLeftOpen />}
+              </Button>
+            </div>
+            <nav className="grid gap-1 px-2 pb-3" aria-label="Navigasi utama">
+              {items.map((item) =>
+                open ? (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    variant={current === item.id ? 'default' : 'ghost'}
+                    className="justify-start gap-2"
+                    aria-current={current === item.id ? 'page' : undefined}
+                    onClick={() => select(item.id)}
+                  >
+                    <item.icon className="size-4" />
+                    {item.label}
+                  </Button>
+                ) : (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    size="icon"
+                    variant={current === item.id ? 'default' : 'ghost'}
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-current={current === item.id ? 'page' : undefined}
+                    onClick={() => select(item.id)}
+                  >
+                    <item.icon className="size-4" />
+                  </Button>
+                ),
+              )}
             </nav>
           </aside>
         )}

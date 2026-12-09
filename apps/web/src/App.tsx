@@ -13,6 +13,12 @@ import {
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -24,7 +30,7 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import { selectClass } from './lib/ui.js';
-import { BookOpen, GraduationCap, Users } from 'lucide-react';
+import { BookOpen, GraduationCap, MoreHorizontal, Users } from 'lucide-react';
 import { AppShell, type NavItem } from './AppShell.js';
 import { PlatformApp } from './PlatformApp.js';
 import { AcademicPage } from './AcademicPage.js';
@@ -456,7 +462,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   };
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
       <section className="grid min-w-0 gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-xl font-semibold">Pengguna</h1>
@@ -530,33 +536,42 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                     <TableCell>{row.full_name}</TableCell>
                     <TableCell>{roleLabel(row.role)}</TableCell>
                     <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        <Badge variant={row.status === 'active' ? 'secondary' : 'outline'}>
+                      <div className="grid gap-0.5">
+                        <Badge
+                          className="w-fit"
+                          variant={row.status === 'active' ? 'secondary' : 'outline'}
+                        >
                           {row.status}
                         </Badge>
                         {row.must_change_password && (
-                          <Badge variant="outline">wajib ganti password</Badge>
+                          <span className="text-xs text-muted-foreground">
+                            wajib ganti password
+                          </span>
                         )}
                       </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setSelected(row)}
-                        >
-                          Sub-role
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setResetTarget(row)}
-                        >
-                          Reset password
-                        </Button>
+                      <div className="flex justify-end">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Aksi untuk ${row.username}`}
+                            >
+                              <MoreHorizontal />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onSelect={() => setSelected(row)}>
+                              Sub-role
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setResetTarget(row)}>
+                              Reset password
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </TableCell>
                   </TableRow>

@@ -408,7 +408,7 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
   };
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
       <section className="grid min-w-0 gap-4">
         <h1 className="text-xl font-semibold">Siswa</h1>
         {created && <CredentialList student={created} onClose={() => setCreated(null)} />}

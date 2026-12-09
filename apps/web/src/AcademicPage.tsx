@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Input } from '@/components/ui/input.js';
+import { Label } from '@/components/ui/label.js';
 import {
   Table,
   TableBody,
@@ -35,6 +36,25 @@ const errorText = (error: unknown) =>
 
 const yearName = (years: AcademicYear[], id: string) =>
   years.find((year) => year.id === id)?.name ?? '—';
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-1">
+      <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
+        {label}
+      </Label>
+      {children}
+    </div>
+  );
+}
 
 export function AcademicPage({ canManage }: { canManage: boolean }) {
   const [years, setYears] = useState<AcademicYear[]>([]);
@@ -175,30 +195,36 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <Input
-                className="max-w-40"
-                aria-label="Nama tahun ajaran"
-                placeholder="2026/2027"
-                value={yearNameInput}
-                onChange={(e) => setYearNameInput(e.target.value)}
-                required
-              />
-              <Input
-                className="max-w-40"
-                aria-label="Tanggal mulai"
-                type="date"
-                value={yearStart}
-                onChange={(e) => setYearStart(e.target.value)}
-                required
-              />
-              <Input
-                className="max-w-40"
-                aria-label="Tanggal selesai"
-                type="date"
-                value={yearEnd}
-                onChange={(e) => setYearEnd(e.target.value)}
-                required
-              />
+              <Field label="Nama" htmlFor="year-name">
+                <Input
+                  id="year-name"
+                  className="max-w-40"
+                  placeholder="2026/2027"
+                  value={yearNameInput}
+                  onChange={(e) => setYearNameInput(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Mulai" htmlFor="year-start">
+                <Input
+                  id="year-start"
+                  className="max-w-40"
+                  type="date"
+                  value={yearStart}
+                  onChange={(e) => setYearStart(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Selesai" htmlFor="year-end">
+                <Input
+                  id="year-end"
+                  className="max-w-40"
+                  type="date"
+                  value={yearEnd}
+                  onChange={(e) => setYearEnd(e.target.value)}
+                  required
+                />
+              </Field>
               <Button type="submit" disabled={busy}>
                 Tambah
               </Button>
@@ -257,44 +283,55 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <select
-                className={selectClass}
-                aria-label="Tahun ajaran semester"
-                value={termYear}
-                onChange={(e) => setTermYear(e.target.value)}
-                required
-              >
-                <option value="">Tahun ajaran…</option>
-                {years.map((year) => (
-                  <option key={year.id} value={year.id}>
-                    {year.name}
-                  </option>
-                ))}
-              </select>
-              <Input
-                className="max-w-40"
-                aria-label="Nama semester"
-                placeholder="Ganjil / Genap"
-                value={termName}
-                onChange={(e) => setTermName(e.target.value)}
-                required
-              />
-              <Input
-                className="max-w-40"
-                aria-label="Semester mulai"
-                type="date"
-                value={termStart}
-                onChange={(e) => setTermStart(e.target.value)}
-                required
-              />
-              <Input
-                className="max-w-40"
-                aria-label="Semester selesai"
-                type="date"
-                value={termEnd}
-                onChange={(e) => setTermEnd(e.target.value)}
-                required
-              />
+              <Field label="Tahun ajaran" htmlFor="term-year">
+                <select
+                  id="term-year"
+                  className={selectClass}
+                  value={termYear}
+                  onChange={(e) => setTermYear(e.target.value)}
+                  required
+                >
+                  <option value="">Pilih…</option>
+                  {years.map((year) => (
+                    <option key={year.id} value={year.id}>
+                      {year.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Nama" htmlFor="term-name">
+                <Input
+                  id="term-name"
+                  className="max-w-40"
+                  placeholder="Ganjil / Genap"
+                  value={termName}
+                  onChange={(e) => setTermName(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Mulai" htmlFor="term-start">
+                <Input
+                  id="term-start"
+                  className="max-w-40"
+                  type="date"
+                  value={termStart}
+                  onChange={(e) => setTermStart(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Selesai" htmlFor="term-end">
+                <Input
+                  id="term-end"
+                  className="max-w-40"
+                  type="date"
+                  value={termEnd}
+                  onChange={(e) => setTermEnd(e.target.value)}
+                  required
+                />
+              </Field>
+              {!termYear && (
+                <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
+              )}
               <Button type="submit" disabled={busy || !termYear}>
                 Tambah
               </Button>
@@ -348,38 +385,47 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <select
-                className={selectClass}
-                aria-label="Tahun ajaran kelas"
-                value={classYear}
-                onChange={(e) => setClassYear(e.target.value)}
-                required
-              >
-                <option value="">Tahun ajaran…</option>
-                {years.map((year) => (
-                  <option key={year.id} value={year.id}>
-                    {year.name}
-                  </option>
-                ))}
-              </select>
-              <Input
-                className="max-w-20"
-                aria-label="Jenjang kelas"
-                type="number"
-                min={1}
-                max={12}
-                value={classGrade}
-                onChange={(e) => setClassGrade(e.target.value)}
-                required
-              />
-              <Input
-                className="max-w-40"
-                aria-label="Nama kelas"
-                placeholder="VII A"
-                value={classNameInput}
-                onChange={(e) => setClassNameInput(e.target.value)}
-                required
-              />
+              <Field label="Tahun ajaran" htmlFor="class-year">
+                <select
+                  id="class-year"
+                  className={selectClass}
+                  value={classYear}
+                  onChange={(e) => setClassYear(e.target.value)}
+                  required
+                >
+                  <option value="">Pilih…</option>
+                  {years.map((year) => (
+                    <option key={year.id} value={year.id}>
+                      {year.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Jenjang" htmlFor="class-grade">
+                <Input
+                  id="class-grade"
+                  className="max-w-20"
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={classGrade}
+                  onChange={(e) => setClassGrade(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Nama kelas" htmlFor="class-name">
+                <Input
+                  id="class-name"
+                  className="max-w-40"
+                  placeholder="VII A"
+                  value={classNameInput}
+                  onChange={(e) => setClassNameInput(e.target.value)}
+                  required
+                />
+              </Field>
+              {!classYear && (
+                <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
+              )}
               <Button type="submit" disabled={busy || !classYear}>
                 Tambah
               </Button>
@@ -436,22 +482,26 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                 });
               }}
             >
-              <Input
-                className="max-w-24"
-                aria-label="Kode mapel"
-                placeholder="MTK"
-                value={subjectCode}
-                onChange={(e) => setSubjectCode(e.target.value)}
-                required
-              />
-              <Input
-                className="max-w-60"
-                aria-label="Nama mapel"
-                placeholder="Matematika"
-                value={subjectName}
-                onChange={(e) => setSubjectName(e.target.value)}
-                required
-              />
+              <Field label="Kode" htmlFor="subject-code">
+                <Input
+                  id="subject-code"
+                  className="max-w-24"
+                  placeholder="MTK"
+                  value={subjectCode}
+                  onChange={(e) => setSubjectCode(e.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Nama" htmlFor="subject-name">
+                <Input
+                  id="subject-name"
+                  className="max-w-60"
+                  placeholder="Matematika"
+                  value={subjectName}
+                  onChange={(e) => setSubjectName(e.target.value)}
+                  required
+                />
+              </Field>
               <Button type="submit" disabled={busy}>
                 Tambah
               </Button>
