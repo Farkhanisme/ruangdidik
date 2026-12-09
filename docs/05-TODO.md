@@ -33,9 +33,10 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: `docker compose up -d && pg_isready`. → 3 container healthy; `pg_isready` OK; port 5432/6379/8080 hanya `127.0.0.1`; `shared_buffers=2GB`, `work_mem=16MB`.
 - [x] **T0.3** API skeleton: Fastify, Zod, pino, `/health`, error format standar, `requestId`.
   - Verifikasi: `curl localhost:3000/health`. → `{"status":"ok","checks":{"db":"ok","redis":"ok"}}`; sama lewat Caddy & publik; `x-request-id` diteruskan; 7 unit test hijau; `pnpm typecheck` bersih.
-- [x] **T0.4** Web skeleton: Vite + React 19 + TypeScript; CSS ditulis sendiri, routing lewat `pathname` (`/` tenant, `/platform`), data lewat `fetch` + state.
+- [x] **T0.4** Web skeleton: Vite + React 19 + TypeScript; routing lewat `pathname` (`/` tenant, `/platform`), data lewat `fetch` + state.
   - Verifikasi: `pnpm --filter @simos/web build`; `pnpm typecheck` mencakup web.
-  - Keputusan: Tailwind, router, dan TanStack Query **tidak dipakai** — UI baru dua pintu dan ±700 baris; tambahkan saat halaman M3 bertambah banyak.
+  - UI: Tailwind v4 (`@tailwindcss/vite`) + shadcn/ui mulai dipakai; halaman yang belum dimigrasi tetap memakai `styles.css` yang sekarang dibungkus `@layer components` agar utility menang. Preflight sengaja belum aktif.
+  - Keputusan: router dan TanStack Query belum dipakai — dua pintu, data `fetch` + state masih cukup.
 - [x] **T0.5** Migration runner (`node-pg-migrate`) + `0001_extensions.sql` (`pgcrypto`, `citext`, `pg_trgm`).
   - Verifikasi: `pnpm db:migrate` di DB kosong. → `node-pg-migrate` 9.0.1, migrasi `0001_extensions` jalan; `db:migrate` idempoten ("No migrations to run!"). `vector` sengaja ditunda sampai image `pgvector/pgvector:pg16` dipakai di P2.
 - [x] **T0.6** CI: lint, typecheck, unit, integration (Postgres service).

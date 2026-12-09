@@ -1,3 +1,36 @@
+/* Tailwind hanya theme + utilities: preflight sengaja belum diaktifkan agar
+   halaman lama yang masih memakai CSS ini tidak berubah. Aktifkan saat
+   migrasi halaman terakhir. */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--panel);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--panel);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #1b2740;
+  --color-secondary-foreground: var(--text);
+  --color-muted: #1b2740;
+  --color-muted-foreground: var(--muted);
+  --color-accent: #1b2740;
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--danger);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}
+
 :root {
   color-scheme: dark;
   --bg: #0b1220;
@@ -10,203 +43,207 @@
   --warn: #ffb84d;
 }
 
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: var(--bg);
-  color: var(--text);
-  font:
-    15px/1.55 system-ui,
-    -apple-system,
-    'Segoe UI',
-    sans-serif;
-}
-
-h1 {
-  font-size: 1.4rem;
-  margin: 0;
-}
-h2 {
-  font-size: 1.05rem;
-  margin: 0 0 12px;
-}
-
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-input,
-select,
-button {
-  font: inherit;
-  color: inherit;
-  background: #0e1729;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 10px;
-}
-
-input:focus,
-select:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-button {
-  cursor: pointer;
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-  font-weight: 600;
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-button.ghost {
-  background: transparent;
-  color: var(--text);
-  border-color: var(--line);
-  font-weight: 500;
-}
-button.link {
-  background: none;
-  border: none;
-  color: var(--accent);
-  padding: 0;
-  text-decoration: underline;
-}
-
-label {
-  display: grid;
-  gap: 6px;
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-
-.row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.row.space {
-  justify-content: space-between;
-}
-
-.card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 16px;
-  display: grid;
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.login {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-}
-.login form {
-  width: min(360px, 100%);
-  display: grid;
-  gap: 12px;
-}
-.login h1 {
-  text-align: center;
-  font-size: 1.8rem;
-}
-
-.app {
-  max-width: 1180px;
-  margin: 0 auto;
-  padding: 16px 20px 48px;
-}
-.app > header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0 14px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 16px;
-}
-.app > header span {
-  flex: 1;
-}
-
-.layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 20px;
-}
-@media (max-width: 900px) {
-  .layout {
-    grid-template-columns: 1fr;
+/* Aturan lama masuk layer components agar utility Tailwind menang saat
+   halaman dimigrasi satu per satu. */
+@layer components {
+  * {
+    box-sizing: border-box;
   }
-}
 
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-}
-th,
-td {
-  text-align: left;
-  padding: 8px 6px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: middle;
-}
-th {
-  color: var(--muted);
-  font-weight: 600;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font:
+      15px/1.55 system-ui,
+      -apple-system,
+      'Segoe UI',
+      sans-serif;
+  }
 
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
+  h1 {
+    font-size: 1.4rem;
+    margin: 0;
+  }
+  h2 {
+    font-size: 1.05rem;
+    margin: 0 0 12px;
+  }
 
-.credential {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  border: 1px solid var(--warn);
-  background: rgba(255, 184, 77, 0.08);
-  border-radius: 12px;
-  padding: 14px 16px;
-  margin-top: 12px;
-}
-.credential p {
-  margin: 4px 0;
-}
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
 
-.muted {
-  color: var(--muted);
-}
-.small {
-  font-size: 0.82rem;
-}
-.error {
-  color: var(--danger);
-  margin: 8px 0;
-}
-.warn {
-  color: var(--warn);
-  margin: 8px 0;
+  input,
+  select,
+  button {
+    font: inherit;
+    color: inherit;
+    background: #0e1729;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+
+  input:focus,
+  select:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  button {
+    cursor: pointer;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  button.ghost {
+    background: transparent;
+    color: var(--text);
+    border-color: var(--line);
+    font-weight: 500;
+  }
+  button.link {
+    background: none;
+    border: none;
+    color: var(--accent);
+    padding: 0;
+    text-decoration: underline;
+  }
+
+  label {
+    display: grid;
+    gap: 6px;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+
+  .row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .row.space {
+    justify-content: space-between;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+    display: grid;
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .login {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+  }
+  .login form {
+    width: min(360px, 100%);
+    display: grid;
+    gap: 12px;
+  }
+  .login h1 {
+    text-align: center;
+    font-size: 1.8rem;
+  }
+
+  .app {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 16px 20px 48px;
+  }
+  .app > header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0 14px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 16px;
+  }
+  .app > header span {
+    flex: 1;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 20px;
+  }
+  @media (max-width: 900px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 8px 6px;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+  th {
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+
+  .credential {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    border: 1px solid var(--warn);
+    background: rgba(255, 184, 77, 0.08);
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-top: 12px;
+  }
+  .credential p {
+    margin: 4px 0;
+  }
+
+  .muted {
+    color: var(--muted);
+  }
+  .small {
+    font-size: 0.82rem;
+  }
+  .error {
+    color: var(--danger);
+    margin: 8px 0;
+  }
+  .warn {
+    color: var(--warn);
+    margin: 8px 0;
+  }
 }

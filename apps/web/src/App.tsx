@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert.js';
+import { Button } from '@/components/ui/button.js';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import { Input } from '@/components/ui/input.js';
+import { Label } from '@/components/ui/label.js';
 import { PlatformApp } from './PlatformApp.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
@@ -84,31 +89,53 @@ function LoginPage({ onDone }: { onDone: (user: SessionUser) => void }) {
   };
 
   return (
-    <main className="login">
-      <form onSubmit={submit}>
-        <h1>SIMOS</h1>
-        <p className="muted">Masuk dengan akun sekolah Anda.</p>
-        <label>
-          Kode sekolah
-          <input value={school} onChange={(e) => setSchool(e.target.value)} required autoFocus />
-        </label>
-        <label>
-          Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} required />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </label>
-        {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? 'Memproses…' : 'Masuk'}
-        </button>
+    <main className="grid min-h-screen place-items-center bg-background p-6">
+      <form onSubmit={submit} className="w-full max-w-sm">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-2xl">SIMOS</CardTitle>
+            <CardDescription>Masuk dengan akun sekolah Anda.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="school">Kode sekolah</Label>
+              <Input
+                id="school"
+                value={school}
+                onChange={(e) => setSchool(e.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="username">Username</Label>
+              <Input
+                id="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="password">Password</Label>
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <Button type="submit" disabled={busy} className="w-full">
+              {busy ? 'Memproses…' : 'Masuk'}
+            </Button>
+          </CardContent>
+        </Card>
       </form>
     </main>
   );
