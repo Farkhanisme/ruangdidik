@@ -99,9 +99,10 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M3 — Akademik & Pendaftaran Siswa (Minggu 4–5)
 
-- [ ] **T3.1** Migrasi `0007_academic.sql`: academic years, terms, classes, subjects, enrollments, teaching_assignments, calendar_days.
+- [x] **T3.1** Migrasi `0009_academic.sql`: academic years, terms, classes, subjects, teaching_assignments, calendar_days.
+  - Status: selesai. `student_enrollments` sengaja dipindah ke T3.3/T3.4 karena bergantung pada `students` (belum ada). Semua tabel ber-`school_id` + RLS `force` + policy `tenant_isolation`; satu tahun aktif per sekolah lewat partial unique; unique menyertakan `school_id`; trigger `updated_at` untuk tabel yang bisa diubah. Tes integrasi 6: isolasi baca/tulis silang, satu tahun aktif, nama unik per sekolah (boleh sama antar sekolah), tanggal terbalik, jenjang 1–12, hari kalender & penugasan unik.
 - [ ] **T3.2** CRUD tahun ajaran/semester/kelas/mapel; hanya satu tahun ajaran aktif per sekolah.
-- [ ] **T3.3** Migrasi `0008_students.sql`: students, guardians, guardian_students.
+- [ ] **T3.3** Migrasi `0010_students.sql`: students, guardians, guardian_students, student_enrollments.
 - [ ] **T3.4** `POST /students` (dengan wali baru/tautan), QR token, akun otomatis.
 - [ ] **T3.5** Import CSV: validasi per baris, laporan hasil, tidak menggagalkan seluruh file.
 - [ ] **T3.6** `GET /students/:id/qr-card.pdf` (kartu QR siap cetak).
