@@ -121,7 +121,7 @@ Setiap modul ditulis dengan pola: **Input → Proses/Validasi → Output/API/Eve
 **Input**
 - Data siswa: nama, NISN/NIS, gender, tanggal lahir, alamat, foto (opsional), kelas.
 - Data wali: nama, telepon, relasi; opsi tautkan ke siswa yang sudah ada.
-- Import CSV (maks 2.000 baris).
+- Import CSV (maks 200 baris per unggahan; 2.000 baris butuh job latar).
 
 **Proses**
 1. Validasi NISN unik per sekolah (jika diisi).

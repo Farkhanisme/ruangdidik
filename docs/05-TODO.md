@@ -109,7 +109,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. `students` (unik `user_id`, NISN per sekolah, `qr_token` unik per sekolah, gender L/P, status active/inactive/graduated, indeks trigram nama), `guardians` (satu akun per wali), `guardian_students` (relasi ayah/ibu/wali, unik pasangan), `student_enrollments` (satu aktif per siswa+tahun, riwayat pindah tersimpan). Semua RLS `force` + `tenant_isolation`. `photo_media_id` ditunda sampai `media_files` (M4). Tes integrasi 4 di dua tenant.
 - [x] **T3.4** `POST /students` (dengan wali baru/tautan), QR token, akun otomatis.
   - Status: selesai. `POST /v1/students` membuat akun siswa berurutan (`-SIS-`), `qr_token` acak 32 byte base64url, wali baru (`-WAL-`) atau tautkan wali lama via `guardianId` tanpa akun baru, dan enrollment aktif bila `classId` diisi (tahun diambil dari kelas). Password sementara hanya muncul di respons sekali. NISN ganda → 409, kelas/wali sekolah lain → 404. Izin `student.read`/`student.manage` (migrasi `0012`). Foto ditunda sampai `media_files`. Tes integrasi 4.
-- [ ] **T3.5** Import CSV: validasi per baris, laporan hasil, tidak menggagalkan seluruh file.
+- [x] **T3.5** Import CSV: validasi per baris, laporan hasil, tidak menggagalkan seluruh file.
+  - Status: selesai. `POST /v1/students/import` dengan body `{ csv }` (maks 2 MB), header `nama` wajib, kolom lain opsional (`nisn`, `nis`, `gender`, `tanggal_lahir` ISO, `tempat_lahir`, `alamat`, `kelas`, `wali_nama`, `wali_telepon`, `wali_relasi`). Maks **200 baris per unggahan** (Argon2 per akun + timeout proxy 100 dtk; lihat backlog), setiap baris satu transaksi sehingga kegagalan baris tidak membatalkan yang lain, laporan per baris berisi kredensial sekali. Kelas hanya dicari di tahun ajaran aktif. Parser CSV mendukung kutip, koma, dan baris baru di dalam kutip. Tes unit 4 + integrasi 2.
 - [ ] **T3.6** `GET /students/:id/qr-card.pdf` (kartu QR siap cetak).
 - [ ] **T3.7** Web: daftar siswa, form pendaftaran, import, unduh kredensial sekali, cetak kartu QR.
 - [ ] **T3.8** Tes: satu wali 2 anak; NISN duplikat; pindah kelas.
@@ -265,6 +266,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - **Cache izin lintas proses** — `can()` menyimpan keputusan di memori proses (60 dtk); pindah ke Redis bila API dijalankan lebih dari satu instance.
 - **Scope resolver sub-role** — permission sub-role masih berlaku seluruh sekolah; resolver (`wali_kelas`, guru mapel, `waka_pengembangan`) menunggu tabel akademik/keuangan (T3.x/T9.x).
 - **Penegakan `must_change_password`** — ✅ selesai (T2.5 lanjutan): guard menolak rute lain, UI memaksa ganti password di tenant dan platform.
+- **Import CSV >200 baris & pencocokan wali** — batas 200 baris/request karena Argon2; untuk 2.000 baris perlu job latar + unduhan kredensial sekali. Wali dicocokkan lewat `guardianId`, belum otomatis lewat nomor telepon (docs/04 F.4).
 - **Service token Access** — dibuat saat ada skrip/CI yang perlu memanggil endpoint platform; `curl` biasa tidak bisa menembus Access, perlu policy Service Auth + header `CF-Access-Client-Id`/`CF-Access-Client-Secret`.
 - **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
 - **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.

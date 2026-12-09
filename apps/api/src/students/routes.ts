@@ -1,19 +1,20 @@
-import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { z } from 'zod';
 import { clientIp } from '../app.js';
 import { writeAudit } from '../audit.js';
 import { requireAuth } from '../auth/guard.js';
-import { hashPassword } from '../auth/password.js';
 import { withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
-import { formatUsername, generatePassword, usernamePrefix } from '../identity/credentials.js';
-import { nextSequence } from '../identity/sequence.js';
 import type { Can } from '../rbac/can.js';
+import { parseCsv, rowToSpec } from './csv.js';
+import { registerStudent, type RequestMeta } from './service.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Batas per request: Argon2 per akun + timeout proxy 100 detik. */
+const MAX_IMPORT_ROWS = 200;
 
 const guardianInput = z
   .object({
@@ -41,29 +42,15 @@ const studentBody = z.object({
   guardians: z.array(guardianInput).max(4).optional(),
 });
 
+const importBody = z.object({ csv: z.string().min(1).max(2_000_000) });
+
 export interface StudentDeps {
   pool: Pool;
   secret: string;
   can: Can;
 }
 
-interface SchoolRow {
-  code: string;
-  username_prefix: string | null;
-}
-
-interface Credential {
-  username: string;
-  temporaryPassword: string;
-}
-
-interface NewUser {
-  id: string;
-  username: string;
-  credential: Credential;
-}
-
-function meta(request: FastifyRequest) {
+function meta(request: FastifyRequest): RequestMeta {
   const agent = request.headers['user-agent'];
   return {
     ip: clientIp(request),
@@ -79,65 +66,15 @@ async function authorize(can: Can, request: FastifyRequest, permission: string) 
   return actor;
 }
 
-const isUniqueViolation = (error: unknown): boolean =>
-  typeof error === 'object' &&
-  error !== null &&
-  'code' in error &&
-  (error as { code?: string }).code === '23505';
-
-const conflict = (error: unknown, message: string): never => {
-  if (isUniqueViolation(error)) throw new DomainError('DUPLICATE', message, 409);
-  throw error;
-};
-
-async function schoolOf(client: PoolClient, schoolId: string): Promise<SchoolRow> {
-  const { rows } = await client.query<SchoolRow>(
-    'select code, username_prefix from schools where id = $1',
-    [schoolId],
-  );
-  if (!rows[0]) throw new DomainError('SCHOOL_NOT_FOUND', 'Sekolah tidak ditemukan', 404);
-  return rows[0];
-}
-
-/**
- * Akun baru: username berurutan + password sementara yang hanya dikembalikan
- * sekali. Hash dibuat sebelum transaksi agar Argon2 tidak menahan koneksi.
- */
-async function createAccount(
-  client: PoolClient,
-  schoolId: string,
-  school: SchoolRow,
-  role: 'student' | 'guardian',
-  fullName: string,
-  temporaryPassword: string,
-  passwordHash: string,
-): Promise<NewUser> {
-  const sequence = await nextSequence(client, schoolId, role);
-  const username = formatUsername(
-    usernamePrefix(school.code, school.username_prefix),
-    role,
-    sequence,
-  );
-
-  const { rows } = await client.query<{ id: string }>(
-    `insert into users (school_id, username, password_hash, full_name)
-     values ($1, $2, $3, $4) returning id`,
-    [schoolId, username, passwordHash, fullName],
-  );
-  const id = rows[0]!.id;
-
-  await client.query('insert into user_roles (school_id, user_id, role) values ($1, $2, $3)', [
-    schoolId,
-    id,
-    role,
-  ]);
-  await client.query(
-    `insert into credential_issuances (school_id, user_id, role, username, issued_by, delivered_via)
-     values ($1, $2, $3, $4, $5, 'ui_once')`,
-    [schoolId, id, role, username, null],
-  );
-
-  return { id, username, credential: { username, temporaryPassword } };
+interface ImportReportRow {
+  line: number;
+  status: 'ok' | 'error';
+  id?: string;
+  username?: string;
+  temporaryPassword?: string;
+  guardianCredentials?: { username: string; temporaryPassword: string }[];
+  code?: string;
+  message?: string;
 }
 
 export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): void {
@@ -149,167 +86,98 @@ export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): 
     if (!parsed.success) {
       throw new DomainError('VALIDATION_ERROR', 'Data siswa tidak valid', 400);
     }
-    const { fullName, nisn, nis, gender, birthDate, birthPlace, address, classId, guardians } =
-      parsed.data;
 
-    // Argon2 di luar transaksi.
-    const studentPassword = generatePassword();
-    const studentHash = await hashPassword(studentPassword);
-    const newGuardians = (guardians ?? []).filter((guardian) => guardian.fullName);
-    const guardianPasswords: string[] = [];
-    const guardianHashes: string[] = [];
-    for (let index = 0; index < newGuardians.length; index += 1) {
-      const password = generatePassword();
-      guardianPasswords.push(password);
-      guardianHashes.push(await hashPassword(password));
+    const student = await registerStudent(
+      deps.pool,
+      request.auth.schoolId,
+      actor.userId,
+      parsed.data,
+      meta(request),
+    );
+    return reply.status(201).send({ data: student });
+  });
+
+  app.post('/v1/students/import', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'student.manage');
+    const body = importBody.safeParse(request.body);
+    if (!body.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Body harus berisi field csv', 400);
     }
 
-    const result = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
-      const school = await schoolOf(client, request.auth.schoolId);
-
-      let yearId: string | null = null;
-      if (classId) {
-        const { rows } = await client.query<{ academic_year_id: string }>(
-          'select academic_year_id from classes where id = $1',
-          [classId],
-        );
-        if (!rows[0]) throw new DomainError('CLASS_NOT_FOUND', 'Kelas tidak ada', 404);
-        yearId = rows[0].academic_year_id;
-      }
-
-      const studentUser = await createAccount(
-        client,
-        request.auth.schoolId,
-        school,
-        'student',
-        fullName,
-        studentPassword,
-        studentHash,
+    const { rows } = parseCsv(body.data.csv);
+    if (rows.length === 0) {
+      throw new DomainError('VALIDATION_ERROR', 'CSV tidak berisi baris data', 400);
+    }
+    if (rows.length > MAX_IMPORT_ROWS) {
+      throw new DomainError(
+        'TOO_MANY_ROWS',
+        `Maksimal ${MAX_IMPORT_ROWS} baris per unggahan; pecah filenya`,
+        400,
       );
+    }
 
-      const { rows: students } = await client
-        .query<{ id: string; qr_token: string }>(
-          `insert into students (school_id, user_id, nisn, nis, full_name, gender,
-                                 birth_date, birth_place, address, qr_token)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-           returning id, qr_token`,
-          [
-            request.auth.schoolId,
-            studentUser.id,
-            nisn ?? null,
-            nis ?? null,
-            fullName,
-            gender ?? null,
-            birthDate ?? null,
-            birthPlace ?? null,
-            address ?? null,
-            randomBytes(32).toString('base64url'),
-          ],
-        )
-        .catch((error) => conflict(error, 'NISN sudah dipakai siswa lain'));
-      const student = students[0]!;
+    // Kelas hanya dari tahun ajaran aktif, sesuai docs/04 F.4.
+    const classes = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const result = await client.query<{ id: string; name: string }>(
+        `select c.id, c.name
+           from classes c
+           join academic_years y on y.id = c.academic_year_id
+          where y.is_active`,
+      );
+      return result.rows;
+    });
+    const classIdByName = new Map(
+      classes.map((row) => [row.name.trim().toLowerCase(), row.id] as const),
+    );
 
-      if (yearId && classId) {
-        await client.query(
-          `insert into student_enrollments (school_id, student_id, class_id, academic_year_id)
-           values ($1, $2, $3, $4)`,
-          [request.auth.schoolId, student.id, classId, yearId],
+    const report: ImportReportRow[] = [];
+    const requestMeta = meta(request);
+
+    for (const row of rows) {
+      try {
+        const spec = rowToSpec(row.values, classIdByName);
+        const student = await registerStudent(
+          deps.pool,
+          request.auth.schoolId,
+          actor.userId,
+          spec,
+          requestMeta,
         );
+        report.push({
+          line: row.line,
+          status: 'ok',
+          id: student.id,
+          username: student.credentials.username,
+          temporaryPassword: student.credentials.temporaryPassword,
+          guardianCredentials: student.guardians
+            .map((guardian) => guardian.credentials)
+            .filter((value): value is { username: string; temporaryPassword: string } => !!value),
+        });
+      } catch (error) {
+        const domain = error instanceof DomainError;
+        report.push({
+          line: row.line,
+          status: 'error',
+          code: domain ? error.code : 'ERROR',
+          message: domain ? error.message : 'Baris gagal disimpan',
+        });
       }
+    }
 
-      const createdGuardians: {
-        id: string;
-        fullName: string;
-        credentials?: Credential;
-      }[] = [];
+    const created = report.filter((row) => row.status === 'ok').length;
+    const failed = report.length - created;
 
-      let newIndex = 0;
-      for (const input of guardians ?? []) {
-        let guardianId = input.guardianId ?? null;
-        let guardianName: string;
-
-        if (input.guardianId) {
-          const { rows } = await client.query<{ id: string; full_name: string }>(
-            'select id, full_name from guardians where id = $1',
-            [input.guardianId],
-          );
-          if (!rows[0]) throw new DomainError('GUARDIAN_NOT_FOUND', 'Wali tidak ada', 404);
-          guardianName = rows[0].full_name;
-        } else {
-          const user = await createAccount(
-            client,
-            request.auth.schoolId,
-            school,
-            'guardian',
-            input.fullName!,
-            guardianPasswords[newIndex]!,
-            guardianHashes[newIndex]!,
-          );
-          newIndex += 1;
-          const { rows } = await client.query<{ id: string }>(
-            `insert into guardians (school_id, user_id, full_name, phone, occupation, address)
-             values ($1, $2, $3, $4, $5, $6) returning id`,
-            [
-              request.auth.schoolId,
-              user.id,
-              input.fullName,
-              input.phone ?? null,
-              input.occupation ?? null,
-              input.address ?? null,
-            ],
-          );
-          guardianId = rows[0]!.id;
-          guardianName = input.fullName!;
-          createdGuardians.push({
-            id: guardianId,
-            fullName: guardianName,
-            credentials: user.credential,
-          });
-        }
-
-        await client
-          .query(
-            `insert into guardian_students (school_id, guardian_id, student_id, relation, is_primary)
-             values ($1, $2, $3, $4, $5)`,
-            [
-              request.auth.schoolId,
-              guardianId,
-              student.id,
-              input.relation,
-              input.isPrimary ?? false,
-            ],
-          )
-          .catch((error) => conflict(error, 'Wali sudah tertaut ke siswa ini'));
-
-        if (input.guardianId) {
-          createdGuardians.push({ id: guardianId!, fullName: guardianName });
-        }
-      }
-
+    await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       await writeAudit(client, {
         schoolId: request.auth.schoolId,
         actorUserId: actor.userId,
-        action: 'student.created',
-        entityType: 'student',
-        entityId: student.id,
-        after: { fullName, nisn: nisn ?? null, classId: classId ?? null },
-        ...meta(request),
+        action: 'student.imported',
+        entityType: 'student_import',
+        after: { created, failed },
+        ...requestMeta,
       });
-
-      return {
-        id: student.id,
-        fullName,
-        nisn: nisn ?? null,
-        nis: nis ?? null,
-        gender: gender ?? null,
-        status: 'active',
-        classId: classId ?? null,
-        qrToken: student.qr_token,
-        credentials: studentUser.credential,
-        guardians: createdGuardians,
-      };
     });
 
-    return reply.status(201).send({ data: result });
+    return reply.send({ data: { total: report.length, created, failed, rows: report } });
   });
 }

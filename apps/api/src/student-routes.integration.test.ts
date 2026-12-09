@@ -245,3 +245,72 @@ describe('POST /v1/students', () => {
     expect(enrollment.rows[0].n).toBe(0);
   });
 });
+
+describe('POST /v1/students/import', () => {
+  it('memproses per baris: yang gagal tidak menggagalkan yang lain', async () => {
+    const before = await owner.query(
+      'select count(*)::int as n from students where school_id = $1',
+      [schoolId],
+    );
+
+    // Kelas hanya dikenali dari tahun ajaran aktif; belum ada yang aktif di sini,
+    // jadi baris dengan kelas sengaja gagal dan baris lain tetap tersimpan.
+    const csv = [
+      'nama,nisn,kelas,wali_nama,wali_relasi',
+      'Import Satu,nish-1,,Ibu Satu,ibu',
+      'Import Dua,nish-2,,,',
+      'Salah Kelas,nish-3,VII A,,',
+      'Import Nisn Ganda,nish-1,,,',
+    ].join('\n');
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/students/import',
+      headers: bearer(adminToken),
+      payload: { csv },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    expect(data).toMatchObject({ total: 4, created: 2, failed: 2 });
+    expect((data.rows as { status: string }[]).map((row) => row.status)).toEqual([
+      'ok',
+      'ok',
+      'error',
+      'error',
+    ]);
+    expect(data.rows[2].code).toBe('CLASS_NOT_FOUND');
+    expect(data.rows[3].code).toBe('DUPLICATE');
+    expect(data.rows[0].temporaryPassword).toHaveLength(12);
+    expect(data.rows[0].guardianCredentials[0].temporaryPassword).toHaveLength(12);
+    expect(data.rows[1].guardianCredentials).toEqual([]);
+
+    const after = await owner.query(
+      'select count(*)::int as n from students where school_id = $1',
+      [schoolId],
+    );
+    expect(after.rows[0].n - before.rows[0].n).toBe(2);
+  });
+
+  it('menolak file terlalu besar dan peran tanpa izin', async () => {
+    const tooMany = ['nama', ...Array.from({ length: 201 }, (_, index) => `Siswa ${index}`)].join(
+      '\n',
+    );
+    const rejected = await app.inject({
+      method: 'POST',
+      url: '/v1/students/import',
+      headers: bearer(adminToken),
+      payload: { csv: tooMany },
+    });
+    expect(rejected.statusCode).toBe(400);
+    expect(rejected.json().error.code).toBe('TOO_MANY_ROWS');
+
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: '/v1/students/import',
+      headers: bearer(teacherToken),
+      payload: { csv: 'nama\nSiswa' },
+    });
+    expect(forbidden.statusCode).toBe(403);
+  });
+});
