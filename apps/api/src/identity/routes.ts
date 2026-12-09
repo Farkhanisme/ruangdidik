@@ -7,6 +7,7 @@ import { withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import { requireAuth } from '../auth/guard.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
+import { createCan, type Can } from '../rbac/can.js';
 import {
   CREDENTIAL_ROLES,
   formatUsername,
@@ -35,6 +36,10 @@ const changePasswordBody = z.object({
 export interface IdentityDeps {
   pool: Pool;
   secret: string;
+  /** Tes menyuntikkan `can()` dengan TTL 0; produksi memakai default 60 detik. */
+  can?: Can;
+  /** Tes butuh pembacaan segar saat mengubah role langsung di DB. */
+  cacheTtlSeconds?: number;
 }
 
 interface RequestMeta {
@@ -50,16 +55,14 @@ function requestMeta(request: FastifyRequest): RequestMeta {
   };
 }
 
-/**
- * shortcut: peran diperiksa langsung karena `can()` baru ada di T2.3;
- * ganti dengan `can(actor, 'user.create', resource)` saat RBAC selesai.
- */
-async function requireSchoolAdmin(client: PoolClient, userId: string): Promise<void> {
-  const { rowCount } = await client.query(
-    "select 1 from user_roles where user_id = $1 and role = 'school_admin'",
-    [userId],
-  );
-  if (!rowCount) throw new DomainError('FORBIDDEN', 'Hanya admin sekolah', 403);
+async function authorize(
+  can: Can,
+  actor: { schoolId: string; userId: string },
+  permission: string,
+) {
+  if (!(await can(actor, permission))) {
+    throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+  }
 }
 
 /** Nomor urut atomik per sekolah+peran; bolong boleh, duplikat tidak. */
@@ -85,6 +88,12 @@ async function revokeSessions(client: PoolClient, userId: string, exceptSessionI
 
 export function registerUserRoutes(app: FastifyInstance, deps: IdentityDeps): void {
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
+  const can =
+    deps.can ??
+    createCan({
+      pool: deps.pool,
+      ...(deps.cacheTtlSeconds === undefined ? {} : { ttlSeconds: deps.cacheTtlSeconds }),
+    });
 
   app.post('/v1/users', { preHandler: guard }, async (request, reply) => {
     const parsed = userBody.safeParse(request.body);
@@ -98,9 +107,9 @@ export function registerUserRoutes(app: FastifyInstance, deps: IdentityDeps): vo
     const temporaryPassword = generatePassword();
     const passwordHash = await hashPassword(temporaryPassword);
 
-    const created = await withTenant(deps.pool, schoolId, async (client) => {
-      await requireSchoolAdmin(client, userId);
+    await authorize(can, { schoolId, userId }, 'user.create');
 
+    const created = await withTenant(deps.pool, schoolId, async (client) => {
       if (subRoles?.length) {
         const { rows } = await client.query<{ code: string }>(
           'select code from sub_role_catalog where code = any($1::text[]) and applies_to = $2',
@@ -180,9 +189,9 @@ export function registerUserRoutes(app: FastifyInstance, deps: IdentityDeps): vo
     const temporaryPassword = generatePassword();
     const passwordHash = await hashPassword(temporaryPassword);
 
-    const target = await withTenant(deps.pool, schoolId, async (client) => {
-      await requireSchoolAdmin(client, userId);
+    await authorize(can, { schoolId, userId }, 'user.reset_password');
 
+    const target = await withTenant(deps.pool, schoolId, async (client) => {
       const { rows } = await client.query<{ id: string; username: string }>(
         'select id, username from users where id = $1',
         [parsed.data.id],

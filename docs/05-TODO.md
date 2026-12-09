@@ -79,8 +79,10 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: 50 pembuatan paralel → username unik berurutan tanpa duplikat.
   - Status: selesai. `apps/api/src/identity/credentials.ts` (pola `{prefix}-{ROLE}-{NNNNN}`, password 12 karakter tanpa huruf mirip, Argon2id) + `identity/routes.ts`. Nomor urut atomik dari `credential_sequences` (`insert … on conflict do update … returning`). `POST /v1/users` (khusus `school_admin`, mencatat `user_roles`, sub-role, `credential_issuances`, audit `user.created`, password plaintext hanya di respons), reset password (mencabut semua sesi, `must_change_password=true`), ganti password sendiri (verifikasi password lama, menolak password = username, mencabut sesi lain). Tes: 7 unit generator + 8 integrasi termasuk 50 pembuatan paralel (nomor 1–50 unik) dan isolasi dua tenant.
   - Belum: penegakan `must_change_password` di guard (lihat backlog), `GET /v1/users`, pembuatan admin sekolah pertama dari platform (F.1 lanjutan).
-- [ ] **T2.3** `can(actor, permission, resource)` + cache 60 dtk + invalidasi; middleware route.
+- [x] **T2.3** `can(actor, permission, resource)` + cache 60 dtk + invalidasi; middleware route.
   - Verifikasi: tes deny > grant; assignment kedaluwarsa.
+  - Status: selesai. `rbac/decide.ts` (fungsi murni: deny menang, assignment `school` memenuhi resource anak, resource anak tidak memenuhi level sekolah, masa berlaku dihormati) + `rbac/can.ts` (loader RLS per tenant, cache lokal per proses 60 dtk dengan `invalidate(userId)`). `POST /v1/users` dan reset password memakai `user.create`/`user.reset_password`, bukan cek peran. Migrasi `0007_rbac_seed.sql` mengisi katalog awal (`user.*`) + grant `school_admin`/`principal`. Tes: 8 unit + 5 integrasi (isolasi tenant, deny, kedaluwarsa, cache).
+  - Catatan: cache masih per proses (satu instance API); sub-role belum punya scope resolver (butuh tabel akademik).
 - [ ] **T2.4** Endpoint sub-role & assignment + katalog permission.
 - [ ] **T2.5** Web: halaman login, daftar pengguna, buat pengguna, tampilkan kredensial **sekali**, reset password, kelola sub-role.
 - [ ] **T2.6** Tes: `waka_pengembangan` hanya boleh `finance.expense.record` pada dana yang di-assign.
@@ -248,6 +250,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## Backlog Setelah Rilis (tidak masuk gate)
 
+- **Cache izin lintas proses** — `can()` menyimpan keputusan di memori proses (60 dtk); pindah ke Redis bila API dijalankan lebih dari satu instance.
+- **Scope resolver sub-role** — permission sub-role masih berlaku seluruh sekolah; resolver (`wali_kelas`, guru mapel, `waka_pengembangan`) menunggu tabel akademik/keuangan (T3.x/T9.x).
 - **Penegakan `must_change_password`** — guard belum memaksa ganti password sebelum mengakses rute lain; endpoint ganti password sudah ada (T2.2), penegakan menunggu UI web (T2.5) agar pengguna punya jalan keluar.
 - **Service token Access** — dibuat saat ada skrip/CI yang perlu memanggil endpoint platform; `curl` biasa tidak bisa menembus Access, perlu policy Service Auth + header `CF-Access-Client-Id`/`CF-Access-Client-Secret`.
 - **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
