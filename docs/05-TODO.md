@@ -120,6 +120,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. Wali 2 anak dan NISN duplikat sudah teruji (T3.4/T3.5); ditambah `POST /v1/students/:id/transfer` — enrollment aktif lama jadi `transferred`, kelas tujuan baru `active`, idempoten bila sudah di kelas itu. Tes: pindah kelas, pindah ulang, kelas sekolah lain, peran siswa. Sisa gate M3 hanya uji nyata 30 siswa via CSV.
 
 **Gate M3:** 1 kelas nyata (≥ 30 siswa) terdaftar dari CSV, akun & kartu QR siap.
+  - Verifikasi teknis 2026-12-09 (skrip sementara, data uji dihapus setelahnya): sekolah uji + tahun ajaran aktif + kelas VII A, impor 30 siswa lewat `POST /v1/students/import` → 30 dibuat, 0 gagal (672 ms), daftar siswa 30 baris, kartu QR PDF valid (6.770 byte), login siswa → `mustChangePassword: true`, akses daftar pengguna → 403 `PASSWORD_CHANGE_REQUIRED`. Sisa: masukkan ≥30 siswa asli sekolah pilot lewat UI (gate "nyata").
 
 ---
 
