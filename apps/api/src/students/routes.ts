@@ -47,6 +47,26 @@ const importBody = z.object({ csv: z.string().min(1).max(2_000_000) });
 
 const idParams = z.object({ id: z.string().regex(UUID) });
 
+const listQuery = z.object({
+  q: z.string().min(1).max(100).optional(),
+  classId: z.string().regex(UUID).optional(),
+  status: z.enum(['active', 'inactive', 'graduated']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+interface StudentListRow {
+  id: string;
+  full_name: string;
+  nisn: string | null;
+  nis: string | null;
+  gender: string | null;
+  status: string;
+  username: string;
+  class_id: string | null;
+  class_name: string | null;
+}
+
 interface CardRow {
   school_name: string;
   full_name: string;
@@ -90,6 +110,42 @@ interface ImportReportRow {
 
 export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): void {
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
+
+  app.get('/v1/students', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'student.read');
+    const parsed = listQuery.safeParse(request.query);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Parameter daftar siswa tidak valid', 400);
+    }
+    const { q, classId, status, limit, offset } = parsed.data;
+
+    const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query<StudentListRow>(
+        `select s.id, s.full_name, s.nisn, s.nis, s.gender, s.status,
+                u.username, e.class_id, e.class_name
+           from students s
+           join users u on u.id = s.user_id
+           left join lateral (
+             select en.class_id, c.name as class_name
+               from student_enrollments en
+               join classes c on c.id = en.class_id
+              where en.student_id = s.id and en.status = 'active'
+              order by en.enrolled_at desc
+              limit 1
+           ) e on true
+          where ($1::text is null or s.full_name ilike '%' || $1 || '%'
+                 or s.nisn ilike '%' || $1 || '%' or u.username ilike '%' || $1 || '%')
+            and ($2::uuid is null or e.class_id = $2)
+            and ($3::text is null or s.status = $3)
+          order by s.full_name
+          limit $4 offset $5`,
+        [q ?? null, classId ?? null, status ?? null, limit, offset],
+      );
+      return rows;
+    });
+
+    return reply.send({ data: rows, meta: { limit, offset, count: rows.length } });
+  });
 
   app.post('/v1/students', { preHandler: guard }, async (request, reply) => {
     const actor = await authorize(deps.can, request, 'student.manage');

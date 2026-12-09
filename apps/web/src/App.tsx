@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PlatformApp } from './PlatformApp.js';
+import { StudentsPage } from './StudentsPage.js';
 import {
   ApiError,
   addSubRole,
@@ -521,6 +522,7 @@ function TenantApp() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
+  const [page, setPage] = useState<'users' | 'students'>('users');
 
   const refreshMe = useCallback(async () => {
     try {
@@ -561,6 +563,9 @@ function TenantApp() {
     );
   }
 
+  const canUsers = user.permissions.includes('user.read');
+  const canStudents = user.permissions.includes('student.read');
+
   return (
     <div className="app">
       <header>
@@ -579,7 +584,27 @@ function TenantApp() {
         </button>
       </header>
       {error && <p className="error">{error}</p>}
-      {user.permissions.includes('user.read') ? (
+      {canUsers && canStudents && (
+        <nav className="tabs">
+          <button
+            type="button"
+            className={page === 'users' ? 'active' : ''}
+            onClick={() => setPage('users')}
+          >
+            Pengguna
+          </button>
+          <button
+            type="button"
+            className={page === 'students' ? 'active' : ''}
+            onClick={() => setPage('students')}
+          >
+            Siswa
+          </button>
+        </nav>
+      )}
+      {canStudents && (page === 'students' || !canUsers) ? (
+        <StudentsPage canManage={user.permissions.includes('student.manage')} />
+      ) : canUsers ? (
         <UsersPage onSessionChange={() => void refreshMe()} />
       ) : (
         <ProfileCard user={user} onSessionChange={() => void refreshMe()} />

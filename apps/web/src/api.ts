@@ -69,7 +69,7 @@ async function parse<T>(res: Response): Promise<T> {
   return body.data as T;
 }
 
-export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function sendWithAuth(path: string, init: RequestInit): Promise<Response> {
   let res = await send(path, init);
   if (res.status === 401 && refreshToken()) {
     // Satu percobaan refresh; token yang ditolak berarti sesi memang berakhir.
@@ -85,7 +85,11 @@ export async function call<T>(path: string, init: RequestInit = {}): Promise<T> 
       forget();
     }
   }
-  return parse<T>(res);
+  return res;
+}
+
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return parse<T>(await sendWithAuth(path, init));
 }
 
 export async function login(school: string, username: string, password: string) {
@@ -182,3 +186,55 @@ export const addSubRole = (userId: string, code: string) =>
 
 export const removeSubRole = (userId: string, code: string) =>
   call(`/v1/users/${userId}/sub-roles/${encodeURIComponent(code)}`, { method: 'DELETE' });
+
+export interface StudentRow {
+  id: string;
+  full_name: string;
+  nisn: string | null;
+  nis: string | null;
+  gender: string | null;
+  status: string;
+  username: string;
+  class_id: string | null;
+  class_name: string | null;
+}
+
+export interface StudentCredential {
+  username: string;
+  temporaryPassword: string;
+}
+
+export interface CreatedStudent {
+  id: string;
+  fullName: string;
+  nisn: string | null;
+  classId: string | null;
+  qrToken: string;
+  credentials: StudentCredential;
+  guardians: { id: string; fullName: string; credentials?: StudentCredential }[];
+}
+
+export interface ClassOption {
+  id: string;
+  name: string;
+  grade_level: number;
+}
+
+export const listStudents = (query: string) => call<StudentRow[]>(`/v1/students?${query}`);
+
+export const listClasses = () => call<ClassOption[]>('/v1/classes?limit=100');
+
+export const createStudent = (input: {
+  fullName: string;
+  nisn?: string;
+  gender?: 'L' | 'P';
+  classId?: string;
+  guardians?: { relation: string; fullName: string; phone?: string }[];
+}) => call<CreatedStudent>('/v1/students', { method: 'POST', body: JSON.stringify(input) });
+
+/** Kartu QR butuh header Authorization, jadi diunduh sebagai blob. */
+export async function studentQrCard(id: string): Promise<Blob> {
+  const res = await sendWithAuth(`/v1/students/${id}/qr-card.pdf`, {});
+  if (!res.ok) throw new ApiError('ERROR', 'Gagal mengunduh kartu QR', res.status);
+  return res.blob();
+}

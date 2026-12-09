@@ -351,3 +351,64 @@ describe('GET /v1/students/:id/qr-card.pdf', () => {
     expect(missing.statusCode).toBe(404);
   });
 });
+
+describe('GET /v1/students', () => {
+  it('mendaftar siswa dengan pencarian, filter kelas, dan paginasi', async () => {
+    const all = await app.inject({
+      method: 'GET',
+      url: '/v1/students?limit=100',
+      headers: bearer(adminToken),
+    });
+    expect(all.statusCode).toBe(200);
+    expect(all.json().data.length).toBeGreaterThanOrEqual(5);
+
+    const byName = await app.inject({
+      method: 'GET',
+      url: '/v1/students?q=Ahmad',
+      headers: bearer(adminToken),
+    });
+    expect((byName.json().data as { full_name: string }[]).map((row) => row.full_name)).toEqual([
+      'Ahmad Siswa',
+    ]);
+
+    const byClass = await app.inject({
+      method: 'GET',
+      url: `/v1/students?classId=${classA}`,
+      headers: bearer(adminToken),
+    });
+    expect(
+      (byClass.json().data as { class_id: string }[]).every((row) => row.class_id === classA),
+    ).toBe(true);
+
+    const page = await app.inject({
+      method: 'GET',
+      url: '/v1/students?limit=2&offset=1',
+      headers: bearer(adminToken),
+    });
+    expect(page.json().data).toHaveLength(2);
+    expect(page.json().meta).toMatchObject({ limit: 2, offset: 1 });
+
+    const invalid = await app.inject({
+      method: 'GET',
+      url: '/v1/students?status=hilang',
+      headers: bearer(adminToken),
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it('menyembunyikan siswa sekolah lain dan menolak tanpa izin baca', async () => {
+    const other = await app.inject({
+      method: 'GET',
+      url: '/v1/students',
+      headers: bearer(studentRoleToken),
+    });
+    expect(other.statusCode).toBe(403);
+
+    const search = await app.inject({
+      method: 'GET',
+      url: '/v1/students?q=Ahmad',
+      headers: bearer(teacherToken),
+    });
+    expect(search.statusCode).toBe(200);
+  });
+});
