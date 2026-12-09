@@ -35,7 +35,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Verifikasi: `curl localhost:3000/health`. → `{"status":"ok","checks":{"db":"ok","redis":"ok"}}`; sama lewat Caddy & publik; `x-request-id` diteruskan; 7 unit test hijau; `pnpm typecheck` bersih.
 - [x] **T0.4** Web skeleton: Vite + React 19 + TypeScript; routing lewat `pathname` (`/` tenant, `/platform`), data lewat `fetch` + state.
   - Verifikasi: `pnpm --filter @simos/web build`; `pnpm typecheck` mencakup web.
-  - UI: Tailwind v4 (`@tailwindcss/vite`) + shadcn/ui mulai dipakai; halaman yang belum dimigrasi tetap memakai `styles.css` yang sekarang dibungkus `@layer components` agar utility menang. Preflight sengaja belum aktif.
+  - UI: Tailwind v4 (`@tailwindcss/vite`) + shadcn/ui. Sudah dimigrasi: login, ganti password/gate, akun saya, daftar & kelola pengguna (tabel, badge, dialog reset password). Halaman siswa, akademik, dan platform masih memakai `styles.css` (dibungkus `@layer components` agar utility menang). Preflight sengaja belum aktif.
   - Keputusan: router dan TanStack Query belum dipakai — dua pintu, data `fetch` + state masih cukup.
 - [x] **T0.5** Migration runner (`node-pg-migrate`) + `0001_extensions.sql` (`pgcrypto`, `citext`, `pg_trgm`).
   - Verifikasi: `pnpm db:migrate` di DB kosong. → `node-pg-migrate` 9.0.1, migrasi `0001_extensions` jalan; `db:migrate` idempoten ("No migrations to run!"). `vector` sengaja ditunda sampai image `pgvector/pgvector:pg16` dipakai di P2.

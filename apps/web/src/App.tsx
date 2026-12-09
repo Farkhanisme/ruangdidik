@@ -1,9 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog.js';
+import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table.js';
 import { PlatformApp } from './PlatformApp.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
@@ -42,29 +61,35 @@ const roleLabel = (role: string) => ROLES.find((item) => item.value === role)?.l
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
 
+const selectClass =
+  'h-9 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
+
 function CredentialCard({ credential, onClose }: { credential: CreatedUser; onClose: () => void }) {
   const copy = () =>
     navigator.clipboard?.writeText(`${credential.username} / ${credential.temporaryPassword}`);
+
   return (
-    <div className="credential">
-      <div>
-        <strong>Kredensial sementara — hanya tampil sekali</strong>
-        <p>
+    <Card className="mt-3 border-warn/60 bg-warn/10">
+      <CardHeader>
+        <CardTitle className="text-base">Kredensial sementara — hanya tampil sekali</CardTitle>
+        <CardDescription>
+          Serahkan ke pengguna; mereka wajib mengganti password saat login pertama.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm">
           <code>{credential.username}</code> · <code>{credential.temporaryPassword}</code>
         </p>
-        <p className="muted">
-          Serahkan ke pengguna; mereka wajib mengganti password saat login pertama.
-        </p>
-      </div>
-      <div className="row">
-        <button type="button" onClick={copy}>
-          Salin
-        </button>
-        <button type="button" className="ghost" onClick={onClose}>
-          Tutup
-        </button>
-      </div>
-    </div>
+        <div className="flex gap-2">
+          <Button type="button" size="sm" onClick={copy}>
+            Salin
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -172,38 +197,50 @@ function ChangePassword({
   };
 
   return (
-    <form className="card" onSubmit={submit}>
-      {intro}
-      <h2>Ganti password</h2>
-      <label>
-        Password saat ini
-        <input
-          type="password"
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-          required
-          autoFocus
-        />
-      </label>
-      <label>
-        Password baru (minimal 12 karakter)
-        <input
-          type="password"
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-          minLength={12}
-          required
-        />
-      </label>
-      {error && <p className="error">{error}</p>}
-      <div className="row">
-        <button type="submit" disabled={busy}>
-          Simpan
-        </button>
-        <button type="button" className="ghost" onClick={onCancel}>
-          {cancelLabel}
-        </button>
-      </div>
+    <form onSubmit={submit}>
+      <Card>
+        <CardHeader>
+          {intro}
+          <CardTitle className="text-lg">Ganti password</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="current-password">Password saat ini</Label>
+            <Input
+              id="current-password"
+              type="password"
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+              required
+              autoFocus
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="new-password">Password baru (minimal 12 karakter)</Label>
+            <Input
+              id="new-password"
+              type="password"
+              value={next}
+              onChange={(e) => setNext(e.target.value)}
+              minLength={12}
+              required
+            />
+          </div>
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>
+              Simpan
+            </Button>
+            <Button type="button" variant="outline" onClick={onCancel}>
+              {cancelLabel}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </form>
   );
 }
@@ -240,47 +277,57 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
   const applicable = catalog.filter((role) => role.applies_to === user.role);
 
   return (
-    <div className="card">
-      <div className="row space">
-        <h2>Sub-role: {user.full_name}</h2>
-        <button type="button" className="ghost" onClick={onClose}>
+    <Card className="mt-3">
+      <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
+        <CardTitle className="text-lg">Sub-role: {user.full_name}</CardTitle>
+        <Button type="button" size="sm" variant="outline" onClick={onClose}>
           Tutup
-        </button>
-      </div>
-      {error && <p className="error">{error}</p>}
-      {current === null ? (
-        <p className="muted">Memuat…</p>
-      ) : applicable.length === 0 ? (
-        <p className="muted">Tidak ada sub-role untuk peran {roleLabel(user.role)}.</p>
-      ) : (
-        <ul className="list">
-          {applicable.map((role) => {
-            const assigned = current.subRoles.includes(role.code);
-            return (
-              <li key={role.code} className="row space">
-                <span>
-                  {role.name} <code className="muted">{role.code}</code>
-                </span>
-                <button
-                  type="button"
-                  className={assigned ? 'ghost' : ''}
-                  onClick={() => toggle(role.code, assigned)}
-                >
-                  {assigned ? 'Lepas' : 'Tambah'}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {current && (
-        <p className="muted small">
-          Izin dari peran: {current.rolePermissions.join(', ') || '—'}
-          <br />
-          Izin dari sub-role: {current.subRolePermissions.join(', ') || '—'}
-        </p>
-      )}
-    </div>
+        </Button>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {current === null ? (
+          <p className="text-sm text-muted-foreground">Memuat…</p>
+        ) : applicable.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Tidak ada sub-role untuk peran {roleLabel(user.role)}.
+          </p>
+        ) : (
+          <ul className="grid gap-2">
+            {applicable.map((role) => {
+              const assigned = current.subRoles.includes(role.code);
+              return (
+                <li key={role.code} className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-2 text-sm">
+                    {role.name}
+                    <Badge variant="secondary">{role.code}</Badge>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={assigned ? 'outline' : 'default'}
+                    onClick={() => void toggle(role.code, assigned)}
+                  >
+                    {assigned ? 'Lepas' : 'Tambah'}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {current && (
+          <p className="text-xs text-muted-foreground">
+            Izin dari peran: {current.rolePermissions.join(', ') || '—'}
+            <br />
+            Izin dari sub-role: {current.subRolePermissions.join(', ') || '—'}
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -312,30 +359,55 @@ function CreateUser({ onCreated }: { onCreated: (user: CreatedUser) => void }) {
   };
 
   return (
-    <form className="card" onSubmit={submit}>
-      <h2>Buat pengguna</h2>
-      <label>
-        Nama lengkap
-        <input value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-      </label>
-      <label>
-        Peran
-        <select value={role} onChange={(e) => setRole(e.target.value)}>
-          {ROLES.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Email (opsional)
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      </label>
-      {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>
-        {busy ? 'Menyimpan…' : 'Buat pengguna'}
-      </button>
+    <form onSubmit={submit}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Buat pengguna</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor="new-full-name">Nama lengkap</Label>
+            <Input
+              id="new-full-name"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="new-role">Peran</Label>
+            <select
+              id="new-role"
+              className={selectClass}
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+            >
+              {ROLES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="new-email">Email (opsional)</Label>
+            <Input
+              id="new-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Menyimpan…' : 'Buat pengguna'}
+          </Button>
+        </CardContent>
+      </Card>
     </form>
   );
 }
@@ -348,6 +420,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   const [credential, setCredential] = useState<CreatedUser | null>(null);
   const [selected, setSelected] = useState<UserRow | null>(null);
   const [changing, setChanging] = useState(false);
+  const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -365,8 +438,10 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
     void load();
   }, [load]);
 
-  const reset = async (row: UserRow) => {
-    if (!confirm(`Reset password ${row.username}? Semua sesinya akan dicabut.`)) return;
+  const confirmReset = async () => {
+    const row = resetTarget;
+    if (!row) return;
+    setResetTarget(null);
     try {
       const result = await resetPassword(row.id);
       setCredential({
@@ -381,13 +456,13 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   };
 
   return (
-    <div className="layout">
-      <section className="wide">
-        <div className="row space">
-          <h1>Pengguna</h1>
-          <button type="button" className="ghost" onClick={() => setChanging(true)}>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="grid gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-xl font-semibold">Pengguna</h1>
+          <Button type="button" size="sm" variant="outline" onClick={() => setChanging(true)}>
             Ganti password saya
-          </button>
+          </Button>
         </div>
 
         {changing && (
@@ -402,70 +477,123 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
         {credential && (
           <CredentialCard credential={credential} onClose={() => setCredential(null)} />
         )}
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
 
-        <div className="card">
-          <div className="row">
-            <input
-              placeholder="Cari nama atau username"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <select value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="">Semua peran</option>
-              {ROLES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <button type="button" onClick={() => void load()}>
-              Muat ulang
-            </button>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Username</th>
-                <th>Nama</th>
-                <th>Peran</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <code>{row.username}</code>
-                  </td>
-                  <td>{row.full_name}</td>
-                  <td>{roleLabel(row.role)}</td>
-                  <td>
-                    {row.status}
-                    {row.must_change_password ? ' · wajib ganti password' : ''}
-                  </td>
-                  <td className="row">
-                    <button type="button" className="ghost" onClick={() => setSelected(row)}>
-                      Sub-role
-                    </button>
-                    <button type="button" className="ghost" onClick={() => void reset(row)}>
-                      Reset password
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="muted">
-                    Belum ada pengguna.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                className="max-w-xs"
+                placeholder="Cari nama atau username"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <select
+                className={selectClass}
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                aria-label="Filter peran"
+              >
+                <option value="">Semua peran</option>
+                {ROLES.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+              <Button type="button" variant="outline" onClick={() => void load()}>
+                Muat ulang
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Username</TableHead>
+                  <TableHead>Nama</TableHead>
+                  <TableHead>Peran</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell>
+                      <code>{row.username}</code>
+                    </TableCell>
+                    <TableCell>{row.full_name}</TableCell>
+                    <TableCell>{roleLabel(row.role)}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        <Badge variant={row.status === 'active' ? 'secondary' : 'outline'}>
+                          {row.status}
+                        </Badge>
+                        {row.must_change_password && (
+                          <Badge variant="outline">wajib ganti password</Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelected(row)}
+                        >
+                          Sub-role
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setResetTarget(row)}
+                        >
+                          Reset password
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {rows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-muted-foreground">
+                      Belum ada pengguna.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+
         {selected && <SubRolePanel user={selected} onClose={() => setSelected(null)} />}
+
+        <AlertDialog
+          open={Boolean(resetTarget)}
+          onOpenChange={(open) => {
+            if (!open) setResetTarget(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Reset password {resetTarget?.username}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Semua sesi pengguna ini dicabut dan password sementara baru hanya tampil sekali.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Batal</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void confirmReset()}>Reset</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </section>
       <aside>
         <CreateUser
@@ -489,21 +617,25 @@ function PasswordGate({
   onLogout: () => void;
 }) {
   return (
-    <main className="login">
-      <ChangePassword
-        cancelLabel="Keluar"
-        onDone={onDone}
-        onCancel={onLogout}
-        intro={
-          <>
-            <h1>SIMOS</h1>
-            <p className="muted">
-              {user.fullName} · {user.username}
-            </p>
-            <p className="warn">Password Anda masih sementara. Ganti dulu sebelum melanjutkan.</p>
-          </>
-        }
-      />
+    <main className="grid min-h-screen place-items-center bg-background p-6">
+      <div className="w-full max-w-md">
+        <ChangePassword
+          cancelLabel="Keluar"
+          onDone={onDone}
+          onCancel={onLogout}
+          intro={
+            <div className="mb-2 grid gap-1">
+              <CardTitle className="text-2xl">SIMOS</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                {user.fullName} · {user.username}
+              </p>
+              <p className="text-sm text-warn">
+                Password Anda masih sementara. Ganti dulu sebelum melanjutkan.
+              </p>
+            </div>
+          }
+        />
+      </div>
     </main>
   );
 }
@@ -518,31 +650,41 @@ function ProfileCard({
   const [changing, setChanging] = useState(false);
 
   return (
-    <div className="card">
-      <h2>Akun saya</h2>
-      <p>
-        {user.fullName} · <code>{user.username}</code>
-      </p>
-      <p className="muted small">
-        Peran: {user.roles.map(roleLabel).join(', ') || '—'}
-        {user.permissions.length > 0 && ` · Izin: ${user.permissions.join(', ')}`}
-      </p>
-      <div className="row">
-        <button type="button" className="ghost" onClick={() => setChanging(true)}>
-          Ganti password
-        </button>
-      </div>
-      {changing && (
-        <ChangePassword
-          onDone={() => {
-            setChanging(false);
-            onSessionChange();
-          }}
-          onCancel={() => setChanging(false)}
-        />
-      )}
-      <p className="muted small">Belum ada menu untuk peran Anda.</p>
-    </div>
+    <Card className="max-w-xl">
+      <CardHeader>
+        <CardTitle className="text-lg">Akun saya</CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <p className="text-sm">
+          {user.fullName} · <code>{user.username}</code>
+        </p>
+        <div className="flex flex-wrap gap-1">
+          {user.roles.map((role) => (
+            <Badge key={role} variant="secondary">
+              {roleLabel(role)}
+            </Badge>
+          ))}
+        </div>
+        {user.permissions.length > 0 && (
+          <p className="text-xs text-muted-foreground">Izin: {user.permissions.join(', ')}</p>
+        )}
+        <div>
+          <Button type="button" size="sm" variant="outline" onClick={() => setChanging(true)}>
+            Ganti password
+          </Button>
+        </div>
+        {changing && (
+          <ChangePassword
+            onDone={() => {
+              setChanging(false);
+              onSessionChange();
+            }}
+            onCancel={() => setChanging(false)}
+          />
+        )}
+        <p className="text-xs text-muted-foreground">Belum ada menu untuk peran Anda.</p>
+      </CardContent>
+    </Card>
   );
 }
 

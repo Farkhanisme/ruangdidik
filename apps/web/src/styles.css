@@ -26,6 +26,7 @@
   --color-border: var(--line);
   --color-input: var(--line);
   --color-ring: var(--accent);
+  --color-warn: var(--warn);
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
