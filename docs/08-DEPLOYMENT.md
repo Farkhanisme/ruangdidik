@@ -272,6 +272,9 @@ Status produksi: **aktif**. Satu Access application `SIMOS platform admin` (self
 |---|---|
 | `ruangdidik.mtsmaariftieng.sch.id/api/v1/auth/platform*` | login, refresh, logout platform |
 | `ruangdidik.mtsmaariftieng.sch.id/api/v1/platform*` | kelola sekolah |
+| `ruangdidik.mtsmaariftieng.sch.id/platform*` | halaman web admin platform (SPA) |
+
+Halaman platform **wajib** ikut dilindungi Access: cookie `CF_Authorization` dari `/platform` yang membuat panggilan API platform lolos. Tanpa destination ketiga, UI platform akan tampil tetapi semua panggilan API ditolak Access.
 
 Policy: Allow → Emails admin. `/api/v1/auth/login`, `/api/v1/auth/refresh`, dan `/api/*` lainnya **tidak** ikut terlindungi (Flutter dan login tenant harus tetap jalan).
 

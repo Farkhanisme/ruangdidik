@@ -256,6 +256,42 @@ describe('platform schools', () => {
     expect(second.json().error.code).toBe('SCHOOL_CODE_TAKEN');
   });
 
+  it('mendaftar sekolah dengan filter status dan pencarian', async () => {
+    const all = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/schools?limit=100',
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+    });
+    expect(all.statusCode).toBe(200);
+    // Konteks platform memang melihat semua sekolah (policy schools_platform).
+    expect(all.json().data.some((row: { id: string }) => row.id === tenantSchoolId)).toBe(true);
+
+    const byQuery = await app.inject({
+      method: 'GET',
+      url: `/v1/platform/schools?q=${tenantCode}`,
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+    });
+    const codes = (byQuery.json().data as { code: string }[]).map((row) => row.code);
+    expect(codes).toContain(tenantCode);
+
+    const suspended = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/schools?status=suspended',
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+    });
+    expect(suspended.statusCode).toBe(200);
+    expect(
+      (suspended.json().data as { status: string }[]).every((row) => row.status === 'suspended'),
+    ).toBe(true);
+
+    const tenantAttempt = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/schools',
+      headers: { ...bearer(tenantToken), ...accessHeader },
+    });
+    expect(tenantAttempt.statusCode).toBe(401);
+  });
+
   it('menolak kode dan zona waktu yang tidak valid', async () => {
     const badCode = await createSchool({ code: 'x', name: 'Sekolah' });
     expect(badCode.statusCode).toBe(400);

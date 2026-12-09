@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { PlatformApp } from './PlatformApp.js';
 import {
   ApiError,
   addSubRole,
@@ -445,7 +446,7 @@ function UsersPage({ user, onSessionChange }: { user: SessionUser; onSessionChan
   );
 }
 
-export function App() {
+function TenantApp() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -499,4 +500,12 @@ export function App() {
       <UsersPage user={user} onSessionChange={() => void refreshMe()} />
     </div>
   );
+}
+
+export function App() {
+  // Satu bundle, dua pintu: /platform dilindungi Cloudflare Access terpisah.
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/platform')) {
+    return <PlatformApp />;
+  }
+  return <TenantApp />;
 }

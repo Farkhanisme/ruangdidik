@@ -44,6 +44,13 @@ const schoolBody = z.object({
 
 const statusBody = z.object({ status: z.enum(['active', 'suspended', 'archived']) });
 
+const listQuery = z.object({
+  status: z.enum(['active', 'suspended', 'archived']).optional(),
+  q: z.string().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 const params = z.object({ id: z.string().regex(UUID) });
 
 export interface PlatformDeps {
@@ -142,6 +149,29 @@ async function createSchoolAdmin(
 export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps): void {
   const guard = requirePlatformAuth({ pool: deps.pool, secret: deps.secret });
   const preHandler = [requirePlatformAccess(deps.access), guard];
+
+  app.get('/v1/platform/schools', { preHandler }, async (request, reply) => {
+    const parsed = listQuery.safeParse(request.query);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Parameter daftar sekolah tidak valid', 400);
+    }
+    const { status, q, limit, offset } = parsed.data;
+
+    const schools = await withPlatform(deps.pool, async (client) => {
+      const { rows } = await client.query<SchoolRow>(
+        `select id, code, name, level, status, timezone, created_at
+           from schools
+          where ($1::text is null or status::text = $1)
+            and ($2::text is null or code ilike '%' || $2 || '%' or name ilike '%' || $2 || '%')
+          order by created_at desc
+          limit $3 offset $4`,
+        [status ?? null, q ?? null, limit, offset],
+      );
+      return rows;
+    });
+
+    return reply.send({ data: schools, meta: { limit, offset, count: schools.length } });
+  });
 
   app.post('/v1/platform/schools', { preHandler }, async (request, reply) => {
     const parsed = schoolBody.safeParse(request.body);
