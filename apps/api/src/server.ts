@@ -4,6 +4,7 @@ import { buildApp } from './app.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { env } from './config.js';
 import { appDatabaseUrl } from './db.js';
+import { registerUserRoutes } from './identity/routes.js';
 import { cloudflareAccess } from './platform/access.js';
 import { registerPlatformRoutes } from './platform/routes.js';
 
@@ -35,6 +36,7 @@ registerAuthRoutes(app, {
   ...(access ? { platform: { access } } : {}),
 });
 if (access) registerPlatformRoutes(app, { pool: db, secret: env.AUTH_SECRET, access });
+registerUserRoutes(app, { pool: db, secret: env.AUTH_SECRET });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');

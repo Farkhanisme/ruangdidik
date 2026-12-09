@@ -62,6 +62,8 @@ beforeAll(async () => {
     [tenantA, tenantB],
   );
   // Baris platform (school_id NULL): hanya boleh terlihat dengan app.role = platform_admin.
+  // Bersihkan sisa run yang gagal agar assertion tidak mewarisi baris lama.
+  await owner.query("delete from audit_logs where school_id is null and action = 'test.platform'");
   await owner.query(
     "insert into audit_logs (school_id, action, entity_type) values (null, 'test.platform', 'test')",
   );
@@ -81,7 +83,10 @@ afterAll(async () => {
   await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
   await owner.query('delete from assignments where school_id = any($1::uuid[])', ids);
   await owner.query('delete from user_sub_roles where school_id = any($1::uuid[])', ids);
+  await owner.query("delete from user_sub_roles where sub_role_code = 'bendahara'");
   await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
+  // Sisa dari run yang gagal sebelumnya bisa masih mereferensikan katalog global.
+  await owner.query("delete from assignments where permission_code = 'finance.expense.record'");
   await owner.query("delete from permissions where code = 'finance.expense.record'");
   await owner.query("delete from sub_role_catalog where code = 'bendahara'");
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
@@ -216,7 +221,9 @@ describe('isolasi tenant (RLS)', () => {
     try {
       await client.query('begin');
       await client.query("select set_config('app.role', 'platform_admin', true)");
-      const rows = await client.query("select action from audit_logs where action = 'test.platform'");
+      const rows = await client.query(
+        "select action from audit_logs where action = 'test.platform'",
+      );
       await client.query('commit');
 
       expect(rows.rows).toEqual([{ action: 'test.platform' }]);

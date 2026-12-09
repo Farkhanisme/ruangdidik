@@ -75,8 +75,10 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [x] **T2.1** Migrasi `0006_identity.sql`: roles, sub-roles, permissions, assignments, credential sequences/issuances; sekaligus `schools.short_name`, `username_prefix`, `brand_seed` (dibutuhkan tema per sekolah).
   - Status: selesai. Tabel `user_roles`, `sub_role_catalog`, `user_sub_roles`, `permissions`, `role_permissions`, `sub_role_permissions`, `assignments`, `credential_sequences`, `credential_issuances`; semua tabel ber-`school_id` memakai RLS `force` + `tenant_isolation`. `user_roles` punya policy platform untuk baris `school_id NULL` dan constraint `ck_user_roles_scope` (platform_admin ⇔ tanpa sekolah). Katalog global (`permissions`, `role_permissions`, `sub_role_catalog`, `sub_role_permissions`) hanya bisa dibaca `app_rw`. `schools` mendapat `short_name`, `username_prefix`, `brand_seed` + validasi format. Tes integrasi: 5 tes dua tenant (baca/tulis silang ditolak, konteks platform tidak membuka identitas tenant, cakupan role, katalog read-only).
   - Belum: generator username/password (`T2.2`), `can()` (`T2.3`), endpoint & UI (`T2.4`/`T2.5`).
-- [ ] **T2.2** Generator username + password + Argon2; `POST /users`, `POST /users/:id/reset-password`, `POST /auth/change-password`.
+- [x] **T2.2** Generator username + password + Argon2; `POST /users`, `POST /users/:id/reset-password`, `POST /auth/change-password`.
   - Verifikasi: 50 pembuatan paralel → username unik berurutan tanpa duplikat.
+  - Status: selesai. `apps/api/src/identity/credentials.ts` (pola `{prefix}-{ROLE}-{NNNNN}`, password 12 karakter tanpa huruf mirip, Argon2id) + `identity/routes.ts`. Nomor urut atomik dari `credential_sequences` (`insert … on conflict do update … returning`). `POST /v1/users` (khusus `school_admin`, mencatat `user_roles`, sub-role, `credential_issuances`, audit `user.created`, password plaintext hanya di respons), reset password (mencabut semua sesi, `must_change_password=true`), ganti password sendiri (verifikasi password lama, menolak password = username, mencabut sesi lain). Tes: 7 unit generator + 8 integrasi termasuk 50 pembuatan paralel (nomor 1–50 unik) dan isolasi dua tenant.
+  - Belum: penegakan `must_change_password` di guard (lihat backlog), `GET /v1/users`, pembuatan admin sekolah pertama dari platform (F.1 lanjutan).
 - [ ] **T2.3** `can(actor, permission, resource)` + cache 60 dtk + invalidasi; middleware route.
   - Verifikasi: tes deny > grant; assignment kedaluwarsa.
 - [ ] **T2.4** Endpoint sub-role & assignment + katalog permission.
@@ -246,6 +248,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## Backlog Setelah Rilis (tidak masuk gate)
 
+- **Penegakan `must_change_password`** — guard belum memaksa ganti password sebelum mengakses rute lain; endpoint ganti password sudah ada (T2.2), penegakan menunggu UI web (T2.5) agar pengguna punya jalan keluar.
 - **Service token Access** — dibuat saat ada skrip/CI yang perlu memanggil endpoint platform; `curl` biasa tidak bisa menembus Access, perlu policy Service Auth + header `CF-Access-Client-Id`/`CF-Access-Client-Secret`.
 - **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
 - **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.
