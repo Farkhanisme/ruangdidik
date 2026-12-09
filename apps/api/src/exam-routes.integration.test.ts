@@ -718,6 +718,59 @@ describe('publish ujian', () => {
     });
     expect(teacherPublish.statusCode).toBe(403);
   });
+
+  it('menolak publish bila ada soal tanpa kunci', async () => {
+    const questions = await app.inject({
+      method: 'GET',
+      url: `/v1/questions?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const questionId = (questions.json().data as { id: string }[])[0]!.id;
+
+    const exam = await app.inject({
+      method: 'POST',
+      url: '/v1/exams',
+      headers: bearer(adminToken),
+      payload: {
+        academicYearId: yearId,
+        termId,
+        subjectId,
+        title: 'Ujian Tanpa Kunci',
+        durationMinutes: 60,
+        scheduledStartAt: '2026-10-07T08:00:00+07:00',
+        scheduledEndAt: '2026-10-07T09:00:00+07:00',
+      },
+    });
+    const examId = exam.json().data.id as string;
+    await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/questions`,
+      headers: bearer(adminToken),
+      payload: { ids: [questionId] },
+    });
+    await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/classes`,
+      headers: bearer(adminToken),
+      payload: { ids: [classId] },
+    });
+
+    await owner.query('update question_options set is_correct = false where question_id = $1', [
+      questionId,
+    ]);
+    const blocked = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/publish`,
+      headers: bearer(adminToken),
+    });
+    expect(blocked.statusCode).toBe(400);
+    expect(blocked.json().error.code).toBe('QUESTION_WITHOUT_KEY');
+
+    await owner.query(
+      "update question_options set is_correct = true where question_id = $1 and label = 'A'",
+      [questionId],
+    );
+  });
 });
 
 describe('import dokumen Word', () => {

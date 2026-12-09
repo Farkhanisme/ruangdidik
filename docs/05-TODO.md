@@ -145,6 +145,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. Paket publish kini membawa `groupId` + `stimulus` (teks tersanitasi & arah) per soal. Tes menambah: soal RTL via API, opsi bergambar (media milik sekolah), teks opsi 2000 karakter diterima / 2001 ditolak, stimulus grup tersanitasi dan muncul di `answer_key` paket. Unit fixture paket diperbarui.
 
 **Gate M4:** satu paket ujian 50 soal dari file contoh berhasil dibuat & dipublikasikan.
+  - Verifikasi teknis 2026-12-09 (data uji dihapus): impor `samples/SOAL_ASAS_INFORMATIKA_7_GANJIL_2025-2026.docx` → 47 soal (kunci belum ada di file), +3 soal via API = 50 soal; ujian kelas VII A dengan 2 siswa; publish → `201`, versi 1, 50 soal, checksum + signature, 2 peserta dibuat. Publish kini menolak soal tanpa tepat satu kunci (`QUESTION_WITHOUT_KEY`). Sisa gate "nyata": 50 soal dengan kunci dari guru dan publikasi di sekolah pilot.
 
 ---
 

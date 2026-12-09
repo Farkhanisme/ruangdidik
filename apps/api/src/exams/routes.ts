@@ -910,6 +910,33 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
         throw new DomainError('QUESTION_ARCHIVED', 'Ada soal arsip di ujian ini', 400);
       }
 
+      // Nilai hanya bisa dihitung bila setiap soal punya tepat satu kunci.
+      const { rows: keyCheck } = await client.query<{
+        id: string;
+        options: number;
+        correct: number;
+      }>(
+        `select q.id,
+                count(o.id)::int as options,
+                count(*) filter (where o.is_correct)::int as correct
+           from exam_questions eq
+           join questions q on q.id = eq.question_id
+           left join question_options o on o.question_id = q.id
+          where eq.exam_id = $1
+          group by q.id`,
+        [exam.id],
+      );
+      const invalid = keyCheck.find(
+        (row) => row.options < 2 || row.options > 5 || row.correct !== 1,
+      );
+      if (invalid) {
+        throw new DomainError(
+          'QUESTION_WITHOUT_KEY',
+          'Semua soal harus punya 2–5 opsi dengan tepat satu kunci jawaban',
+          400,
+        );
+      }
+
       const questionIds = detail.questions.map((question) => question.id);
 
       const { rows: optionRows } = await client.query<{
