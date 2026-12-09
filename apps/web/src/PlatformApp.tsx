@@ -1,4 +1,36 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert.js';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog.js';
+import { Badge } from '@/components/ui/badge.js';
+import { Button } from '@/components/ui/button.js';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
+import { Input } from '@/components/ui/input.js';
+import { Label } from '@/components/ui/label.js';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table.js';
 import {
   PlatformError,
   addSchoolAdmin,
@@ -15,9 +47,16 @@ import {
   type PlatformUser,
   type School,
 } from './platformApi.js';
+import { selectClass } from './lib/ui.js';
 
 const errorText = (error: unknown) =>
   error instanceof PlatformError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
+
+const STATUS_LABEL: Record<string, string> = {
+  active: 'Aktif',
+  suspended: 'Ditangguhkan',
+  archived: 'Diarsipkan',
+};
 
 function Login({ onDone }: { onDone: (user: PlatformUser) => void }) {
   const [username, setUsername] = useState('');
@@ -39,34 +78,46 @@ function Login({ onDone }: { onDone: (user: PlatformUser) => void }) {
   };
 
   return (
-    <main className="login">
-      <form onSubmit={submit}>
-        <h1>Ruang Didik · Platform</h1>
-        <p className="muted">
-          Halaman ini harus dibuka lewat Cloudflare Access (path <code>/platform</code>).
-        </p>
-        <label>
-          Username
-          <input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-            autoFocus
-          />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        </label>
-        {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? 'Memproses…' : 'Masuk'}
-        </button>
+    <main className="grid min-h-screen place-items-center bg-background p-6">
+      <form onSubmit={submit} className="w-full max-w-sm">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-2xl">Ruang Didik · Platform</CardTitle>
+            <CardDescription>
+              Halaman ini dibuka lewat Cloudflare Access (path <code>/platform</code>).
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="platform-username">Username</Label>
+              <Input
+                id="platform-username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="platform-password">Password</Label>
+              <Input
+                id="platform-password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </div>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <Button type="submit" disabled={busy} className="w-full">
+              {busy ? 'Memproses…' : 'Masuk'}
+            </Button>
+          </CardContent>
+        </Card>
       </form>
     </main>
   );
@@ -82,29 +133,32 @@ function CredentialBanner({
   onClose: () => void;
 }) {
   return (
-    <div className="credential">
-      <div>
-        <strong>{title} — hanya tampil sekali</strong>
-        <p>
+    <Card className="border-warn/60 bg-warn/10">
+      <CardHeader>
+        <CardTitle className="text-base">{title} — hanya tampil sekali</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm">
           <code>{credential.username}</code> · <code>{credential.temporaryPassword}</code>
         </p>
-      </div>
-      <div className="row">
-        <button
-          type="button"
-          onClick={() =>
-            navigator.clipboard?.writeText(
-              `${credential.username} / ${credential.temporaryPassword}`,
-            )
-          }
-        >
-          Salin
-        </button>
-        <button type="button" className="ghost" onClick={onClose}>
-          Tutup
-        </button>
-      </div>
-    </div>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            size="sm"
+            onClick={() =>
+              navigator.clipboard?.writeText(
+                `${credential.username} / ${credential.temporaryPassword}`,
+              )
+            }
+          >
+            Salin
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -143,39 +197,64 @@ function CreateSchool({
   };
 
   return (
-    <form className="card" onSubmit={submit}>
-      <h2>Buat sekolah</h2>
-      <label>
-        Kode sekolah (3–8 huruf/angka, dipakai saat login)
-        <input
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          minLength={3}
-          maxLength={8}
-          required
-        />
-      </label>
-      <label>
-        Nama sekolah
-        <input value={name} onChange={(e) => setName(e.target.value)} required />
-      </label>
-      <label>
-        Jenjang
-        <select value={level} onChange={(e) => setLevel(e.target.value)}>
-          <option value="MTs">MTs</option>
-          <option value="MA">MA</option>
-          <option value="SMP">SMP</option>
-          <option value="SMA">SMA</option>
-        </select>
-      </label>
-      <label>
-        Nama admin sekolah pertama (opsional)
-        <input value={adminName} onChange={(e) => setAdminName(e.target.value)} />
-      </label>
-      {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>
-        {busy ? 'Menyimpan…' : 'Buat sekolah'}
-      </button>
+    <form onSubmit={submit}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Buat sekolah</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor="school-code">Kode sekolah (3–8 huruf/angka)</Label>
+            <Input
+              id="school-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              minLength={3}
+              maxLength={8}
+              required
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="school-name">Nama sekolah</Label>
+            <Input
+              id="school-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="school-level">Jenjang</Label>
+            <select
+              id="school-level"
+              className={selectClass}
+              value={level}
+              onChange={(e) => setLevel(e.target.value)}
+            >
+              <option value="MTs">MTs</option>
+              <option value="MA">MA</option>
+              <option value="SMP">SMP</option>
+              <option value="SMA">SMA</option>
+            </select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="school-admin">Nama admin pertama (opsional)</Label>
+            <Input
+              id="school-admin"
+              value={adminName}
+              onChange={(e) => setAdminName(e.target.value)}
+            />
+          </div>
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Menyimpan…' : 'Buat sekolah'}
+          </Button>
+        </CardContent>
+      </Card>
     </form>
   );
 }
@@ -186,6 +265,10 @@ function SchoolsPage() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [credential, setCredential] = useState<{ title: string; value: Credential } | null>(null);
+  const [adminTarget, setAdminTarget] = useState<School | null>(null);
+  const [adminName, setAdminName] = useState('');
+  const [addBusy, setAddBusy] = useState(false);
+  const [statusTarget, setStatusTarget] = useState<School | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -203,20 +286,28 @@ function SchoolsPage() {
     void load();
   }, [load]);
 
-  const addAdmin = async (school: School) => {
-    const fullName = prompt(`Nama admin baru untuk ${school.name}:`);
-    if (!fullName?.trim()) return;
+  const submitAdmin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!adminTarget) return;
+    setAddBusy(true);
+    setError('');
     try {
-      const created = await addSchoolAdmin(school.id, fullName.trim());
-      setCredential({ title: `Admin ${school.code}`, value: created });
+      const created = await addSchoolAdmin(adminTarget.id, adminName.trim());
+      setCredential({ title: `Admin ${adminTarget.code}`, value: created });
+      setAdminTarget(null);
+      setAdminName('');
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setAddBusy(false);
     }
   };
 
-  const toggleStatus = async (school: School) => {
+  const confirmStatus = async () => {
+    const school = statusTarget;
+    if (!school) return;
+    setStatusTarget(null);
     const next = school.status === 'active' ? 'suspended' : 'active';
-    if (!confirm(`${next === 'suspended' ? 'Nonaktifkan' : 'Aktifkan'} ${school.name}?`)) return;
     try {
       await setSchoolStatus(school.id, next);
       await load();
@@ -226,9 +317,9 @@ function SchoolsPage() {
   };
 
   return (
-    <div className="layout">
-      <section className="wide">
-        <h1>Sekolah</h1>
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="grid min-w-0 gap-4">
+        <h1 className="text-xl font-semibold">Sekolah</h1>
         {credential && (
           <CredentialBanner
             title={credential.title}
@@ -236,69 +327,98 @@ function SchoolsPage() {
             onClose={() => setCredential(null)}
           />
         )}
-        {error && <p className="error">{error}</p>}
-        <div className="card">
-          <div className="row">
-            <input
-              placeholder="Cari kode atau nama"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <select value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Semua status</option>
-              <option value="active">Aktif</option>
-              <option value="suspended">Ditangguhkan</option>
-              <option value="archived">Diarsipkan</option>
-            </select>
-            <button type="button" onClick={() => void load()}>
-              Muat ulang
-            </button>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Kode</th>
-                <th>Nama</th>
-                <th>Jenjang</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((school) => (
-                <tr key={school.id}>
-                  <td>
-                    <code>{school.code}</code>
-                  </td>
-                  <td>{school.name}</td>
-                  <td>{school.level}</td>
-                  <td>{school.status}</td>
-                  <td className="row">
-                    <button type="button" className="ghost" onClick={() => void addAdmin(school)}>
-                      Tambah admin
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      onClick={() => void toggleStatus(school)}
-                    >
-                      {school.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="muted">
-                    Belum ada sekolah.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <Card className="min-w-0">
+          <CardHeader>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                className="max-w-xs"
+                placeholder="Cari kode atau nama"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <select
+                className={selectClass}
+                aria-label="Filter status sekolah"
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+              >
+                <option value="">Semua status</option>
+                <option value="active">Aktif</option>
+                <option value="suspended">Ditangguhkan</option>
+                <option value="archived">Diarsipkan</option>
+              </select>
+              <Button type="button" variant="outline" onClick={() => void load()}>
+                Muat ulang
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Kode</TableHead>
+                  <TableHead>Nama</TableHead>
+                  <TableHead>Jenjang</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((school) => (
+                  <TableRow key={school.id}>
+                    <TableCell>
+                      <code>{school.code}</code>
+                    </TableCell>
+                    <TableCell>{school.name}</TableCell>
+                    <TableCell>{school.level}</TableCell>
+                    <TableCell>
+                      <Badge variant={school.status === 'active' ? 'secondary' : 'outline'}>
+                        {STATUS_LABEL[school.status] ?? school.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setAdminTarget(school);
+                            setAdminName('');
+                          }}
+                        >
+                          Tambah admin
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setStatusTarget(school)}
+                        >
+                          {school.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'}
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {rows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-muted-foreground">
+                      Belum ada sekolah.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       </section>
-      <aside>
+      <aside className="grid gap-4">
         <CreateSchool
           onCreated={(school, created) => {
             if (created) setCredential({ title: `Admin ${school.code}`, value: created });
@@ -306,6 +426,66 @@ function SchoolsPage() {
           }}
         />
       </aside>
+
+      <Dialog
+        open={Boolean(adminTarget)}
+        onOpenChange={(open) => {
+          if (!open) setAdminTarget(null);
+        }}
+      >
+        <DialogContent>
+          <form onSubmit={submitAdmin} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Admin baru untuk {adminTarget?.name}</DialogTitle>
+              <DialogDescription>
+                Akun dengan peran administrator sekolah akan dibuat; kredensialnya tampil sekali.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2">
+              <Label htmlFor="new-admin-name">Nama lengkap</Label>
+              <Input
+                id="new-admin-name"
+                value={adminName}
+                onChange={(e) => setAdminName(e.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAdminTarget(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={addBusy || !adminName.trim()}>
+                {addBusy ? 'Menyimpan…' : 'Buat admin'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={Boolean(statusTarget)}
+        onOpenChange={(open) => {
+          if (!open) setStatusTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {statusTarget?.status === 'active' ? 'Nonaktifkan' : 'Aktifkan'} {statusTarget?.name}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {statusTarget?.status === 'active'
+                ? 'Semua sesi pengguna sekolah ini langsung dicabut dan login ditolak.'
+                : 'Sekolah dapat kembali login setelah diaktifkan.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void confirmStatus()}>Lanjutkan</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -336,47 +516,62 @@ function ChangePassword({ onDone, onLogout }: { onDone: () => void; onLogout: ()
   };
 
   return (
-    <main className="login">
-      <form onSubmit={submit}>
-        <h1>Ganti password</h1>
-        <p className="muted">Akun platform masih memakai password sementara.</p>
-        <label>
-          Password saat ini
-          <input
-            type="password"
-            value={currentPassword}
-            onChange={(e) => setCurrent(e.target.value)}
-            required
-            autoFocus
-          />
-        </label>
-        <label>
-          Password baru (min. 12 karakter)
-          <input
-            type="password"
-            minLength={12}
-            value={newPassword}
-            onChange={(e) => setNew(e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Ulangi password baru
-          <input
-            type="password"
-            minLength={12}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            required
-          />
-        </label>
-        {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? 'Menyimpan…' : 'Simpan'}
-        </button>
-        <button type="button" className="ghost" onClick={onLogout}>
-          Keluar
-        </button>
+    <main className="grid min-h-screen place-items-center bg-background p-6">
+      <form onSubmit={submit} className="w-full max-w-sm">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-2xl">Ganti password</CardTitle>
+            <CardDescription>Akun platform masih memakai password sementara.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="platform-current">Password saat ini</Label>
+              <Input
+                id="platform-current"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrent(e.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="platform-new">Password baru (min. 12 karakter)</Label>
+              <Input
+                id="platform-new"
+                type="password"
+                minLength={12}
+                value={newPassword}
+                onChange={(e) => setNew(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="platform-confirm">Ulangi password baru</Label>
+              <Input
+                id="platform-confirm"
+                type="password"
+                minLength={12}
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                required
+              />
+            </div>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Menyimpan…' : 'Simpan'}
+              </Button>
+              <Button type="button" variant="outline" onClick={onLogout}>
+                Keluar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </form>
     </main>
   );
@@ -400,8 +595,8 @@ export function PlatformApp() {
 
   if (!ready)
     return (
-      <main className="login">
-        <p className="muted">Memuat…</p>
+      <main className="grid min-h-screen place-items-center bg-background">
+        <p className="text-muted-foreground">Memuat…</p>
       </main>
     );
   if (!user) return <Login onDone={setUser} />;
@@ -417,19 +612,20 @@ export function PlatformApp() {
   }
 
   return (
-    <div className="app">
-      <header>
+    <div className="mx-auto max-w-[1180px] px-5 pt-5 pb-12">
+      <header className="mb-4 flex items-center gap-3 border-b border-border pb-3">
         <strong>Ruang Didik · Platform</strong>
-        <span className="muted">{user.fullName}</span>
-        <button
+        <span className="flex-1 text-sm text-muted-foreground">{user.fullName}</span>
+        <Button
           type="button"
-          className="ghost"
+          size="sm"
+          variant="outline"
           onClick={() => {
             void platformLogout().then(() => setUser(null));
           }}
         >
           Keluar
-        </button>
+        </Button>
       </header>
       <SchoolsPage />
     </div>

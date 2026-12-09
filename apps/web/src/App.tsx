@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
+import { selectClass } from './lib/ui.js';
 import { PlatformApp } from './PlatformApp.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
@@ -60,9 +61,6 @@ const roleLabel = (role: string) => ROLES.find((item) => item.value === role)?.l
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
-
-const selectClass =
-  'h-9 rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 function CredentialCard({ credential, onClose }: { credential: CreatedUser; onClose: () => void }) {
   const copy = () =>
@@ -716,8 +714,8 @@ function TenantApp() {
 
   if (!ready)
     return (
-      <main className="login">
-        <p className="muted">Memuat…</p>
+      <main className="grid min-h-screen place-items-center bg-background">
+        <p className="text-muted-foreground">Memuat…</p>
       </main>
     );
   if (!user) return <LoginPage onDone={setUser} />;
@@ -744,23 +742,28 @@ function TenantApp() {
   const current = tabs.some((tab) => tab.id === page) ? page : tabs[0]?.id;
 
   return (
-    <div className="app">
-      <header>
+    <div className="mx-auto grid max-w-[1180px] gap-4 px-5 pt-5 pb-12">
+      <header className="flex items-center gap-3 border-b border-border pb-3">
         <strong>Ruang Didik</strong>
-        <span className="muted">
+        <span className="flex-1 text-sm text-muted-foreground">
           {user.fullName} · {user.username}
         </span>
-        <button
+        <Button
           type="button"
-          className="ghost"
+          size="sm"
+          variant="outline"
           onClick={() => {
             void logout().then(() => setUser(null));
           }}
         >
           Keluar
-        </button>
+        </Button>
       </header>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       {tabs.length > 1 && (
         <div className="flex flex-wrap gap-2">
           {tabs.map((tab) => (
