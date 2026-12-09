@@ -10,6 +10,7 @@ import { DomainError } from '../errors.js';
 import type { Can } from '../rbac/can.js';
 import { sanitizeRichText, type Direction } from '../media/sanitize.js';
 import { checksumOf, packageJson, signChecksum, type PackagePayload } from './package.js';
+import { extractDocumentText, parseQuestions, type DocumentKind } from './import-docx.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -127,6 +128,16 @@ const examPatchBody = z
 const idListBody = z.object({
   ids: z.array(z.string().regex(UUID)).min(1).max(200),
 });
+
+const importQuery = z.object({
+  subjectId: z.string().regex(UUID),
+  groupId: z.string().regex(UUID).optional(),
+});
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const DOC_MIME = 'application/msword';
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_QUESTIONS = 200;
 
 export interface ExamDeps {
   pool: Pool;
@@ -317,6 +328,14 @@ async function examDetail(client: PoolClient, id: string) {
 
 export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
+
+  for (const mime of [DOCX_MIME, DOC_MIME]) {
+    app.addContentTypeParser(
+      mime,
+      { parseAs: 'buffer', bodyLimit: MAX_DOC_BYTES + 1 },
+      (_request, body, done) => done(null, body),
+    );
+  }
 
   app.get('/v1/question-groups', { preHandler: guard }, async (request, reply) => {
     await authorize(deps.can, request, 'exam.read');
@@ -1026,4 +1045,118 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
 
     return reply.status(result.idempotent ? 200 : 201).send({ data: result });
   });
+
+  app.post(
+    '/v1/questions/import',
+    { preHandler: guard, bodyLimit: MAX_DOC_BYTES + 1 },
+    async (request, reply) => {
+      const actor = await authorize(deps.can, request, 'exam.manage');
+      const parsedQuery = importQuery.safeParse(request.query);
+      if (!parsedQuery.success) {
+        throw new DomainError('VALIDATION_ERROR', 'subjectId wajib diisi', 400);
+      }
+      const { subjectId, groupId } = parsedQuery.data;
+
+      const mime = (request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+      const kind: DocumentKind | null =
+        mime === DOCX_MIME ? 'docx' : mime === DOC_MIME ? 'doc' : null;
+      if (!kind) {
+        throw new DomainError(
+          'UNSUPPORTED_MEDIA_TYPE',
+          'Hanya dokumen .docx atau .doc yang didukung',
+          415,
+        );
+      }
+
+      const body = request.body;
+      if (!Buffer.isBuffer(body) || body.length === 0) {
+        throw new DomainError('EMPTY_FILE', 'Berkas kosong', 400);
+      }
+      if (body.length > MAX_DOC_BYTES) {
+        throw new DomainError('FILE_TOO_LARGE', 'Maksimal 10 MB', 413);
+      }
+
+      let text: string;
+      try {
+        text = await extractDocumentText(body, kind);
+      } catch {
+        throw new DomainError('PARSE_ERROR', 'Dokumen tidak bisa dibaca', 400);
+      }
+
+      const { questions, warnings } = parseQuestions(text);
+      if (questions.length === 0) {
+        throw new DomainError('NO_QUESTIONS', 'Tidak ada soal yang terdeteksi', 400);
+      }
+      if (questions.length > MAX_IMPORT_QUESTIONS) {
+        throw new DomainError(
+          'TOO_MANY_QUESTIONS',
+          `Maksimal ${MAX_IMPORT_QUESTIONS} soal per impor`,
+          400,
+        );
+      }
+
+      const result = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+        await ensureSubject(client, subjectId);
+        await ensureGroup(client, groupId);
+
+        const ids: string[] = [];
+        let needsKey = 0;
+        for (const question of questions) {
+          const { rows } = await client.query<{ id: string }>(
+            `insert into questions (school_id, subject_id, group_id, stem_text, direction,
+                                    option_count, status, created_by)
+             values ($1, $2, $3, $4, $5, $6, 'draft', $7)
+             returning id`,
+            [
+              request.auth.schoolId,
+              subjectId,
+              groupId ?? null,
+              sanitizeRichText(question.stem, question.direction),
+              question.direction,
+              question.options.length,
+              actor.userId,
+            ],
+          );
+          const id = rows[0]!.id;
+          ids.push(id);
+          if (!question.options.some((option) => option.isCorrect)) needsKey += 1;
+          for (const [index, option] of question.options.entries()) {
+            await client.query(
+              `insert into question_options
+                 (school_id, question_id, label, content_text, is_correct, sort_order)
+               values ($1, $2, $3, $4, $5, $6)`,
+              [
+                request.auth.schoolId,
+                id,
+                option.label,
+                sanitizeRichText(option.text, question.direction),
+                option.isCorrect,
+                index + 1,
+              ],
+            );
+          }
+        }
+
+        await writeAudit(client, {
+          schoolId: request.auth.schoolId,
+          actorUserId: actor.userId,
+          action: 'question.imported',
+          entityType: 'question',
+          after: { count: ids.length, kind },
+          ...meta(request),
+        });
+
+        return { ids, needsKey };
+      });
+
+      return reply.status(201).send({
+        data: {
+          imported: result.ids.length,
+          needsKey: result.needsKey,
+          ids: result.ids,
+          warnings,
+        },
+      });
+    },
+  );
 }

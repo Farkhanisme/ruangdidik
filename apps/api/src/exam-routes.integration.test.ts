@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Document, Packer, Paragraph } from 'docx';
 import { buildApp } from './app.js';
 import { hashPassword } from './auth/password.js';
 import { registerAuthRoutes } from './auth/routes.js';
@@ -686,5 +687,101 @@ describe('publish ujian', () => {
       headers: bearer(teacherToken),
     });
     expect(teacherPublish.statusCode).toBe(403);
+  });
+});
+
+describe('import dokumen Word', () => {
+  const buildDocx = async (lines: string[]) => {
+    const document = new Document({
+      sections: [{ children: lines.map((text) => new Paragraph({ text })) }],
+    });
+    return Packer.toBuffer(document);
+  };
+
+  it('mengimpor .docx menjadi draft soal dengan kunci dan arah', async () => {
+    const docx = await buildDocx([
+      '1. Berapa 1 + 1?',
+      'A. 2',
+      'B. 3',
+      'Kunci: A',
+      '2. ما هو ٢ + ٢؟',
+      'A. ٣',
+      'B. ٤',
+      'Kunci: A',
+    ]);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/questions/import?subjectId=${subjectId}`,
+      headers: {
+        ...bearer(adminToken),
+        'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      payload: docx,
+    });
+
+    expect(res.statusCode).toBe(201);
+    const data = res.json().data;
+    expect(data).toMatchObject({ imported: 2, needsKey: 0 });
+
+    const stored = await owner.query(
+      `select q.direction, q.status, count(o.id)::int as options,
+              count(*) filter (where o.is_correct)::int as correct
+         from questions q join question_options o on o.question_id = q.id
+        where q.id = any($1::uuid[])
+        group by q.id, q.direction, q.status`,
+      [data.ids],
+    );
+    expect(stored.rows).toHaveLength(2);
+    expect(stored.rows.every((row) => row.status === 'draft' && row.options >= 2)).toBe(true);
+    expect(stored.rows.some((row) => row.direction === 'rtl')).toBe(true);
+    expect(stored.rows.every((row) => row.correct === 1)).toBe(true);
+  });
+
+  it('menandai soal tanpa kunci dan menolak berkas/tak berizin', async () => {
+    const noKey = await buildDocx(['1. Soal tanpa kunci', 'A. Satu', 'B. Dua']);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/questions/import?subjectId=${subjectId}`,
+      headers: {
+        ...bearer(adminToken),
+        'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      payload: noKey,
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().data.needsKey).toBe(1);
+    expect(res.json().data.warnings.length).toBeGreaterThan(0);
+
+    const wrongType = await app.inject({
+      method: 'POST',
+      url: `/v1/questions/import?subjectId=${subjectId}`,
+      headers: { ...bearer(adminToken), 'content-type': 'text/plain' },
+      payload: Buffer.from('halo'),
+    });
+    expect(wrongType.statusCode).toBe(415);
+
+    const broken = await app.inject({
+      method: 'POST',
+      url: `/v1/questions/import?subjectId=${subjectId}`,
+      headers: {
+        ...bearer(adminToken),
+        'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      payload: Buffer.from('bukan docx'),
+    });
+    expect(broken.statusCode).toBe(400);
+    expect(broken.json().error.code).toBe('PARSE_ERROR');
+
+    const teacher = await app.inject({
+      method: 'POST',
+      url: `/v1/questions/import?subjectId=${subjectId}`,
+      headers: {
+        ...bearer(teacherToken),
+        'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      },
+      payload: noKey,
+    });
+    expect(teacher.statusCode).toBe(403);
   });
 });

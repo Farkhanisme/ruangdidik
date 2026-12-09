@@ -137,7 +137,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [x] **T4.5** Publish: snapshot paket + `answer_key` (kunci & bobot) + checksum + signature; pembuatan participants; idempoten.
   - Status: selesai. Migrasi `0016`: izin `exam.publish` (hanya admin) + kolom `signature`. `POST /v1/exams/:id/publish` memvalidasi soal/kelas/siswa aktif, menyusun snapshot paket (disimpan di `answer_key` JSONB, `storage_key` berupa penanda `db://...` yang tidak disajikan publik), checksum SHA-256 dan signature HMAC-SHA256 (`AUTH_SECRET`), membuat peserta dari enrollment aktif kelas terpilih dengan `shuffle_seed`, `on conflict do nothing`, lalu status `published`. Publish ulang → `200` idempoten tanpa versi/peserta baru. Tes unit 2 (checksum/signature) + integrasi 2.
   - Verifikasi: publish 2× → satu versi; edit soal setelah publish → 409.
-- [ ] **T4.6** (Opsional, timebox 1 hari) Import `.docx` → draft soal + review manual.
+- [x] **T4.6** Import `.docx`/`.doc` → draft soal + review manual.
+  - Status: selesai (API). `POST /v1/questions/import?subjectId=&groupId=`: `.docx` via mammoth, `.doc` legacy via word-extractor; heuristik nomor soal (`1.`/`1)`), opsi (`A.`/`A)`), `Kunci:`/`Jawaban:`, arah RTL otomatis dari huruf Arab, maks 10 MB / 200 soal. Soal disimpan sebagai draft; kunci hilang dihitung `needsKey` dan dilaporkan sebagai warning; kunci ganda hanya yang pertama dipakai. Audit `question.imported`. Dependency baru: mammoth, word-extractor (+types), docx (dev, untuk tes). Tes unit 4 + integrasi 2. Batasan: gambar/format kaya tidak diimpor; `.doc` legacy belum diuji dengan berkas nyata.
 - [ ] **T4.7** Web: editor soal (pratinjau Arab RTL), daftar soal, builder ujian, halaman publish.
 - [ ] **T4.8** Tes: soal RTL, stimulus grup, gambar, opsi panjang.
 
