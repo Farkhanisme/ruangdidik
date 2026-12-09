@@ -48,6 +48,11 @@ let otherSchoolId: string;
 let subjectId: string;
 let otherSubjectId: string;
 let otherMediaId: string;
+let yearId: string;
+let termId: string;
+let classId: string;
+let otherYearClassId: string;
+let foreignSubjectQuestionId: string;
 let adminToken: string;
 let teacherToken: string;
 let studentToken: string;
@@ -119,6 +124,43 @@ beforeAll(async () => {
       [otherSchoolId],
     )
   ).rows[0].id as string;
+  yearId = (
+    await owner.query(
+      "insert into academic_years (school_id, name, starts_on, ends_on) values ($1, '2026/2027', '2026-07-01', '2027-06-30') returning id",
+      [schoolId],
+    )
+  ).rows[0].id as string;
+  termId = (
+    await owner.query(
+      "insert into terms (school_id, academic_year_id, name, starts_on, ends_on) values ($1, $2, 'Ganjil', '2026-07-01', '2026-12-31') returning id",
+      [schoolId, yearId],
+    )
+  ).rows[0].id as string;
+  classId = (
+    await owner.query(
+      "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 7, 'VII A') returning id",
+      [schoolId, yearId],
+    )
+  ).rows[0].id as string;
+  const otherYearId = (
+    await owner.query(
+      "insert into academic_years (school_id, name, starts_on, ends_on) values ($1, '2025/2026', '2025-07-01', '2026-06-30') returning id",
+      [schoolId],
+    )
+  ).rows[0].id as string;
+  otherYearClassId = (
+    await owner.query(
+      "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 7, 'VII Lama') returning id",
+      [schoolId, otherYearId],
+    )
+  ).rows[0].id as string;
+  foreignSubjectQuestionId = (
+    await owner.query(
+      "insert into questions (school_id, subject_id, stem_text) values ($1, $2, 'Soal mapel lain') returning id",
+      [schoolId, otherSubjectId],
+    )
+  ).rows[0].id as string;
+
   otherMediaId = (
     await owner.query(
       "insert into media_files (school_id, storage_key, mime, size_bytes, sha256) values ($1, $2, 'image/png', 10, 'x') returning id",
@@ -134,10 +176,19 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const ids = [[schoolId, otherSchoolId]];
-  await owner.query('delete from questions where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from exam_answers where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from exam_events where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from exam_participants where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from exam_questions where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from exam_classes where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from exams where school_id = any($1::uuid[])', ids);
   await owner.query('delete from question_options where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from questions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from question_groups where school_id = any($1::uuid[])', ids);
   await owner.query('delete from media_files where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from classes where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from terms where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from academic_years where school_id = any($1::uuid[])', ids);
   await owner.query('delete from subjects where school_id = any($1::uuid[])', ids);
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
@@ -309,5 +360,177 @@ describe('bank soal', () => {
       payload: questionPayload({ subjectId: otherSubjectId }),
     });
     expect(foreignSubject.statusCode).toBe(404);
+  });
+});
+
+describe('builder ujian', () => {
+  const examPayload = (overrides: Record<string, unknown> = {}) => ({
+    academicYearId: yearId,
+    termId,
+    subjectId,
+    title: 'PTS Matematika',
+    durationMinutes: 90,
+    scheduledStartAt: '2026-10-05T08:00:00+07:00',
+    scheduledEndAt: '2026-10-05T10:00:00+07:00',
+    ...overrides,
+  });
+
+  it('membuat ujian, menolak jadwal terlalu pendek dan semester beda tahun', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/exams',
+      headers: bearer(adminToken),
+      payload: examPayload(),
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data).toMatchObject({ status: 'draft', title: 'PTS Matematika' });
+
+    const tooShort = await app.inject({
+      method: 'POST',
+      url: '/v1/exams',
+      headers: bearer(adminToken),
+      payload: examPayload({
+        scheduledStartAt: '2026-10-05T08:00:00+07:00',
+        scheduledEndAt: '2026-10-05T08:30:00+07:00',
+      }),
+    });
+    expect(tooShort.statusCode).toBe(400);
+
+    const wrongTerm = await app.inject({
+      method: 'POST',
+      url: '/v1/exams',
+      headers: bearer(adminToken),
+      payload: examPayload({ academicYearId: randomUUID() }),
+    });
+    expect(wrongTerm.statusCode).toBe(400);
+    expect(wrongTerm.json().error.code).toBe('TERM_YEAR_MISMATCH');
+  });
+
+  it('memilih soal: menolak mapel lain dan soal arsip', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const examId = (list.json().data as { id: string }[])[0]!.id;
+
+    const questions = await app.inject({
+      method: 'GET',
+      url: `/v1/questions?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const questionId = (questions.json().data as { id: string }[])[0]!.id;
+
+    const set = await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/questions`,
+      headers: bearer(adminToken),
+      payload: { ids: [questionId] },
+    });
+    expect(set.statusCode).toBe(200);
+    expect(set.json().data.questions).toHaveLength(1);
+    expect(set.json().data.questions[0]).toMatchObject({ position: 1 });
+
+    const duplicate = await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/questions`,
+      headers: bearer(adminToken),
+      payload: { ids: [questionId, questionId] },
+    });
+    expect(duplicate.statusCode).toBe(400);
+
+    const foreign = await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/questions`,
+      headers: bearer(adminToken),
+      payload: { ids: [foreignSubjectQuestionId] },
+    });
+    expect(foreign.statusCode).toBe(400);
+    expect(foreign.json().error.code).toBe('SUBJECT_MISMATCH');
+
+    await owner.query("update questions set status = 'archived' where id = $1", [questionId]);
+    const archived = await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/questions`,
+      headers: bearer(adminToken),
+      payload: { ids: [questionId] },
+    });
+    expect(archived.statusCode).toBe(400);
+    expect(archived.json().error.code).toBe('QUESTION_ARCHIVED');
+    await owner.query("update questions set status = 'draft' where id = $1", [questionId]);
+  });
+
+  it('memilih kelas dan menolak kelas dari tahun lain', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const examId = (list.json().data as { id: string }[])[0]!.id;
+
+    const ok = await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/classes`,
+      headers: bearer(adminToken),
+      payload: { ids: [classId] },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().data.classes).toHaveLength(1);
+
+    const wrongYear = await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${examId}/classes`,
+      headers: bearer(adminToken),
+      payload: { ids: [otherYearClassId] },
+    });
+    expect(wrongYear.statusCode).toBe(400);
+    expect(wrongYear.json().error.code).toBe('CLASS_YEAR_MISMATCH');
+  });
+
+  it('hanya boleh diubah saat draft dan disembunyikan dari siswa', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const examId = (list.json().data as { id: string }[])[0]!.id;
+
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/v1/exams/${examId}`,
+      headers: bearer(adminToken),
+      payload: { title: 'PTS Matematika Revisi', shuffleOptions: false },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().data.title).toBe('PTS Matematika Revisi');
+
+    await owner.query("update exams set status = 'published' where id = $1", [examId]);
+    const frozen = await app.inject({
+      method: 'PATCH',
+      url: `/v1/exams/${examId}`,
+      headers: bearer(adminToken),
+      payload: { title: 'Tidak boleh' },
+    });
+    expect(frozen.statusCode).toBe(409);
+    expect(frozen.json().error.code).toBe('EXAM_NOT_DRAFT');
+    await owner.query("update exams set status = 'draft' where id = $1", [examId]);
+
+    const studentRead = await app.inject({
+      method: 'GET',
+      url: '/v1/exams',
+      headers: bearer(studentToken),
+    });
+    expect(studentRead.statusCode).toBe(403);
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}`,
+      headers: bearer(teacherToken),
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().data).toMatchObject({
+      academic_year_name: '2026/2027',
+      term_name: 'Ganjil',
+    });
   });
 });

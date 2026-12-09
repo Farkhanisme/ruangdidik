@@ -83,10 +83,65 @@ const groupBody = z.object({
   direction: z.enum(['ltr', 'rtl']).default('ltr'),
 });
 
+const examCreateBody = z
+  .object({
+    academicYearId: z.string().regex(UUID),
+    termId: z.string().regex(UUID),
+    subjectId: z.string().regex(UUID),
+    title: z.string().min(1).max(200),
+    instructions: z.string().max(5000).optional(),
+    durationMinutes: z.number().int().min(5).max(240),
+    scheduledStartAt: z.string().datetime({ offset: true }),
+    scheduledEndAt: z.string().datetime({ offset: true }),
+    shuffleQuestions: z.boolean().default(true),
+    shuffleOptions: z.boolean().default(true),
+    resultRelease: z.enum(['immediate', 'after_window', 'manual']).default('after_window'),
+    passingScore: z.number().min(0).max(100).optional(),
+  })
+  .refine((value) => new Date(value.scheduledEndAt) > new Date(value.scheduledStartAt), {
+    message: 'Jadwal selesai harus setelah mulai',
+  })
+  .refine(
+    (value) =>
+      new Date(value.scheduledEndAt).getTime() - new Date(value.scheduledStartAt).getTime() >=
+      value.durationMinutes * 60_000,
+    { message: 'Rentang jadwal lebih pendek dari durasi ujian' },
+  );
+
+const examPatchBody = z
+  .object({
+    title: z.string().min(1).max(200).optional(),
+    instructions: z.string().max(5000).optional(),
+    durationMinutes: z.number().int().min(5).max(240).optional(),
+    scheduledStartAt: z.string().datetime({ offset: true }).optional(),
+    scheduledEndAt: z.string().datetime({ offset: true }).optional(),
+    shuffleQuestions: z.boolean().optional(),
+    shuffleOptions: z.boolean().optional(),
+    resultRelease: z.enum(['immediate', 'after_window', 'manual']).optional(),
+    passingScore: z.number().min(0).max(100).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'Tidak ada perubahan' });
+
+const idListBody = z.object({
+  ids: z.array(z.string().regex(UUID)).min(1).max(200),
+});
+
 export interface ExamDeps {
   pool: Pool;
   secret: string;
   can: Can;
+}
+
+interface ExamRow {
+  id: string;
+  subject_id: string;
+  academic_year_id: string;
+  term_id: string;
+  title: string;
+  status: string;
+  duration_minutes: number;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
 }
 
 interface QuestionRow {
@@ -196,6 +251,66 @@ function mediaIdsOf(body: {
   return (body.options ?? [])
     .map((option) => option.contentMediaId)
     .filter((value): value is string => Boolean(value));
+}
+
+async function findExam(client: PoolClient, id: string): Promise<ExamRow> {
+  const { rows } = await client.query<ExamRow>(
+    `select id, subject_id, academic_year_id, term_id, title, status, duration_minutes,
+            scheduled_start_at, scheduled_end_at
+       from exams where id = $1`,
+    [id],
+  );
+  if (!rows[0]) throw new DomainError('EXAM_NOT_FOUND', 'Ujian tidak ada', 404);
+  return rows[0];
+}
+
+function ensureDraft(exam: ExamRow): void {
+  if (exam.status !== 'draft') {
+    throw new DomainError('EXAM_NOT_DRAFT', 'Ujian hanya bisa diubah saat masih draft', 409);
+  }
+}
+
+async function ensureTermYear(
+  client: PoolClient,
+  termId: string,
+  academicYearId: string,
+): Promise<void> {
+  const { rows } = await client.query(
+    'select 1 from terms where id = $1 and academic_year_id = $2',
+    [termId, academicYearId],
+  );
+  if (!rows[0]) {
+    throw new DomainError('TERM_YEAR_MISMATCH', 'Semester bukan milik tahun ajaran itu', 400);
+  }
+}
+
+async function examDetail(client: PoolClient, id: string) {
+  const exam = await findExam(client, id);
+  const { rows: meta } = await client.query(
+    `select e.instructions, e.shuffle_questions, e.shuffle_options, e.result_release,
+            e.passing_score, e.published_at, e.created_at, e.updated_at,
+            s.code as subject_code, s.name as subject_name,
+            y.name as academic_year_name, t.name as term_name
+       from exams e
+       join subjects s on s.id = e.subject_id
+       join academic_years y on y.id = e.academic_year_id
+       join terms t on t.id = e.term_id
+      where e.id = $1`,
+    [id],
+  );
+  const { rows: classes } = await client.query(
+    `select c.id, c.name, c.grade_level
+       from exam_classes ec join classes c on c.id = ec.class_id
+      where ec.exam_id = $1 order by c.grade_level, c.name`,
+    [id],
+  );
+  const { rows: questions } = await client.query(
+    `select eq.position, q.id, q.code, q.stem_text, q.direction, q.option_count, q.status
+       from exam_questions eq join questions q on q.id = eq.question_id
+      where eq.exam_id = $1 order by eq.position`,
+    [id],
+  );
+  return { ...exam, ...meta[0], classes, questions };
 }
 
 export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
@@ -444,5 +559,264 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
     });
 
     return reply.send({ data: row });
+  });
+
+  app.get('/v1/exams', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'exam.read');
+    const parsed = listQuery.safeParse(request.query);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Parameter daftar ujian tidak valid', 400);
+    }
+    const { subjectId, status, q, limit, offset } = parsed.data;
+
+    const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query(
+        `select e.id, e.title, e.status, e.duration_minutes, e.scheduled_start_at,
+                e.scheduled_end_at, e.result_release,
+                s.code as subject_code, s.name as subject_name,
+                y.name as academic_year_name, t.name as term_name,
+                (select count(*)::int from exam_questions eq where eq.exam_id = e.id) as question_count,
+                (select count(*)::int from exam_classes ec where ec.exam_id = e.id) as class_count
+           from exams e
+           join subjects s on s.id = e.subject_id
+           join academic_years y on y.id = e.academic_year_id
+           join terms t on t.id = e.term_id
+          where ($1::uuid is null or e.subject_id = $1)
+            and ($2::text is null or e.status::text = $2)
+            and ($3::text is null or e.title ilike '%' || $3 || '%')
+          order by e.scheduled_start_at desc
+          limit $4 offset $5`,
+        [subjectId ?? null, status ?? null, q ?? null, limit, offset],
+      );
+      return rows;
+    });
+    return reply.send({ data: rows, meta: { limit, offset, count: rows.length } });
+  });
+
+  app.get('/v1/exams/:id', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'exam.read');
+    const params = idParams.safeParse(request.params);
+    if (!params.success) throw new DomainError('VALIDATION_ERROR', 'Id ujian tidak valid', 400);
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, (client) =>
+      examDetail(client, params.data.id),
+    );
+    return reply.send({ data });
+  });
+
+  app.post('/v1/exams', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.manage');
+    const parsed = examCreateBody.safeParse(request.body);
+    if (!parsed.success) {
+      throw new DomainError(
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Data ujian tidak valid',
+        400,
+      );
+    }
+    const body = parsed.data;
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      await ensureSubject(client, body.subjectId);
+      await ensureTermYear(client, body.termId, body.academicYearId);
+      const { rows } = await client.query<{ id: string }>(
+        `insert into exams (school_id, academic_year_id, term_id, subject_id, title, instructions,
+                            duration_minutes, scheduled_start_at, scheduled_end_at,
+                            shuffle_questions, shuffle_options, result_release, passing_score, created_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         returning id`,
+        [
+          request.auth.schoolId,
+          body.academicYearId,
+          body.termId,
+          body.subjectId,
+          body.title,
+          body.instructions ?? null,
+          body.durationMinutes,
+          body.scheduledStartAt,
+          body.scheduledEndAt,
+          body.shuffleQuestions,
+          body.shuffleOptions,
+          body.resultRelease,
+          body.passingScore ?? null,
+          actor.userId,
+        ],
+      );
+      const id = rows[0]!.id;
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.created',
+        entityType: 'exam',
+        entityId: id,
+        after: { title: body.title, subjectId: body.subjectId },
+        ...meta(request),
+      });
+      return examDetail(client, id);
+    });
+
+    return reply.status(201).send({ data });
+  });
+
+  app.patch('/v1/exams/:id', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.manage');
+    const params = idParams.safeParse(request.params);
+    const parsed = examPatchBody.safeParse(request.body);
+    if (!params.success || !parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Data ujian tidak valid', 400);
+    }
+    const patch = parsed.data;
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+      ensureDraft(exam);
+
+      const start = patch.scheduledStartAt ?? exam.scheduled_start_at;
+      const end = patch.scheduledEndAt ?? exam.scheduled_end_at;
+      const duration = patch.durationMinutes ?? exam.duration_minutes;
+      if (new Date(end) <= new Date(start)) {
+        throw new DomainError('INVALID_RANGE', 'Jadwal selesai harus setelah mulai', 400);
+      }
+      if (new Date(end).getTime() - new Date(start).getTime() < duration * 60_000) {
+        throw new DomainError('WINDOW_TOO_SHORT', 'Rentang jadwal lebih pendek dari durasi', 400);
+      }
+
+      await client.query(
+        `update exams
+            set title = coalesce($2, title),
+                instructions = coalesce($3, instructions),
+                duration_minutes = $4,
+                scheduled_start_at = $5,
+                scheduled_end_at = $6,
+                shuffle_questions = coalesce($7, shuffle_questions),
+                shuffle_options = coalesce($8, shuffle_options),
+                result_release = coalesce($9, result_release),
+                passing_score = coalesce($10, passing_score)
+          where id = $1`,
+        [
+          exam.id,
+          patch.title ?? null,
+          patch.instructions ?? null,
+          duration,
+          start,
+          end,
+          patch.shuffleQuestions ?? null,
+          patch.shuffleOptions ?? null,
+          patch.resultRelease ?? null,
+          patch.passingScore ?? null,
+        ],
+      );
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.updated',
+        entityType: 'exam',
+        entityId: exam.id,
+        after: { title: patch.title ?? exam.title },
+        ...meta(request),
+      });
+      return examDetail(client, exam.id);
+    });
+
+    return reply.send({ data });
+  });
+
+  app.put('/v1/exams/:id/questions', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.manage');
+    const params = idParams.safeParse(request.params);
+    const parsed = idListBody.safeParse(request.body);
+    if (!params.success || !parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Daftar soal tidak valid', 400);
+    }
+    const ids = parsed.data.ids;
+    if (new Set(ids).size !== ids.length) {
+      throw new DomainError('DUPLICATE_QUESTION', 'Soal yang sama dipilih dua kali', 400);
+    }
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+      ensureDraft(exam);
+
+      const { rows } = await client.query<{ id: string; subject_id: string; status: string }>(
+        'select id, subject_id, status from questions where id = any($1::uuid[])',
+        [ids],
+      );
+      if (rows.length !== ids.length) {
+        throw new DomainError('QUESTION_NOT_FOUND', 'Ada soal yang tidak ditemukan', 404);
+      }
+      if (rows.some((row) => row.subject_id !== exam.subject_id)) {
+        throw new DomainError('SUBJECT_MISMATCH', 'Soal harus dari mapel ujian', 400);
+      }
+      if (rows.some((row) => row.status === 'archived')) {
+        throw new DomainError('QUESTION_ARCHIVED', 'Soal arsip tidak bisa dipakai', 400);
+      }
+
+      await client.query('delete from exam_questions where exam_id = $1', [exam.id]);
+      for (const [index, questionId] of ids.entries()) {
+        await client.query(
+          `insert into exam_questions (school_id, exam_id, question_id, position)
+           values ($1, $2, $3, $4)`,
+          [request.auth.schoolId, exam.id, questionId, index + 1],
+        );
+      }
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.questions_set',
+        entityType: 'exam',
+        entityId: exam.id,
+        after: { count: ids.length },
+        ...meta(request),
+      });
+      return examDetail(client, exam.id);
+    });
+
+    return reply.send({ data });
+  });
+
+  app.put('/v1/exams/:id/classes', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.manage');
+    const params = idParams.safeParse(request.params);
+    const parsed = idListBody.safeParse(request.body);
+    if (!params.success || !parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Daftar kelas tidak valid', 400);
+    }
+    const ids = [...new Set(parsed.data.ids)];
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+      ensureDraft(exam);
+
+      const { rows } = await client.query<{ id: string; academic_year_id: string }>(
+        'select id, academic_year_id from classes where id = any($1::uuid[])',
+        [ids],
+      );
+      if (rows.length !== ids.length) {
+        throw new DomainError('CLASS_NOT_FOUND', 'Ada kelas yang tidak ditemukan', 404);
+      }
+      if (rows.some((row) => row.academic_year_id !== exam.academic_year_id)) {
+        throw new DomainError('CLASS_YEAR_MISMATCH', 'Kelas bukan dari tahun ajaran ujian', 400);
+      }
+
+      await client.query('delete from exam_classes where exam_id = $1', [exam.id]);
+      for (const classId of ids) {
+        await client.query(
+          'insert into exam_classes (school_id, exam_id, class_id) values ($1, $2, $3)',
+          [request.auth.schoolId, exam.id, classId],
+        );
+      }
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.classes_set',
+        entityType: 'exam',
+        entityId: exam.id,
+        after: { count: ids.length },
+        ...meta(request),
+      });
+      return examDetail(client, exam.id);
+    });
+
+    return reply.send({ data });
   });
 }
