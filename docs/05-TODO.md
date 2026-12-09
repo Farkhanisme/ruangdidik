@@ -115,7 +115,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. Kartu 85×54 mm berisi nama sekolah, nama siswa, NISN, kelas, dan QR berisi `qr_token` (bukan NISN). `pdf-lib` + `qrcode` (dependency baru, keduanya JS murni, tanpa build native). Izin `student.read`; karakter di luar WinAnsi disanitasi agar PDF tidak gagal; siswa sekolah lain → 404. Tes unit 2 + integrasi 2.
 - [ ] **T3.7** Web: daftar siswa, form pendaftaran, import, unduh kredensial sekali, cetak kartu QR.
   - Status: selesai. Tab **Siswa** (daftar + cari nama/NISN/username), form pendaftaran dengan kelas (label tahun ajaran) & wali opsional, kredensial siswa + wali tampil sekali + salin, tombol **Kartu QR** (unduh PDF via blob), dan panel **Import CSV** (pilih file, laporan per baris, unduh kredensial CSV sekali). Didukung `GET /v1/students` (filter q/classId/status + paginasi), `POST /v1/students/import`, dan `academic_year_name` di `GET /v1/classes`.
-- [ ] **T3.8** Tes: satu wali 2 anak; NISN duplikat; pindah kelas.
+- [x] **T3.8** Tes: satu wali 2 anak; NISN duplikat; pindah kelas.
+  - Status: selesai. Wali 2 anak dan NISN duplikat sudah teruji (T3.4/T3.5); ditambah `POST /v1/students/:id/transfer` — enrollment aktif lama jadi `transferred`, kelas tujuan baru `active`, idempoten bila sudah di kelas itu. Tes: pindah kelas, pindah ulang, kelas sekolah lain, peran siswa. Sisa gate M3 hanya uji nyata 30 siswa via CSV.
 
 **Gate M3:** 1 kelas nyata (≥ 30 siswa) terdaftar dari CSV, akun & kartu QR siap.
 

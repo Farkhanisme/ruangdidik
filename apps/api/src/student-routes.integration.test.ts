@@ -48,6 +48,7 @@ let otherSchoolId: string;
 let adminToken: string;
 let teacherToken: string;
 let classA: string;
+let classA2: string;
 let classB: string;
 let firstGuardianId: string;
 let studentId: string;
@@ -106,6 +107,12 @@ beforeAll(async () => {
   classA = (
     await owner.query(
       "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 7, 'VII A') returning id",
+      [schoolId, yearId],
+    )
+  ).rows[0].id;
+  classA2 = (
+    await owner.query(
+      "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 8, 'VIII A') returning id",
       [schoolId, yearId],
     )
   ).rows[0].id;
@@ -410,5 +417,65 @@ describe('GET /v1/students', () => {
       headers: bearer(teacherToken),
     });
     expect(search.statusCode).toBe(200);
+  });
+});
+
+describe('POST /v1/students/:id/transfer', () => {
+  it('memindahkan kelas: enrollment lama transferred, baru aktif, idempoten', async () => {
+    const first = await app.inject({
+      method: 'POST',
+      url: `/v1/students/${studentId}/transfer`,
+      headers: bearer(adminToken),
+      payload: { classId: classA2 },
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().data).toMatchObject({
+      moved: true,
+      previousClassId: classA,
+      classId: classA2,
+    });
+
+    const rows = await owner.query(
+      'select class_id, status::text from student_enrollments where student_id = $1 order by status',
+      [studentId],
+    );
+    expect(rows.rows).toEqual([
+      { class_id: classA2, status: 'active' },
+      { class_id: classA, status: 'transferred' },
+    ]);
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/students/${studentId}/transfer`,
+      headers: bearer(adminToken),
+      payload: { classId: classA2 },
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().data.moved).toBe(false);
+
+    const active = await owner.query(
+      "select count(*)::int as n from student_enrollments where student_id = $1 and status = 'active'",
+      [studentId],
+    );
+    expect(active.rows[0].n).toBe(1);
+  });
+
+  it('menolak kelas sekolah lain dan peran tanpa izin', async () => {
+    const foreign = await app.inject({
+      method: 'POST',
+      url: `/v1/students/${studentId}/transfer`,
+      headers: bearer(adminToken),
+      payload: { classId: classB },
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json().error.code).toBe('CLASS_NOT_FOUND');
+
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: `/v1/students/${studentId}/transfer`,
+      headers: bearer(studentRoleToken),
+      payload: { classId: classA },
+    });
+    expect(forbidden.statusCode).toBe(403);
   });
 });

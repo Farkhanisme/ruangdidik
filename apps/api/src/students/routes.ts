@@ -46,6 +46,7 @@ const studentBody = z.object({
 const importBody = z.object({ csv: z.string().min(1).max(2_000_000) });
 
 const idParams = z.object({ id: z.string().regex(UUID) });
+const transferBody = z.object({ classId: z.string().regex(UUID) });
 
 const listQuery = z.object({
   q: z.string().min(1).max(100).optional(),
@@ -287,5 +288,69 @@ export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): 
       .header('content-type', 'application/pdf')
       .header('content-disposition', `inline; filename="kartu-${params.data.id}.pdf"`)
       .send(Buffer.from(pdf));
+  });
+
+  app.post('/v1/students/:id/transfer', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'student.manage');
+    const params = idParams.safeParse(request.params);
+    const body = transferBody.safeParse(request.body);
+    if (!params.success || !body.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Data pindah kelas tidak valid', 400);
+    }
+    const { id } = params.data;
+    const { classId } = body.data;
+
+    const result = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const student = await client.query('select 1 from students where id = $1', [id]);
+      if (!student.rowCount) {
+        throw new DomainError('STUDENT_NOT_FOUND', 'Siswa tidak ada', 404);
+      }
+
+      const { rows: classes } = await client.query<{ academic_year_id: string }>(
+        'select academic_year_id from classes where id = $1',
+        [classId],
+      );
+      if (!classes[0]) throw new DomainError('CLASS_NOT_FOUND', 'Kelas tidak ada', 404);
+      const yearId = classes[0].academic_year_id;
+
+      const { rows: current } = await client.query<{ id: string; class_id: string }>(
+        `select id, class_id from student_enrollments
+          where student_id = $1 and academic_year_id = $2 and status = 'active'
+          for update`,
+        [id, yearId],
+      );
+      const previous = current[0] ?? null;
+
+      // Idempoten: sudah di kelas tujuan, tidak membuat baris baru.
+      if (previous?.class_id === classId) {
+        return { studentId: id, classId, moved: false, previousClassId: previous.class_id };
+      }
+
+      if (previous) {
+        await client.query("update student_enrollments set status = 'transferred' where id = $1", [
+          previous.id,
+        ]);
+      }
+      await client.query(
+        `insert into student_enrollments (school_id, student_id, class_id, academic_year_id)
+         values ($1, $2, $3, $4)`,
+        [request.auth.schoolId, id, classId, yearId],
+      );
+
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'student.transferred',
+        entityType: 'student',
+        entityId: id,
+        before: { classId: previous?.class_id ?? null },
+        after: { classId },
+        ...meta(request),
+      });
+
+      return { studentId: id, classId, moved: true, previousClassId: previous?.class_id ?? null };
+    });
+
+    return reply.send({ data: result });
   });
 }
