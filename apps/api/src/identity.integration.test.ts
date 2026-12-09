@@ -101,7 +101,6 @@ afterAll(async () => {
   await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
   await owner.query('delete from users where school_id = any($1::uuid[])', ids);
   await owner.query('delete from schools where id = any($1::uuid[])', ids);
-  await owner.query("delete from sub_role_catalog where code = 'bendahara'");
 
   await redis.del(`login-ip:127.0.0.1`, `login:127.0.0.1:${code}:admin_${id}`);
   await app.close();
@@ -429,7 +428,7 @@ describe('GET /v1/users', () => {
     const me = await app.inject({ method: 'GET', url: '/v1/me', headers: bearer(token) });
     expect(me.statusCode).toBe(200);
     expect(me.json().data).toMatchObject({ mustChangePassword: true, roles: ['teacher_staff'] });
-    expect(me.json().data.permissions).toEqual([]);
+    expect(me.json().data.permissions).toEqual(['academic.read']);
 
     const adminMe = await app.inject({
       method: 'GET',

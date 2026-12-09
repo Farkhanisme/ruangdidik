@@ -1,6 +1,7 @@
 import { Pool } from 'pg';
 import { Redis } from 'ioredis';
 import { buildApp } from './app.js';
+import { registerAcademicRoutes } from './academic/routes.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { env } from './config.js';
 import { appDatabaseUrl } from './db.js';
@@ -43,6 +44,7 @@ if (access) registerPlatformRoutes(app, { pool: db, secret: env.AUTH_SECRET, acc
 const can = createCan({ pool: db });
 registerUserRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerRbacRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+registerAcademicRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
