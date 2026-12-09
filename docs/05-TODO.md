@@ -38,9 +38,9 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Keputusan: Tailwind, router, dan TanStack Query **tidak dipakai** — UI baru dua pintu dan ±700 baris; tambahkan saat halaman M3 bertambah banyak.
 - [x] **T0.5** Migration runner (`node-pg-migrate`) + `0001_extensions.sql` (`pgcrypto`, `citext`, `pg_trgm`).
   - Verifikasi: `pnpm db:migrate` di DB kosong. → `node-pg-migrate` 9.0.1, migrasi `0001_extensions` jalan; `db:migrate` idempoten ("No migrations to run!"). `vector` sengaja ditunda sampai image `pgvector/pgvector:pg16` dipakai di P2.
-- [ ] **T0.6** CI: lint, typecheck, unit, integration (Postgres service).
-  - Verifikasi: pipeline hijau.
-  - Status: `.github/workflows/ci.yml` dibuat — job `check` (install, lint, format:check, typecheck, unit) dan `integration` (postgres:16 + redis:7, `pnpm db:migrate`, isi password role `app_rw`, `pnpm test:integration`). Alur migrasi dari DB kosong diuji lokal di database `simos_ci`: 7 file / 73 tes hijau. `db:migrate` memakai `--env-file-if-exists` agar bisa jalan tanpa `.env`. Menunggu run pertama di GitHub Actions.
+- [x] **T0.6** CI: lint, typecheck, unit, integration (Postgres service).
+  - Verifikasi: run pertama https://github.com/Farkhanisme/ruangdidik/actions/runs/48222958466 — job `check` dan `integration` **hijau**.
+  - Status: `.github/workflows/ci.yml` — `check` (install, lint, format:check, typecheck, unit) dan `integration` (postgres:16 + redis:7, `pnpm db:migrate` dari DB kosong, isi password role `app_rw`, `pnpm test:integration`). `db:migrate` memakai `--env-file-if-exists` agar jalan tanpa `.env`.
 - [x] **T0.7** `AGENTS.md` disalin ke root repo.
   - Status: `AGENTS.md` di root dan ter-track; versi panjang/rujukan ada di `docs/06-AGENTS.md`.
 - [x] **T0.8** Infrastruktur server (lihat `08-DEPLOYMENT.md`): Docker, `ufw` (deny incoming, 22 hanya LAN), sysctl, Postgres params, compose + Caddyfile bind `127.0.0.1`.
