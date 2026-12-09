@@ -575,6 +575,30 @@ describe('publish ujian', () => {
     });
     const examId = (list.json().data as { id: string }[])[0]!.id;
 
+    const questionList = await app.inject({
+      method: 'GET',
+      url: `/v1/questions?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const questionRef = (questionList.json().data as { id: string; version: number }[])[0]!;
+    const group = await app.inject({
+      method: 'POST',
+      url: '/v1/question-groups',
+      headers: bearer(adminToken),
+      payload: {
+        subjectId,
+        title: 'Stimulus',
+        stimulusText: 'Bacaan <b>Arab</b><script>alert(1)</script>',
+        direction: 'rtl',
+      },
+    });
+    await app.inject({
+      method: 'PATCH',
+      url: `/v1/questions/${questionRef.id}`,
+      headers: bearer(adminToken),
+      payload: { version: questionRef.version, groupId: group.json().data.id },
+    });
+
     const first = await app.inject({
       method: 'POST',
       url: `/v1/exams/${examId}/publish`,
@@ -592,9 +616,15 @@ describe('publish ujian', () => {
       [data.versionId],
     );
     const answerKey = pkg.rows[0].answer_key as {
-      questions: { options: { isCorrect: boolean }[] }[];
+      questions: {
+        options: { isCorrect: boolean }[];
+        stimulus: { text: string; direction: string } | null;
+      }[];
     };
     expect(answerKey.questions[0]!.options.some((option) => option.isCorrect)).toBe(true);
+    expect(answerKey.questions[0]!.stimulus?.text).toContain('Bacaan');
+    expect(answerKey.questions[0]!.stimulus?.text).not.toContain('<script');
+    expect(answerKey.questions[0]!.stimulus?.direction).toBe('rtl');
     expect(pkg.rows[0].checksum).toBe(data.checksum);
     expect(pkg.rows[0].signature).toBe(data.signature);
 
@@ -783,5 +813,76 @@ describe('import dokumen Word', () => {
       payload: noKey,
     });
     expect(teacher.statusCode).toBe(403);
+  });
+});
+
+describe('T4.8 — RTL, stimulus grup, opsi gambar, teks panjang', () => {
+  it('menyimpan soal RTL dengan opsi bergambar dan teks panjang', async () => {
+    const mediaId = (
+      await owner.query(
+        `insert into media_files (school_id, storage_key, mime, size_bytes, sha256)
+         values ($1, $2, 'image/png', 10, 'x') returning id`,
+        [schoolId, `${schoolId}/opsi-${id}.png`],
+      )
+    ).rows[0].id as string;
+
+    const rtl = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: {
+        subjectId,
+        stemText: 'ما هو الجواب الصحيح؟',
+        direction: 'rtl',
+        options: [
+          { label: 'A', contentText: 'الجواب الأول', isCorrect: true },
+          { label: 'B', contentMediaId: mediaId, isCorrect: false },
+        ],
+      },
+    });
+    expect(rtl.statusCode).toBe(201);
+    expect(rtl.json().data.direction).toBe('rtl');
+    expect(rtl.json().data.options[1]).toMatchObject({ content_media_id: mediaId });
+
+    const longText = 'ا'.repeat(2000);
+    const long = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: {
+        subjectId,
+        stemText: 'Soal dengan opsi panjang',
+        options: [
+          { label: 'A', contentText: longText, isCorrect: true },
+          { label: 'B', contentText: 'pendek', isCorrect: false },
+        ],
+      },
+    });
+    expect(long.statusCode).toBe(201);
+
+    const tooLong = await app.inject({
+      method: 'POST',
+      url: '/v1/questions',
+      headers: bearer(adminToken),
+      payload: {
+        subjectId,
+        stemText: 'Soal dengan opsi kepanjangan',
+        options: [
+          { label: 'A', contentText: 'a'.repeat(2001), isCorrect: true },
+          { label: 'B', contentText: 'pendek', isCorrect: false },
+        ],
+      },
+    });
+    expect(tooLong.statusCode).toBe(400);
+
+    const groups = await app.inject({
+      method: 'GET',
+      url: `/v1/question-groups?subjectId=${subjectId}`,
+      headers: bearer(teacherToken),
+    });
+    expect(groups.statusCode).toBe(200);
+    const stimulus = (groups.json().data as { stimulus_text: string }[])[0]!;
+    expect(stimulus.stimulus_text).toContain('Bacaan');
+    expect(stimulus.stimulus_text).not.toContain('<script');
   });
 });

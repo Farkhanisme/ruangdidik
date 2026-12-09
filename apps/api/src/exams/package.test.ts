@@ -11,6 +11,8 @@ const payload: PackagePayload = {
       code: null,
       stemText: '<p>1 + 1</p>',
       direction: 'ltr',
+      groupId: null,
+      stimulus: null,
       scoreWeight: 1,
       options: [
         { id: 'o-1', label: 'A', contentText: '2', contentMediaId: null, isCorrect: true },

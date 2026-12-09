@@ -9,6 +9,8 @@ export interface PackagePayload {
     code: string | null;
     stemText: string;
     direction: string;
+    groupId: string | null;
+    stimulus: { text: string; direction: string } | null;
     scoreWeight: number;
     options: {
       id: string;

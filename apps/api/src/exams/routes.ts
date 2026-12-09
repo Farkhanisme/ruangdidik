@@ -318,8 +318,11 @@ async function examDetail(client: PoolClient, id: string) {
     [id],
   );
   const { rows: questions } = await client.query(
-    `select eq.position, q.id, q.code, q.stem_text, q.direction, q.option_count, q.status
-       from exam_questions eq join questions q on q.id = eq.question_id
+    `select eq.position, q.id, q.code, q.stem_text, q.direction, q.option_count, q.status,
+            q.group_id, g.stimulus_text, g.direction as stimulus_direction
+       from exam_questions eq
+       join questions q on q.id = eq.question_id
+       left join question_groups g on g.id = q.group_id
       where eq.exam_id = $1 order by eq.position`,
     [id],
   );
@@ -891,6 +894,9 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
           stem_text: string;
           direction: string;
           status: string;
+          group_id: string | null;
+          stimulus_text: string | null;
+          stimulus_direction: string | null;
         }[];
         classes: { id: string; name: string; grade_level: number }[];
       };
@@ -944,6 +950,10 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
           code: question.code,
           stemText: question.stem_text,
           direction: question.direction,
+          groupId: question.group_id,
+          stimulus: question.stimulus_text
+            ? { text: question.stimulus_text, direction: question.stimulus_direction ?? 'ltr' }
+            : null,
           scoreWeight: 1,
           options: optionRows
             .filter((option) => option.question_id === question.id)
