@@ -15,6 +15,7 @@ import {
   usernamePrefix,
   type CredentialRole,
 } from './credentials.js';
+import { nextSequence } from './sequence.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -63,19 +64,6 @@ async function authorize(
   if (!(await can(actor, permission))) {
     throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
   }
-}
-
-/** Nomor urut atomik per sekolah+peran; bolong boleh, duplikat tidak. */
-async function nextSequence(client: PoolClient, schoolId: string, role: CredentialRole) {
-  const { rows } = await client.query<{ last_value: string }>(
-    `insert into credential_sequences (school_id, role_key, last_value)
-     values ($1, $2, 1)
-     on conflict (school_id, role_key) do update
-       set last_value = credential_sequences.last_value + 1, updated_at = now()
-     returning last_value`,
-    [schoolId, role],
-  );
-  return Number(rows[0]!.last_value);
 }
 
 async function revokeSessions(client: PoolClient, userId: string, exceptSessionId?: string) {

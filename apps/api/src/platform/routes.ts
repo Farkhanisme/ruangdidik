@@ -1,14 +1,23 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { clientIp } from '../app.js';
 import { writeAudit } from '../audit.js';
 import { requirePlatformAuth } from '../auth/guard.js';
+import { hashPassword } from '../auth/password.js';
+import { formatUsername, generatePassword, usernamePrefix } from '../identity/credentials.js';
+import { initSequences, nextSequence } from '../identity/sequence.js';
 import { withPlatform } from '../db.js';
 import { DomainError } from '../errors.js';
 import { requirePlatformAccess, type AccessVerifier } from './access.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const adminBody = z.object({
+  fullName: z.string().min(1).max(200),
+  email: z.string().email().max(200).optional(),
+  phone: z.string().max(50).optional(),
+});
 
 const schoolBody = z.object({
   code: z.string().regex(/^[A-Za-z0-9]{3,8}$/),
@@ -30,6 +39,7 @@ const schoolBody = z.object({
         return false;
       }
     }, 'Zona waktu tidak dikenal'),
+  admin: adminBody.optional(),
 });
 
 const statusBody = z.object({ status: z.enum(['active', 'suspended', 'archived']) });
@@ -59,6 +69,76 @@ function meta(request: FastifyRequest) {
   };
 }
 
+interface AdminInput {
+  fullName: string;
+  email?: string | undefined;
+  phone?: string | undefined;
+}
+
+/** Admin sekolah pertama/berikutnya: username berurutan + password sementara sekali tampil. */
+async function createSchoolAdmin(
+  client: PoolClient,
+  input: {
+    schoolId: string;
+    code: string;
+    prefix: string | null;
+    admin: AdminInput;
+    passwordHash: string;
+    actorId: string;
+    meta: { ip: string; userAgent: string | null };
+    temporaryPassword: string;
+  },
+) {
+  const sequence = await nextSequence(client, input.schoolId, 'school_admin');
+  const username = formatUsername(
+    usernamePrefix(input.code, input.prefix),
+    'school_admin',
+    sequence,
+  );
+
+  const { rows } = await client.query<{ id: string }>(
+    `insert into users (school_id, username, password_hash, full_name, phone, email)
+     values ($1, $2, $3, $4, $5, $6)
+     returning id`,
+    [
+      input.schoolId,
+      username,
+      input.passwordHash,
+      input.admin.fullName,
+      input.admin.phone ?? null,
+      input.admin.email ?? null,
+    ],
+  );
+  const userId = rows[0]!.id;
+
+  await client.query(
+    "insert into user_roles (school_id, user_id, role, granted_by) values ($1, $2, 'school_admin', $3)",
+    [input.schoolId, userId, input.actorId],
+  );
+  await client.query(
+    `insert into credential_issuances (school_id, user_id, role, username, issued_by, delivered_via)
+     values ($1, $2, 'school_admin', $3, $4, 'ui_once')`,
+    [input.schoolId, userId, username, input.actorId],
+  );
+  await writeAudit(client, {
+    schoolId: input.schoolId,
+    actorUserId: input.actorId,
+    action: 'user.created',
+    entityType: 'user',
+    entityId: userId,
+    after: { username, role: 'school_admin' },
+    ...input.meta,
+  });
+
+  return {
+    id: userId,
+    username,
+    fullName: input.admin.fullName,
+    temporaryPassword: input.temporaryPassword,
+    mustChangePassword: true,
+  };
+}
+
 export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps): void {
   const guard = requirePlatformAuth({ pool: deps.pool, secret: deps.secret });
   const preHandler = [requirePlatformAccess(deps.access), guard];
@@ -67,9 +147,13 @@ export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps)
     const parsed = schoolBody.safeParse(request.body);
     if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Data sekolah tidak valid', 400);
 
-    let school: SchoolRow;
+    const admin = parsed.data.admin;
+    const temporaryPassword = admin ? generatePassword() : null;
+    const passwordHash = temporaryPassword ? await hashPassword(temporaryPassword) : null;
+
+    let result: { school: SchoolRow; admin: Awaited<ReturnType<typeof createSchoolAdmin>> | null };
     try {
-      school = await withPlatform(deps.pool, async (client) => {
+      result = await withPlatform(deps.pool, async (client) => {
         const { rows } = await client.query<SchoolRow>(
           `insert into schools (code, name, level, address, phone, email, timezone)
            values ($1, $2, $3, $4, $5, $6, $7)
@@ -85,6 +169,9 @@ export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps)
           ],
         );
         const created = rows[0]!;
+        // Baris tenant baru (sequences, admin) butuh konteks sekolah di transaksi ini.
+        await client.query("select set_config('app.school_id', $1, true)", [created.id]);
+        await initSequences(client, created.id);
         await writeAudit(client, {
           schoolId: null,
           actorUserId: request.platform.userId,
@@ -94,7 +181,22 @@ export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps)
           after: { code: created.code, name: created.name, level: created.level },
           ...meta(request),
         });
-        return created;
+
+        const firstAdmin =
+          admin && passwordHash && temporaryPassword
+            ? await createSchoolAdmin(client, {
+                schoolId: created.id,
+                code: created.code,
+                prefix: null,
+                admin,
+                passwordHash,
+                actorId: request.platform.userId,
+                meta: meta(request),
+                temporaryPassword,
+              })
+            : null;
+
+        return { school: created, admin: firstAdmin };
       });
     } catch (error) {
       if ((error as { code?: string }).code === '23505') {
@@ -103,7 +205,46 @@ export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps)
       throw error;
     }
 
-    return reply.status(201).send({ data: school });
+    return reply.status(201).send({ data: { ...result.school, admin: result.admin } });
+  });
+
+  app.post('/v1/platform/schools/:id/admin', { preHandler }, async (request, reply) => {
+    const id = params.safeParse(request.params);
+    const body = adminBody.safeParse(request.body);
+    if (!id.success || !body.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Data admin tidak valid', 400);
+    }
+
+    const temporaryPassword = generatePassword();
+    const passwordHash = await hashPassword(temporaryPassword);
+
+    const created = await withPlatform(
+      deps.pool,
+      async (client) => {
+        const { rows } = await client.query<{ code: string; username_prefix: string | null }>(
+          'select code, username_prefix from schools where id = $1',
+          [id.data.id],
+        );
+        const school = rows[0];
+        if (!school) return null;
+
+        return createSchoolAdmin(client, {
+          schoolId: id.data.id,
+          code: school.code,
+          prefix: school.username_prefix,
+          admin: body.data,
+          passwordHash,
+          actorId: request.platform.userId,
+          meta: meta(request),
+          temporaryPassword,
+        });
+      },
+      id.data.id,
+    );
+
+    if (!created) throw new DomainError('SCHOOL_NOT_FOUND', 'Sekolah tidak ditemukan', 404);
+
+    return reply.status(201).send({ data: created });
   });
 
   app.patch('/v1/platform/schools/:id/status', { preHandler }, async (request, reply) => {

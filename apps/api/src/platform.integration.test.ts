@@ -117,6 +117,9 @@ afterAll(async () => {
 
   if (schoolIds.length > 0) {
     const ids = [schoolIds];
+    await owner.query('delete from credential_issuances where school_id = any($1::uuid[])', ids);
+    await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
+    await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
     await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
     await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
     await owner.query('delete from users where school_id = any($1::uuid[])', ids);
@@ -354,5 +357,98 @@ describe('platform schools', () => {
 
     expect(users.rowCount).toBe(0);
     expect(sessions.rowCount).toBe(0);
+  });
+});
+
+describe('onboarding admin sekolah', () => {
+  it('membuat sekolah + admin pertama dengan username berurutan dan 5 urutan kredensial', async () => {
+    const schoolCode = `O${id}`;
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/platform/schools',
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+      payload: {
+        code: schoolCode,
+        name: 'Sekolah Onboarding',
+        level: 'MTs',
+        admin: { fullName: 'Admin Pertama', email: 'admin@sekolah.test' },
+      },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const data = res.json().data;
+    const schoolId = data.id as string;
+    schoolIds.push(schoolId);
+
+    expect(data.admin).toMatchObject({
+      username: `${schoolCode.toLowerCase()}-ADM-00001`,
+      mustChangePassword: true,
+    });
+    expect(data.admin.temporaryPassword).toHaveLength(12);
+
+    const sequences = await owner.query(
+      'select role_key, last_value from credential_sequences where school_id = $1 order by role_key',
+      [schoolId],
+    );
+    expect(sequences.rows).toEqual([
+      { role_key: 'ADM', last_value: '1' },
+      { role_key: 'GRU', last_value: '0' },
+      { role_key: 'KEP', last_value: '0' },
+      { role_key: 'SIS', last_value: '0' },
+      { role_key: 'WAL', last_value: '0' },
+    ]);
+
+    // Password plaintext hanya di respons; DB menyimpan hash.
+    const stored = await owner.query('select password_hash from users where id = $1', [
+      data.admin.id,
+    ]);
+    expect(stored.rows[0].password_hash.startsWith('$argon2id$')).toBe(true);
+    expect(stored.rows[0].password_hash).not.toContain(data.admin.temporaryPassword);
+
+    // Admin baru bisa langsung login ke sekolahnya.
+    const login = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: {
+        school: schoolCode,
+        username: data.admin.username,
+        password: data.admin.temporaryPassword,
+      },
+    });
+    expect(login.statusCode).toBe(200);
+    expect(login.json().data.user.mustChangePassword).toBe(true);
+  });
+
+  it('menambah admin berikutnya ke sekolah yang sudah ada', async () => {
+    const created = await createSchool({ code: `N${id}`, name: 'Sekolah Admin Kedua' });
+    const schoolId = created.json().data.id as string;
+    schoolIds.push(schoolId);
+
+    const first = await app.inject({
+      method: 'POST',
+      url: `/v1/platform/schools/${schoolId}/admin`,
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+      payload: { fullName: 'Admin Satu' },
+    });
+    expect(first.statusCode).toBe(201);
+    expect(first.json().data.username).toBe(`n${id.toLowerCase()}-ADM-00001`);
+
+    const second = await app.inject({
+      method: 'POST',
+      url: `/v1/platform/schools/${schoolId}/admin`,
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+      payload: { fullName: 'Admin Dua' },
+    });
+    expect(second.statusCode).toBe(201);
+    expect(second.json().data.username).toBe(`n${id.toLowerCase()}-ADM-00002`);
+
+    const unknown = await app.inject({
+      method: 'POST',
+      url: `/v1/platform/schools/${randomUUID()}/admin`,
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+      payload: { fullName: 'Admin Hantu' },
+    });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json().error.code).toBe('SCHOOL_NOT_FOUND');
   });
 });
