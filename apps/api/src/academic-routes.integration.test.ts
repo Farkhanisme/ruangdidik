@@ -49,6 +49,17 @@ let adminToken: string;
 let teacherToken: string;
 let studentToken: string;
 let outsiderToken: string;
+let teacherId: string;
+let outsiderId: string;
+
+const yearId = async () => {
+  const years = await app.inject({
+    method: 'GET',
+    url: '/v1/academic-years',
+    headers: bearer(adminToken),
+  });
+  return (years.json().data as { id: string }[])[0]!.id;
+};
 
 const login = async (school: string, username: string) =>
   (
@@ -91,9 +102,9 @@ beforeAll(async () => {
     ).rows[0].id;
 
   const adminId = await insert(schoolId, `aka_admin_${id}`);
-  const teacherId = await insert(schoolId, `aka_guru_${id}`);
+  teacherId = await insert(schoolId, `aka_guru_${id}`);
   const studentId = await insert(schoolId, `aka_siswa_${id}`);
-  const outsiderId = await insert(otherSchoolId, `aka_lain_${id}`);
+  outsiderId = await insert(otherSchoolId, `aka_lain_${id}`);
 
   await owner.query(
     `insert into user_roles (school_id, user_id, role) values
@@ -109,6 +120,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const ids = [[schoolId, otherSchoolId]];
+  await owner.query('delete from teaching_assignments where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from classes where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from subjects where school_id = any($1::uuid[])', ids);
   await owner.query('delete from terms where school_id = any($1::uuid[])', ids);
   await owner.query('delete from academic_years where school_id = any($1::uuid[])', ids);
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
@@ -292,5 +306,141 @@ describe('semester', () => {
     });
     expect(list.statusCode).toBe(200);
     expect(list.json().data).toHaveLength(0);
+  });
+});
+
+describe('mapel', () => {
+  it('membuat mapel dan menolak kode ganda', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/subjects',
+      headers: bearer(adminToken),
+      payload: { code: 'MTK', name: 'Matematika' },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data).toMatchObject({ code: 'MTK', is_active: true });
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/v1/subjects',
+      headers: bearer(adminToken),
+      payload: { code: 'MTK', name: 'Matematika Wajib' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().error.code).toBe('DUPLICATE');
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/subjects',
+      headers: bearer(teacherToken),
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().data).toHaveLength(1);
+  });
+
+  it('menonaktifkan mapel dan menolak penulisan oleh non-admin', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/subjects',
+      headers: bearer(adminToken),
+    });
+    const subjectId = (list.json().data as { id: string }[])[0]!.id;
+
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/v1/subjects/${subjectId}`,
+      headers: bearer(adminToken),
+      payload: { isActive: false },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().data.is_active).toBe(false);
+
+    const forbidden = await app.inject({
+      method: 'PATCH',
+      url: `/v1/subjects/${subjectId}`,
+      headers: bearer(teacherToken),
+      payload: { name: 'Diubah Guru' },
+    });
+    expect(forbidden.statusCode).toBe(403);
+  });
+});
+
+describe('kelas', () => {
+  it('membuat kelas dengan wali kelas dan kapasitas', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/classes',
+      headers: bearer(adminToken),
+      payload: {
+        academicYearId: await yearId(),
+        gradeLevel: 7,
+        name: 'VII A',
+        homeroomTeacherId: teacherId,
+        capacity: 32,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data).toMatchObject({
+      name: 'VII A',
+      grade_level: 7,
+      capacity: 32,
+      homeroom_teacher_name: `aka_guru_${id}`,
+    });
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/v1/classes',
+      headers: bearer(adminToken),
+      payload: { academicYearId: await yearId(), gradeLevel: 7, name: 'VII A' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+  });
+
+  it('menolak guru dari sekolah lain, jenjang asing, dan edit lintas tenant', async () => {
+    const foreignTeacher = await app.inject({
+      method: 'POST',
+      url: '/v1/classes',
+      headers: bearer(adminToken),
+      payload: {
+        academicYearId: await yearId(),
+        gradeLevel: 8,
+        name: 'VIII A',
+        homeroomTeacherId: outsiderId,
+      },
+    });
+    expect(foreignTeacher.statusCode).toBe(400);
+    expect(foreignTeacher.json().error.code).toBe('TEACHER_NOT_FOUND');
+
+    const badGrade = await app.inject({
+      method: 'POST',
+      url: '/v1/classes',
+      headers: bearer(adminToken),
+      payload: { academicYearId: await yearId(), gradeLevel: 13, name: 'XIII A' },
+    });
+    expect(badGrade.statusCode).toBe(400);
+
+    const classes = await app.inject({
+      method: 'GET',
+      url: '/v1/classes',
+      headers: bearer(adminToken),
+    });
+    const classId = (classes.json().data as { id: string }[])[0]!.id;
+
+    const foreign = await app.inject({
+      method: 'PATCH',
+      url: `/v1/classes/${classId}`,
+      headers: bearer(outsiderToken),
+      payload: { name: 'Dibajak' },
+    });
+    expect(foreign.statusCode).toBe(404);
+
+    const cleared = await app.inject({
+      method: 'PATCH',
+      url: `/v1/classes/${classId}`,
+      headers: bearer(adminToken),
+      payload: { homeroomTeacherId: null, capacity: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().data).toMatchObject({ homeroom_teacher_id: null, capacity: null });
   });
 });

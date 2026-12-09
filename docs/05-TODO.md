@@ -103,7 +103,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 - [x] **T3.1** Migrasi `0009_academic.sql`: academic years, terms, classes, subjects, teaching_assignments, calendar_days.
   - Status: selesai. `student_enrollments` sengaja dipindah ke T3.3/T3.4 karena bergantung pada `students` (belum ada). Semua tabel ber-`school_id` + RLS `force` + policy `tenant_isolation`; satu tahun aktif per sekolah lewat partial unique; unique menyertakan `school_id`; trigger `updated_at` untuk tabel yang bisa diubah. Tes integrasi 6: isolasi baca/tulis silang, satu tahun aktif, nama unik per sekolah (boleh sama antar sekolah), tanggal terbalik, jenjang 1–12, hari kalender & penugasan unik.
-- [ ] **T3.2** CRUD tahun ajaran/semester/kelas/mapel; hanya satu tahun ajaran aktif per sekolah.
+- [x] **T3.2** CRUD tahun ajaran/semester/kelas/mapel; hanya satu tahun ajaran aktif per sekolah.
+  - Status: selesai (API saja, tanpa UI). `GET/POST/PATCH /v1/academic-years` (mengaktifkan satu tahun menonaktifkan yang lain), `/v1/terms` (rentang wajib di dalam tahun ajaran), `/v1/subjects` (kode unik), `/v1/classes` (wali kelas harus pengguna sekolah ini; `null` untuk melepas). Izin `academic.read`/`academic.manage` (migrasi `0010`, `school_admin` kelola, `principal`/`teacher_staff` baca) + katalog 8 sub-role PRD §3.2. Duplikat → 409 `DUPLICATE`. Tanpa DELETE: data akademik tidak dihapus, cukup dinonaktifkan. Tes integrasi 11 (peran, isolasi tenant, aktivasi, tanggal, duplikat, guru lintas sekolah).
 - [ ] **T3.3** Migrasi `0010_students.sql`: students, guardians, guardian_students, student_enrollments.
 - [ ] **T3.4** `POST /students` (dengan wali baru/tautan), QR token, akun otomatis.
 - [ ] **T3.5** Import CSV: validasi per baris, laporan hasil, tidak menggagalkan seluruh file.
