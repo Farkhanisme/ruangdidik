@@ -86,6 +86,14 @@ async function revokeSessions(client: PoolClient, userId: string, exceptSessionI
   );
 }
 
+const listQuery = z.object({
+  role: z.enum(CREDENTIAL_ROLES as [CredentialRole, ...CredentialRole[]]).optional(),
+  status: z.enum(['active', 'inactive', 'locked']).optional(),
+  q: z.string().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 export function registerUserRoutes(app: FastifyInstance, deps: IdentityDeps): void {
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
   const can =
@@ -94,6 +102,35 @@ export function registerUserRoutes(app: FastifyInstance, deps: IdentityDeps): vo
       pool: deps.pool,
       ...(deps.cacheTtlSeconds === undefined ? {} : { ttlSeconds: deps.cacheTtlSeconds }),
     });
+
+  app.get('/v1/users', { preHandler: guard }, async (request, reply) => {
+    const parsed = listQuery.safeParse(request.query);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Parameter daftar pengguna tidak valid', 400);
+    }
+    const { role, status, q, limit, offset } = parsed.data;
+    const { schoolId, userId } = request.auth;
+
+    await authorize(can, { schoolId, userId }, 'user.read');
+
+    const rows = await withTenant(deps.pool, schoolId, async (client) => {
+      const { rows } = await client.query(
+        `select u.id, u.username, u.full_name, u.status, u.must_change_password,
+                u.last_login_at, u.created_at, r.role
+           from users u
+           join user_roles r on r.user_id = u.id
+          where ($1::text is null or r.role::text = $1)
+            and ($2::text is null or u.status::text = $2)
+            and ($3::text is null or u.username ilike '%' || $3 || '%' or u.full_name ilike '%' || $3 || '%')
+          order by u.username
+          limit $4 offset $5`,
+        [role ?? null, status ?? null, q ?? null, limit, offset],
+      );
+      return rows;
+    });
+
+    return reply.send({ data: rows, meta: { limit, offset, count: rows.length } });
+  });
 
   app.post('/v1/users', { preHandler: guard }, async (request, reply) => {
     const parsed = userBody.safeParse(request.body);

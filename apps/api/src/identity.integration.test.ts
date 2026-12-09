@@ -44,8 +44,8 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const login = (school: string, username: string, password = PASSWORD) =>
   app.inject({ method: 'POST', url: '/v1/auth/login', payload: { school, username, password } });
 
-const tokenOf = async (school: string, username: string) =>
-  (await login(school, username)).json().data.accessToken as string;
+const tokenOf = async (school: string, username: string, password = PASSWORD) =>
+  (await login(school, username, password)).json().data.accessToken as string;
 
 let schoolId: string;
 let otherSchoolId: string;
@@ -341,5 +341,87 @@ describe('POST /v1/auth/change-password', () => {
     });
     expect(sameAsUsername.statusCode).toBe(400);
     expect(sameAsUsername.json().error.code).toBe('PASSWORD_IS_USERNAME');
+  });
+});
+
+describe('GET /v1/users', () => {
+  it('mendaftar pengguna sekolah sendiri tanpa kebocoran hash password', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/users',
+      headers: bearer(await tokenOf(code, `admin_${id}`)),
+    });
+
+    expect(res.statusCode).toBe(200);
+    const rows = res.json().data as Record<string, unknown>[];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((row) => row.username === `guru_${id}`)).toBe(true);
+    expect(rows.some((row) => row.username === `lain_${id}`)).toBe(false);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('password_hash');
+      expect(row).not.toHaveProperty('passwordHash');
+      expect(row.schema).toBeUndefined();
+    }
+    expect(res.json().meta).toMatchObject({ limit: 50, offset: 0 });
+  });
+
+  it('memfilter per peran dan pencarian nama/username', async () => {
+    const adminToken = await tokenOf(code, `admin_${id}`);
+
+    const byRole = await app.inject({
+      method: 'GET',
+      url: '/v1/users?role=teacher_staff&limit=100',
+      headers: bearer(adminToken),
+    });
+    expect(byRole.statusCode).toBe(200);
+    const roles = (byRole.json().data as { role: string }[]).map((row) => row.role);
+    expect(roles.every((role) => role === 'teacher_staff')).toBe(true);
+
+    const byName = await app.inject({
+      method: 'GET',
+      url: '/v1/users?q=Ganti%20Sandi',
+      headers: bearer(adminToken),
+    });
+    expect(byName.statusCode).toBe(200);
+    expect(byName.json().data).toHaveLength(1);
+    expect(byName.json().data[0].full_name).toBe('Ganti Sandi');
+  });
+
+  it('memaginasi hasil dan menolak parameter tidak valid', async () => {
+    const adminToken = await tokenOf(code, `admin_${id}`);
+
+    const page = await app.inject({
+      method: 'GET',
+      url: '/v1/users?limit=2&offset=1',
+      headers: bearer(adminToken),
+    });
+    expect(page.statusCode).toBe(200);
+    expect(page.json().data).toHaveLength(2);
+    expect(page.json().meta).toMatchObject({ limit: 2, offset: 1 });
+
+    const invalid = await app.inject({
+      method: 'GET',
+      url: '/v1/users?limit=0',
+      headers: bearer(adminToken),
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it('menolak pengguna tanpa izin user.read', async () => {
+    const adminToken = await tokenOf(code, `admin_${id}`);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/users',
+      headers: bearer(adminToken),
+      payload: { fullName: 'Siswa Tanpa Izin', role: 'student' },
+    });
+    const student = created.json().data;
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/users',
+      headers: bearer(await tokenOf(code, student.username, student.temporaryPassword)),
+    });
+    expect(res.statusCode).toBe(403);
   });
 });
