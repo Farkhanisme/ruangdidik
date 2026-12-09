@@ -244,6 +244,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## Backlog Setelah Rilis (tidak masuk gate)
 
+- **Access application Cloudflare** — dua application (`/api/v1/auth/platform*`, `/api/v1/platform*`) harus dibuat di dashboard, lalu `CF_ACCESS_TEAM_DOMAIN`/`CF_ACCESS_AUD` diisi; sampai itu rute platform 404 (fail closed).
 - **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
 - **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.
 - **Drill restore hanya membandingkan jumlah tabel**, bukan jumlah baris.
