@@ -101,6 +101,7 @@ interface ImportReportRow {
   line: number;
   status: 'ok' | 'error';
   id?: string;
+  name?: string;
   username?: string;
   temporaryPassword?: string;
   guardianCredentials?: { username: string; temporaryPassword: string }[];
@@ -214,6 +215,7 @@ export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): 
           line: row.line,
           status: 'ok',
           id: student.id,
+          name: spec.fullName,
           username: student.credentials.username,
           temporaryPassword: student.credentials.temporaryPassword,
           guardianCredentials: student.guardians

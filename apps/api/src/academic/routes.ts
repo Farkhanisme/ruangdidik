@@ -104,6 +104,7 @@ interface SubjectRow {
 interface ClassRow {
   id: string;
   academic_year_id: string;
+  academic_year_name: string;
   grade_level: number;
   name: string;
   homeroom_teacher_id: string | null;
@@ -185,9 +186,11 @@ async function findSubject(client: PoolClient, id: string): Promise<SubjectRow> 
 
 async function findClass(client: PoolClient, id: string): Promise<ClassRow> {
   const { rows } = await client.query<ClassRow>(
-    `select c.id, c.academic_year_id, c.grade_level, c.name,
+    `select c.id, c.academic_year_id, y.name as academic_year_name, c.grade_level, c.name,
             c.homeroom_teacher_id, u.full_name as homeroom_teacher_name, c.capacity
-       from classes c left join users u on u.id = c.homeroom_teacher_id
+       from classes c
+       join academic_years y on y.id = c.academic_year_id
+       left join users u on u.id = c.homeroom_teacher_id
       where c.id = $1`,
     [id],
   );
@@ -513,9 +516,10 @@ export function registerAcademicRoutes(app: FastifyInstance, deps: AcademicDeps)
 
     const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const { rows } = await client.query(
-        `select c.id, c.academic_year_id, c.grade_level, c.name,
+        `select c.id, c.academic_year_id, y.name as academic_year_name, c.grade_level, c.name,
                 c.homeroom_teacher_id, u.full_name as homeroom_teacher_name, c.capacity
            from classes c
+           join academic_years y on y.id = c.academic_year_id
            left join users u on u.id = c.homeroom_teacher_id
           where ($1::uuid is null or c.academic_year_id = $1)
           order by c.grade_level, c.name

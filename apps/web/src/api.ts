@@ -218,11 +218,34 @@ export interface ClassOption {
   id: string;
   name: string;
   grade_level: number;
+  academic_year_name: string;
 }
 
 export const listStudents = (query: string) => call<StudentRow[]>(`/v1/students?${query}`);
 
 export const listClasses = () => call<ClassOption[]>('/v1/classes?limit=100');
+
+export interface ImportReportRow {
+  line: number;
+  status: 'ok' | 'error';
+  id?: string;
+  name?: string;
+  username?: string;
+  temporaryPassword?: string;
+  guardianCredentials?: StudentCredential[];
+  code?: string;
+  message?: string;
+}
+
+export interface ImportReport {
+  total: number;
+  created: number;
+  failed: number;
+  rows: ImportReportRow[];
+}
+
+export const importStudents = (csv: string) =>
+  call<ImportReport>('/v1/students/import', { method: 'POST', body: JSON.stringify({ csv }) });
 
 export const createStudent = (input: {
   fullName: string;

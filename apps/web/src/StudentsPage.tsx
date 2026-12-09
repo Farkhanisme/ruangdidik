@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
   createStudent,
+  importStudents,
   listClasses,
   listStudents,
   studentQrCard,
   type ClassOption,
   type CreatedStudent,
+  type ImportReport,
   type StudentRow,
 } from './api.js';
 
@@ -140,7 +142,7 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
           <option value="">Tanpa kelas</option>
           {classes.map((option) => (
             <option key={option.id} value={option.id}>
-              {option.name}
+              {option.name} · {option.academic_year_name}
             </option>
           ))}
         </select>
@@ -169,11 +171,137 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
   );
 }
 
+const csvCell = (value: string) => `"${value.replaceAll('"', '""')}"`;
+
+function ImportPanel({ onReport }: { onReport: (report: ImportReport) => void }) {
+  const [fileName, setFileName] = useState('');
+  const [csv, setCsv] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const pick = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    setCsv(await file.text());
+    setError('');
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!csv.trim()) {
+      setError('Pilih file CSV dulu');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      onReport(await importStudents(csv));
+      setFileName('');
+      setCsv('');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>Import CSV</h2>
+      <p className="muted small">
+        Header wajib <code>nama</code>. Kolom opsional: <code>nisn</code>, <code>kelas</code>,{' '}
+        <code>wali_nama</code>, <code>wali_telepon</code>, <code>wali_relasi</code>. Maks 200 baris,
+        simpan sebagai CSV UTF-8.
+      </p>
+      <input type="file" accept=".csv,text/csv" onChange={(event) => void pick(event)} />
+      {fileName && <p className="muted small">{fileName}</p>}
+      {error && <p className="error">{error}</p>}
+      <button type="submit" disabled={busy || !csv}>
+        {busy ? 'Mengunggah…' : 'Unggah'}
+      </button>
+    </form>
+  );
+}
+
+function ImportResult({ report, onClose }: { report: ImportReport; onClose: () => void }) {
+  const created = report.rows.filter((row) => row.status === 'ok');
+  const download = () => {
+    const lines = ['nama,username,password,username_wali,password_wali'];
+    for (const row of created) {
+      const guardian = row.guardianCredentials?.[0];
+      lines.push(
+        [
+          csvCell(row.name ?? ''),
+          csvCell(row.username ?? ''),
+          csvCell(row.temporaryPassword ?? ''),
+          csvCell(guardian?.username ?? ''),
+          csvCell(guardian?.temporaryPassword ?? ''),
+        ].join(','),
+      );
+    }
+    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'kredensial-import.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="card">
+      <div className="row space">
+        <h2>Hasil import</h2>
+        <div className="row">
+          <span className="muted small">
+            {report.created} dibuat · {report.failed} gagal
+          </span>
+          {created.length > 0 && (
+            <button type="button" onClick={download}>
+              Unduh kredensial
+            </button>
+          )}
+          <button type="button" className="ghost" onClick={onClose}>
+            Tutup
+          </button>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Baris</th>
+            <th>Status</th>
+            <th>Keterangan</th>
+          </tr>
+        </thead>
+        <tbody>
+          {report.rows.map((row) => (
+            <tr key={row.line}>
+              <td>{row.line}</td>
+              <td>{row.status === 'ok' ? 'Berhasil' : 'Gagal'}</td>
+              <td>
+                {row.status === 'ok' ? (
+                  <code>{row.username}</code>
+                ) : (
+                  <span className="error small">
+                    {row.code}: {row.message}
+                  </span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function StudentsPage({ canManage }: { canManage: boolean }) {
   const [rows, setRows] = useState<StudentRow[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [created, setCreated] = useState<CreatedStudent | null>(null);
+  const [report, setReport] = useState<ImportReport | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -206,6 +334,7 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
       <section className="wide">
         <h1>Siswa</h1>
         {created && <CredentialList student={created} onClose={() => setCreated(null)} />}
+        {report && <ImportResult report={report} onClose={() => setReport(null)} />}
         {error && <p className="error">{error}</p>}
         <div className="card">
           <div className="row">
@@ -262,6 +391,12 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
           <CreateStudent
             onCreated={(student) => {
               setCreated(student);
+              void load();
+            }}
+          />
+          <ImportPanel
+            onReport={(result) => {
+              setReport(result);
               void load();
             }}
           />

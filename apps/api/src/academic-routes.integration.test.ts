@@ -385,6 +385,7 @@ describe('kelas', () => {
       grade_level: 7,
       capacity: 32,
       homeroom_teacher_name: `aka_guru_${id}`,
+      academic_year_name: '2026/2027',
     });
 
     const duplicate = await app.inject({
