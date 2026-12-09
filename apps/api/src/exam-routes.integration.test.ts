@@ -53,6 +53,9 @@ let termId: string;
 let classId: string;
 let otherYearClassId: string;
 let foreignSubjectQuestionId: string;
+let studentUserId: string;
+let participantStudentId: string;
+let emptyClassId: string;
 let adminToken: string;
 let teacherToken: string;
 let studentToken: string;
@@ -161,6 +164,30 @@ beforeAll(async () => {
     )
   ).rows[0].id as string;
 
+  studentUserId = (
+    await owner.query(
+      "insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, 'peserta_ujian', 'x', 'Peserta Ujian', false) returning id",
+      [schoolId],
+    )
+  ).rows[0].id as string;
+  participantStudentId = (
+    await owner.query(
+      "insert into students (school_id, user_id, full_name, qr_token) values ($1, $2, 'Peserta Ujian', $3) returning id",
+      [schoolId, studentUserId, `qr-peserta-${id}`],
+    )
+  ).rows[0].id as string;
+  await owner.query(
+    `insert into student_enrollments (school_id, student_id, class_id, academic_year_id)
+     values ($1, $2, $3, $4)`,
+    [schoolId, participantStudentId, classId, yearId],
+  );
+  emptyClassId = (
+    await owner.query(
+      "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 8, 'VIII Kosong') returning id",
+      [schoolId, yearId],
+    )
+  ).rows[0].id as string;
+
   otherMediaId = (
     await owner.query(
       "insert into media_files (school_id, storage_key, mime, size_bytes, sha256) values ($1, $2, 'image/png', 10, 'x') returning id",
@@ -179,12 +206,15 @@ afterAll(async () => {
   await owner.query('delete from exam_answers where school_id = any($1::uuid[])', ids);
   await owner.query('delete from exam_events where school_id = any($1::uuid[])', ids);
   await owner.query('delete from exam_participants where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from exam_package_versions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from exam_questions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from exam_classes where school_id = any($1::uuid[])', ids);
   await owner.query('delete from exams where school_id = any($1::uuid[])', ids);
   await owner.query('delete from question_options where school_id = any($1::uuid[])', ids);
   await owner.query('delete from questions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from question_groups where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from student_enrollments where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from students where school_id = any($1::uuid[])', ids);
   await owner.query('delete from media_files where school_id = any($1::uuid[])', ids);
   await owner.query('delete from classes where school_id = any($1::uuid[])', ids);
   await owner.query('delete from terms where school_id = any($1::uuid[])', ids);
@@ -532,5 +562,129 @@ describe('builder ujian', () => {
       academic_year_name: '2026/2027',
       term_name: 'Ganjil',
     });
+  });
+});
+
+describe('publish ujian', () => {
+  it('menerbitkan paket, membuat peserta, dan idempoten', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const examId = (list.json().data as { id: string }[])[0]!.id;
+
+    const first = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/publish`,
+      headers: bearer(adminToken),
+    });
+    expect(first.statusCode).toBe(201);
+    const data = first.json().data;
+    expect(data).toMatchObject({ idempotent: false, version: 1, questionCount: 1 });
+    expect(data.checksum).toMatch(/^[0-9a-f]{64}$/);
+    expect(data.signature).toMatch(/^[0-9a-f]{64}$/);
+    expect(data.participants).toEqual({ created: 1, total: 1 });
+
+    const pkg = await owner.query(
+      'select answer_key, checksum, signature from exam_package_versions where id = $1',
+      [data.versionId],
+    );
+    const answerKey = pkg.rows[0].answer_key as {
+      questions: { options: { isCorrect: boolean }[] }[];
+    };
+    expect(answerKey.questions[0]!.options.some((option) => option.isCorrect)).toBe(true);
+    expect(pkg.rows[0].checksum).toBe(data.checksum);
+    expect(pkg.rows[0].signature).toBe(data.signature);
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/publish`,
+      headers: bearer(adminToken),
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().data).toMatchObject({ idempotent: true, version: 1 });
+    expect(again.json().data.participants).toEqual({ created: 0, total: 1 });
+
+    const detail = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}`,
+      headers: bearer(adminToken),
+    });
+    expect(detail.json().data.status).toBe('published');
+  });
+
+  it('menolak publish tanpa soal/kelas dan oleh peran tanpa izin', async () => {
+    const empty = await app.inject({
+      method: 'POST',
+      url: '/v1/exams',
+      headers: bearer(adminToken),
+      payload: {
+        academicYearId: yearId,
+        termId,
+        subjectId,
+        title: 'Ujian Kosong',
+        durationMinutes: 60,
+        scheduledStartAt: '2026-10-06T08:00:00+07:00',
+        scheduledEndAt: '2026-10-06T09:00:00+07:00',
+      },
+    });
+    const emptyId = empty.json().data.id as string;
+
+    const noQuestions = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${emptyId}/publish`,
+      headers: bearer(adminToken),
+    });
+    expect(noQuestions.statusCode).toBe(400);
+    expect(noQuestions.json().error.code).toBe('NO_QUESTIONS');
+
+    const questions = await app.inject({
+      method: 'GET',
+      url: `/v1/questions?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const questionId = (questions.json().data as { id: string }[])[0]!.id;
+    await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${emptyId}/questions`,
+      headers: bearer(adminToken),
+      payload: { ids: [questionId] },
+    });
+
+    const noClasses = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${emptyId}/publish`,
+      headers: bearer(adminToken),
+    });
+    expect(noClasses.statusCode).toBe(400);
+    expect(noClasses.json().error.code).toBe('NO_CLASSES');
+
+    await app.inject({
+      method: 'PUT',
+      url: `/v1/exams/${emptyId}/classes`,
+      headers: bearer(adminToken),
+      payload: { ids: [emptyClassId] },
+    });
+    const noParticipants = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${emptyId}/publish`,
+      headers: bearer(adminToken),
+    });
+    expect(noParticipants.statusCode).toBe(400);
+    expect(noParticipants.json().error.code).toBe('NO_PARTICIPANTS');
+
+    const examList = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const anyExamId = (examList.json().data as { id: string }[])[0]!.id;
+    const teacherPublish = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${anyExamId}/publish`,
+      headers: bearer(teacherToken),
+    });
+    expect(teacherPublish.statusCode).toBe(403);
   });
 });

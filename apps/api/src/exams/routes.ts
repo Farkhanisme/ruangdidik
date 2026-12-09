@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
@@ -8,6 +9,7 @@ import { withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import type { Can } from '../rbac/can.js';
 import { sanitizeRichText, type Direction } from '../media/sanitize.js';
+import { checksumOf, packageJson, signChecksum, type PackagePayload } from './package.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -818,5 +820,210 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
     });
 
     return reply.send({ data });
+  });
+
+  app.post('/v1/exams/:id/publish', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.publish');
+    const params = idParams.safeParse(request.params);
+    if (!params.success) throw new DomainError('VALIDATION_ERROR', 'Id ujian tidak valid', 400);
+
+    const result = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+
+      if (exam.status === 'published') {
+        const { rows } = await client.query<{
+          id: string;
+          version: number;
+          checksum: string;
+          signature: string | null;
+          question_count: number;
+          created_at: string;
+        }>(
+          `select id, version, checksum, signature, question_count, created_at
+             from exam_package_versions where exam_id = $1 order by version desc limit 1`,
+          [exam.id],
+        );
+        if (!rows[0]) throw new DomainError('PACKAGE_MISSING', 'Paket ujian tidak ditemukan', 409);
+        const { rows: counts } = await client.query<{ total: number }>(
+          'select count(*)::int as total from exam_participants where exam_id = $1',
+          [exam.id],
+        );
+        return {
+          idempotent: true,
+          examId: exam.id,
+          versionId: rows[0].id,
+          version: rows[0].version,
+          checksum: rows[0].checksum,
+          signature: rows[0].signature,
+          questionCount: rows[0].question_count,
+          publishedAt: rows[0].created_at,
+          participants: { created: 0, total: counts[0]?.total ?? 0 },
+        };
+      }
+      if (exam.status !== 'draft') {
+        throw new DomainError('EXAM_NOT_DRAFT', 'Hanya ujian draft yang bisa diterbitkan', 409);
+      }
+
+      const detail = (await examDetail(client, exam.id)) as {
+        questions: {
+          id: string;
+          position: number;
+          code: string | null;
+          stem_text: string;
+          direction: string;
+          status: string;
+        }[];
+        classes: { id: string; name: string; grade_level: number }[];
+      };
+      if (detail.questions.length === 0) {
+        throw new DomainError('NO_QUESTIONS', 'Pilih soal sebelum menerbitkan', 400);
+      }
+      if (detail.classes.length === 0) {
+        throw new DomainError('NO_CLASSES', 'Pilih kelas sebelum menerbitkan', 400);
+      }
+      if (detail.questions.some((question) => question.status === 'archived')) {
+        throw new DomainError('QUESTION_ARCHIVED', 'Ada soal arsip di ujian ini', 400);
+      }
+
+      const questionIds = detail.questions.map((question) => question.id);
+
+      const { rows: optionRows } = await client.query<{
+        question_id: string;
+        id: string;
+        label: string;
+        content_text: string | null;
+        content_media_id: string | null;
+        is_correct: boolean;
+        sort_order: number;
+      }>(
+        `select question_id, id, label, content_text, content_media_id, is_correct, sort_order
+           from question_options where question_id = any($1::uuid[])
+          order by question_id, sort_order, label`,
+        [questionIds],
+      );
+
+      const payload: PackagePayload = {
+        exam: {
+          id: exam.id,
+          title: exam.title,
+          subjectId: exam.subject_id,
+          academicYearId: exam.academic_year_id,
+          termId: exam.term_id,
+          durationMinutes: exam.duration_minutes,
+          scheduledStartAt: exam.scheduled_start_at,
+          scheduledEndAt: exam.scheduled_end_at,
+          generatedAt: new Date().toISOString(),
+        },
+        classes: detail.classes.map((row) => ({
+          id: row.id,
+          name: row.name,
+          gradeLevel: row.grade_level,
+        })),
+        questions: detail.questions.map((question) => ({
+          id: question.id,
+          position: question.position,
+          code: question.code,
+          stemText: question.stem_text,
+          direction: question.direction,
+          scoreWeight: 1,
+          options: optionRows
+            .filter((option) => option.question_id === question.id)
+            .map((option) => ({
+              id: option.id,
+              label: option.label,
+              contentText: option.content_text,
+              contentMediaId: option.content_media_id,
+              isCorrect: option.is_correct,
+            })),
+        })),
+      };
+
+      const checksum = checksumOf(packageJson(payload));
+      const signature = signChecksum(deps.secret, checksum);
+
+      const { rows: versionRows } = await client.query<{ version: number }>(
+        'select coalesce(max(version), 0) + 1 as version from exam_package_versions where exam_id = $1',
+        [exam.id],
+      );
+      const version = versionRows[0]!.version;
+
+      const { rows: packageRows } = await client.query<{ id: string; created_at: string }>(
+        `insert into exam_package_versions
+           (school_id, exam_id, version, checksum, signature, storage_key, answer_key, question_count, created_by)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         returning id, created_at`,
+        [
+          request.auth.schoolId,
+          exam.id,
+          version,
+          checksum,
+          signature,
+          // Paket disimpan di DB; storage_key hanya penanda (tidak disajikan publik).
+          `db://exam/${exam.id}/v${version}`,
+          JSON.stringify(payload),
+          payload.questions.length,
+          actor.userId,
+        ],
+      );
+
+      const { rows: students } = await client.query<{ id: string }>(
+        `select distinct s.id
+           from students s
+           join student_enrollments e on e.student_id = s.id
+          where e.status = 'active'
+            and e.academic_year_id = $1
+            and e.class_id = any($2::uuid[])`,
+        [exam.academic_year_id, payload.classes.map((row) => row.id)],
+      );
+      if (students.length === 0) {
+        throw new DomainError('NO_PARTICIPANTS', 'Belum ada siswa aktif di kelas terpilih', 400);
+      }
+
+      let created = 0;
+      for (const student of students) {
+        const { rowCount } = await client.query(
+          `insert into exam_participants
+             (school_id, exam_id, package_version_id, student_id, status, shuffle_seed)
+           values ($1, $2, $3, $4, 'invited', $5)
+           on conflict (school_id, exam_id, student_id) do nothing`,
+          [
+            request.auth.schoolId,
+            exam.id,
+            packageRows[0]!.id,
+            student.id,
+            randomBytes(16).toString('hex'),
+          ],
+        );
+        created += rowCount ?? 0;
+      }
+
+      await client.query(
+        "update exams set status = 'published', published_at = now() where id = $1",
+        [exam.id],
+      );
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.published',
+        entityType: 'exam',
+        entityId: exam.id,
+        after: { version, checksum, participants: students.length },
+        ...meta(request),
+      });
+
+      return {
+        idempotent: false,
+        examId: exam.id,
+        versionId: packageRows[0]!.id,
+        version,
+        checksum,
+        signature,
+        questionCount: payload.questions.length,
+        publishedAt: packageRows[0]!.created_at,
+        participants: { created, total: students.length },
+      };
+    });
+
+    return reply.status(result.idempotent ? 200 : 201).send({ data: result });
   });
 }
