@@ -399,3 +399,87 @@ export async function importQuestions(
   const body = (await res.json()) as { data: ImportQuestionsResult };
   return body.data;
 }
+
+export interface ExamRow {
+  id: string;
+  title: string;
+  status: 'draft' | 'published' | 'closed' | 'archived';
+  duration_minutes: number;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+  result_release: 'immediate' | 'after_window' | 'manual';
+  subject_code: string;
+  subject_name: string;
+  academic_year_name: string;
+  term_name: string;
+  question_count: number;
+  class_count: number;
+}
+
+export interface ExamQuestionRef {
+  position: number;
+  id: string;
+  code: string | null;
+  stem_text: string;
+  direction: 'ltr' | 'rtl';
+  option_count: number;
+  status: string;
+}
+
+export interface ExamDetail extends ExamRow {
+  academic_year_id: string;
+  subject_id: string;
+  term_id: string;
+  instructions: string | null;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  passing_score: string | null;
+  published_at: string | null;
+  questions: ExamQuestionRef[];
+  classes: { id: string; name: string; grade_level: number }[];
+}
+
+export interface PublishResult {
+  examId: string;
+  versionId: string;
+  version: number;
+  checksum: string;
+  signature: string | null;
+  questionCount: number;
+  publishedAt: string;
+  participants: { created: number; total: number };
+  idempotent: boolean;
+}
+
+export const listExams = (query: string) => call<ExamRow[]>(`/v1/exams?${query}`);
+
+export const getExam = (id: string) => call<ExamDetail>(`/v1/exams/${id}`);
+
+export const createExam = (input: {
+  academicYearId: string;
+  termId: string;
+  subjectId: string;
+  title: string;
+  instructions?: string;
+  durationMinutes: number;
+  scheduledStartAt: string;
+  scheduledEndAt: string;
+  shuffleQuestions: boolean;
+  shuffleOptions: boolean;
+  resultRelease: 'immediate' | 'after_window' | 'manual';
+}) => call<ExamDetail>('/v1/exams', { method: 'POST', body: JSON.stringify(input) });
+
+export const setExamQuestions = (id: string, ids: string[]) =>
+  call<ExamDetail>(`/v1/exams/${id}/questions`, {
+    method: 'PUT',
+    body: JSON.stringify({ ids }),
+  });
+
+export const setExamClasses = (id: string, ids: string[]) =>
+  call<ExamDetail>(`/v1/exams/${id}/classes`, {
+    method: 'PUT',
+    body: JSON.stringify({ ids }),
+  });
+
+export const publishExam = (id: string) =>
+  call<PublishResult>(`/v1/exams/${id}/publish`, { method: 'POST' });

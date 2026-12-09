@@ -1,0 +1,788 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ClipboardList, Plus } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert.js';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog.js';
+import { Button } from '@/components/ui/button.js';
+import { Card, CardContent, CardHeader } from '@/components/ui/card.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
+import { Input } from '@/components/ui/input.js';
+import { Textarea } from '@/components/ui/textarea.js';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table.js';
+import {
+  ApiError,
+  createExam,
+  getExam,
+  listAcademicYears,
+  listClasses,
+  listExams,
+  listQuestions,
+  listSubjects,
+  listTerms,
+  publishExam,
+  setExamClasses,
+  setExamQuestions,
+  type AcademicYear,
+  type ClassOption,
+  type ExamDetail,
+  type ExamRow,
+  type PublishResult,
+  type QuestionRow,
+  type Subject,
+  type Term,
+} from './api.js';
+import { EmptyState } from './components/common/empty-state.js';
+import { PageHeader } from './components/common/page-header.js';
+import { StatusBadge, type StatusTone } from './components/common/status-badge.js';
+import { selectClass } from './lib/ui.js';
+import { toast } from 'sonner';
+
+const errorText = (error: unknown) =>
+  error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
+
+const STATUS_LABEL: Record<string, string> = {
+  draft: 'Draft',
+  published: 'Terbit',
+  closed: 'Ditutup',
+  archived: 'Arsip',
+};
+
+const STATUS_TONE: Record<string, StatusTone> = {
+  draft: 'outline',
+  published: 'success',
+  closed: 'warning',
+  archived: 'neutral',
+};
+
+const stripHtml = (html: string) => {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  return doc.body.textContent ?? '';
+};
+
+const scheduleText = (iso: string) =>
+  new Date(iso).toLocaleString('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+function CreateExam({
+  subjects,
+  years,
+  terms,
+  onClose,
+  onCreated,
+}: {
+  subjects: Subject[];
+  years: AcademicYear[];
+  terms: Term[];
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [subjectId, setSubjectId] = useState(subjects[0]?.id ?? '');
+  const [yearId, setYearId] = useState(
+    years.find((year) => year.is_active)?.id ?? years[0]?.id ?? '',
+  );
+  const [termId, setTermId] = useState('');
+  const [title, setTitle] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [duration, setDuration] = useState('90');
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const [release, setRelease] = useState<'immediate' | 'after_window' | 'manual'>('after_window');
+  const [shuffleQuestions, setShuffleQuestions] = useState(true);
+  const [shuffleOptions, setShuffleOptions] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const yearTerms = terms.filter((term) => term.academic_year_id === yearId);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    if (!subjectId || !yearId || !termId)
+      return setError('Lengkapi mapel, tahun ajaran, dan semester');
+    if (!start || !end) return setError('Isi jadwal mulai dan selesai');
+
+    setBusy(true);
+    try {
+      await createExam({
+        subjectId,
+        academicYearId: yearId,
+        termId,
+        title: title.trim(),
+        ...(instructions.trim() ? { instructions } : {}),
+        durationMinutes: Number(duration),
+        scheduledStartAt: new Date(start).toISOString(),
+        scheduledEndAt: new Date(end).toISOString(),
+        shuffleQuestions,
+        shuffleOptions,
+        resultRelease: release,
+      });
+      toast.success('Ujian draft dibuat');
+      onCreated();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <form onSubmit={submit} className="grid gap-4">
+        <DialogHeader>
+          <DialogTitle>Ujian baru</DialogTitle>
+          <DialogDescription>
+            Ujian dibuat sebagai draft; pilih soal dan kelas sebelum diterbitkan.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <label htmlFor="exam-subject" className="text-xs font-semibold text-muted-foreground">
+              Mata pelajaran
+            </label>
+            <select
+              id="exam-subject"
+              className={selectClass}
+              value={subjectId}
+              onChange={(event) => setSubjectId(event.target.value)}
+              required
+            >
+              <option value="">Pilih…</option>
+              {subjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>
+                  {subject.code} · {subject.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="exam-year" className="text-xs font-semibold text-muted-foreground">
+              Tahun ajaran
+            </label>
+            <select
+              id="exam-year"
+              className={selectClass}
+              value={yearId}
+              onChange={(event) => {
+                setYearId(event.target.value);
+                setTermId('');
+              }}
+              required
+            >
+              <option value="">Pilih…</option>
+              {years.map((year) => (
+                <option key={year.id} value={year.id}>
+                  {year.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="exam-term" className="text-xs font-semibold text-muted-foreground">
+              Semester
+            </label>
+            <select
+              id="exam-term"
+              className={selectClass}
+              value={termId}
+              onChange={(event) => setTermId(event.target.value)}
+              required
+            >
+              <option value="">Pilih…</option>
+              {yearTerms.map((term) => (
+                <option key={term.id} value={term.id}>
+                  {term.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="exam-duration" className="text-xs font-semibold text-muted-foreground">
+              Durasi (menit)
+            </label>
+            <Input
+              id="exam-duration"
+              type="number"
+              min={5}
+              max={240}
+              value={duration}
+              onChange={(event) => setDuration(event.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-1.5">
+          <label htmlFor="exam-title" className="text-xs font-semibold text-muted-foreground">
+            Judul ujian
+          </label>
+          <Input
+            id="exam-title"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Mis. PTS Matematika Ganjil"
+            required
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <label htmlFor="exam-start" className="text-xs font-semibold text-muted-foreground">
+              Jadwal mulai
+            </label>
+            <Input
+              id="exam-start"
+              type="datetime-local"
+              value={start}
+              onChange={(event) => setStart(event.target.value)}
+              required
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor="exam-end" className="text-xs font-semibold text-muted-foreground">
+              Jadwal selesai
+            </label>
+            <Input
+              id="exam-end"
+              type="datetime-local"
+              value={end}
+              onChange={(event) => setEnd(event.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        <div className="grid gap-1.5">
+          <label
+            htmlFor="exam-instructions"
+            className="text-xs font-semibold text-muted-foreground"
+          >
+            Petunjuk (opsional)
+          </label>
+          <Textarea
+            id="exam-instructions"
+            rows={2}
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={shuffleQuestions}
+              onChange={(event) => setShuffleQuestions(event.target.checked)}
+            />
+            Acak urutan soal
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={shuffleOptions}
+              onChange={(event) => setShuffleOptions(event.target.checked)}
+            />
+            Acak opsi
+          </label>
+          <label className="flex items-center gap-2">
+            Rilis hasil
+            <select
+              className={selectClass}
+              value={release}
+              onChange={(event) =>
+                setRelease(event.target.value as 'immediate' | 'after_window' | 'manual')
+              }
+            >
+              <option value="after_window">Setelah jendela</option>
+              <option value="immediate">Segera</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+        </div>
+
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Batal
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Menyimpan…' : 'Buat ujian'}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+function ManageExam({
+  examId,
+  canManage,
+  canPublish,
+  onClose,
+  onChanged,
+}: {
+  examId: string;
+  canManage: boolean;
+  canPublish: boolean;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [detail, setDetail] = useState<ExamDetail | null>(null);
+  const [bank, setBank] = useState<QuestionRow[]>([]);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
+  const [selectedQuestions, setSelectedQuestions] = useState<string[]>([]);
+  const [selectedClasses, setSelectedClasses] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [published, setPublished] = useState<PublishResult | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const exam = await getExam(examId);
+      setDetail(exam);
+      setSelectedQuestions(exam.questions.map((question) => question.id));
+      setSelectedClasses(exam.classes.map((item) => item.id));
+      const [questionRows, classRows] = await Promise.all([
+        listQuestions(`subjectId=${exam.subject_id}&limit=100`),
+        listClasses(),
+      ]);
+      setBank(questionRows);
+      setClasses(classRows.filter((row) => row.academic_year_id === exam.academic_year_id));
+      setError('');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, [examId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const toggleQuestion = (id: string) => {
+    setSelectedQuestions((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  };
+
+  const toggleClass = (id: string) => {
+    setSelectedClasses((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+  };
+
+  const saveQuestions = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await setExamQuestions(examId, selectedQuestions);
+      toast.success(`${selectedQuestions.length} soal disimpan ke ujian`);
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveClasses = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await setExamClasses(examId, selectedClasses);
+      toast.success(`${selectedClasses.length} kelas disimpan`);
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publish = async () => {
+    setPublishing(false);
+    setBusy(true);
+    setError('');
+    try {
+      const result = await publishExam(examId);
+      setPublished(result);
+      toast.success(
+        result.idempotent
+          ? 'Ujian sudah terbit sebelumnya'
+          : `Ujian terbit; ${result.participants.created} peserta dibuat`,
+      );
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
+      <DialogHeader>
+        <DialogTitle>{detail?.title ?? 'Memuat ujian…'}</DialogTitle>
+        <DialogDescription>
+          {detail
+            ? `${detail.subject_name} · ${detail.academic_year_name} · ${detail.term_name} · ${detail.duration_minutes} menit`
+            : 'Memuat detail ujian'}
+        </DialogDescription>
+      </DialogHeader>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {published && (
+        <Alert>
+          <AlertDescription>
+            Terbit versi {published.version} · {published.participants.total} peserta
+            {published.participants.created > 0
+              ? ` (${published.participants.created} baru)`
+              : ''}{' '}
+            · checksum <code>{published.checksum.slice(0, 12)}…</code>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {detail && (
+        <div className="grid gap-4">
+          <section className="grid gap-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Soal terpilih ({selectedQuestions.length})</h3>
+              {canManage && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || detail.status !== 'draft'}
+                  onClick={() => void saveQuestions()}
+                >
+                  Simpan soal
+                </Button>
+              )}
+            </div>
+            <div className="max-h-56 overflow-y-auto rounded-md border border-border p-2">
+              {bank.length === 0 && (
+                <p className="p-2 text-xs text-muted-foreground">
+                  Belum ada soal untuk mapel ini. Tambahkan di tab Bank Soal.
+                </p>
+              )}
+              {bank.map((question) => (
+                <label
+                  key={question.id}
+                  className="flex items-start gap-2 rounded p-1.5 text-sm hover:bg-secondary/60"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedQuestions.includes(question.id)}
+                    disabled={!canManage || detail.status !== 'draft'}
+                    onChange={() => toggleQuestion(question.id)}
+                  />
+                  <span className="line-clamp-2">
+                    {stripHtml(question.stem_text)}
+                    <span className="ml-1 text-xs text-muted-foreground">
+                      ({question.option_count} opsi)
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Urutan soal mengikuti urutan centang; acak diatur pada setelan ujian.
+            </p>
+          </section>
+
+          <section className="grid gap-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Kelas peserta ({selectedClasses.length})</h3>
+              {canManage && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || detail.status !== 'draft'}
+                  onClick={() => void saveClasses()}
+                >
+                  Simpan kelas
+                </Button>
+              )}
+            </div>
+            <div className="grid max-h-40 gap-1 overflow-y-auto rounded-md border border-border p-2 sm:grid-cols-2">
+              {classes.map((item) => (
+                <label
+                  key={item.id}
+                  className="flex items-center gap-2 rounded p-1 text-sm hover:bg-secondary/60"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedClasses.includes(item.id)}
+                    onChange={() => toggleClass(item.id)}
+                  />
+                  {item.name} · {item.grade_level}
+                </label>
+              ))}
+              {classes.length === 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Belum ada kelas di tahun ajaran ini.
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+        <Button type="button" variant="outline" onClick={onClose}>
+          Tutup
+        </Button>
+        {canPublish && detail?.status === 'draft' && (
+          <AlertDialog open={publishing} onOpenChange={setPublishing}>
+            <Button
+              type="button"
+              disabled={busy || selectedQuestions.length === 0 || selectedClasses.length === 0}
+              onClick={() => setPublishing(true)}
+            >
+              Terbitkan
+            </Button>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Terbitkan ujian ini?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Paket soal dikunci dengan checksum dan siswa di kelas terpilih dibuatkan peserta.
+                  Setelah terbit, soal dan kelas tidak bisa diubah lewat builder.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Batal</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void publish()}>Terbitkan</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
+export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPublish: boolean }) {
+  const [rows, setRows] = useState<ExamRow[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [years, setYears] = useState<AcademicYear[]>([]);
+  const [terms, setTerms] = useState<Term[]>([]);
+  const [status, setStatus] = useState('');
+  const [subjectId, setSubjectId] = useState('');
+  const [error, setError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [manageId, setManageId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const params = new URLSearchParams({ limit: '100' });
+    if (subjectId) params.set('subjectId', subjectId);
+    if (status) params.set('status', status);
+    try {
+      setRows(await listExams(params.toString()));
+      setError('');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, [subjectId, status]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    void Promise.all([listSubjects(), listAcademicYears(), listTerms()])
+      .then(([subjectRows, yearRows, termRows]) => {
+        setSubjects(subjectRows);
+        setYears(yearRows);
+        setTerms(termRows);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  return (
+    <div className="grid gap-4">
+      <PageHeader
+        title="Ujian"
+        description="Susun ujian dari bank soal, pilih kelas, lalu terbitkan."
+      >
+        {canManage && (
+          <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus /> Ujian baru
+          </Button>
+        )}
+      </PageHeader>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      <Card>
+        <CardHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className={selectClass}
+              aria-label="Filter mapel ujian"
+              value={subjectId}
+              onChange={(event) => setSubjectId(event.target.value)}
+            >
+              <option value="">Semua mapel</option>
+              {subjects.map((subject) => (
+                <option key={subject.id} value={subject.id}>
+                  {subject.code} · {subject.name}
+                </option>
+              ))}
+            </select>
+            <select
+              className={selectClass}
+              aria-label="Filter status ujian"
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="">Semua status</option>
+              <option value="draft">Draft</option>
+              <option value="published">Terbit</option>
+              <option value="closed">Ditutup</option>
+              <option value="archived">Arsip</option>
+            </select>
+            <Button type="button" variant="outline" onClick={() => void load()}>
+              Muat ulang
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p className="mb-2 text-xs text-muted-foreground md:hidden">
+            Geser tabel untuk melihat semua kolom.
+          </p>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Ujian</TableHead>
+                <TableHead>Jadwal</TableHead>
+                <TableHead>Soal</TableHead>
+                <TableHead>Kelas</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>
+                    <div className="grid gap-0.5">
+                      <span>{row.title}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {row.subject_code} · {row.academic_year_name} · {row.term_name}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-xs">{scheduleText(row.scheduled_start_at)}</TableCell>
+                  <TableCell>{row.question_count}</TableCell>
+                  <TableCell>{row.class_count}</TableCell>
+                  <TableCell>
+                    <StatusBadge tone={STATUS_TONE[row.status] ?? 'outline'}>
+                      {STATUS_LABEL[row.status] ?? row.status}
+                    </StatusBadge>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setManageId(row.id)}
+                      >
+                        {row.status === 'draft' && canManage ? 'Kelola' : 'Lihat'}
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6}>
+                    <EmptyState
+                      icon={ClipboardList}
+                      title="Belum ada ujian"
+                      description="Buat ujian baru, pilih soal dari bank soal dan kelas pesertanya."
+                    />
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        {createOpen && (
+          <CreateExam
+            subjects={subjects}
+            years={years}
+            terms={terms}
+            onClose={() => setCreateOpen(false)}
+            onCreated={() => {
+              setCreateOpen(false);
+              void load();
+            }}
+          />
+        )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(manageId)}
+        onOpenChange={(open) => {
+          if (!open) setManageId(null);
+        }}
+      >
+        {manageId && (
+          <ManageExam
+            examId={manageId}
+            canManage={canManage}
+            canPublish={canPublish}
+            onClose={() => setManageId(null)}
+            onChanged={() => void load()}
+          />
+        )}
+      </Dialog>
+    </div>
+  );
+}
