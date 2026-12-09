@@ -84,7 +84,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
   };
 
   return (
-    <div className="stack">
+    <div className="grid gap-4">
       <h1>Akademik</h1>
       {error && <p className="error">{error}</p>}
 

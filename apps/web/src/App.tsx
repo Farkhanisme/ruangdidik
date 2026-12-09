@@ -118,7 +118,7 @@ function LoginPage({ onDone }: { onDone: (user: SessionUser) => void }) {
       <form onSubmit={submit} className="w-full max-w-sm">
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl">SIMOS</CardTitle>
+            <CardTitle className="text-2xl">Ruang Didik</CardTitle>
             <CardDescription>Masuk dengan akun sekolah Anda.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4">
@@ -456,8 +456,8 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   };
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <section className="grid gap-4">
+    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="grid min-w-0 gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-xl font-semibold">Pengguna</h1>
           <Button type="button" size="sm" variant="outline" onClick={() => setChanging(true)}>
@@ -483,7 +483,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
           </Alert>
         )}
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <div className="flex flex-wrap gap-2">
               <Input
@@ -625,7 +625,7 @@ function PasswordGate({
           onCancel={onLogout}
           intro={
             <div className="mb-2 grid gap-1">
-              <CardTitle className="text-2xl">SIMOS</CardTitle>
+              <CardTitle className="text-2xl">Ruang Didik</CardTitle>
               <p className="text-sm text-muted-foreground">
                 {user.fullName} · {user.username}
               </p>
@@ -746,7 +746,7 @@ function TenantApp() {
   return (
     <div className="app">
       <header>
-        <strong>SIMOS</strong>
+        <strong>Ruang Didik</strong>
         <span className="muted">
           {user.fullName} · {user.username}
         </span>
@@ -762,18 +762,19 @@ function TenantApp() {
       </header>
       {error && <p className="error">{error}</p>}
       {tabs.length > 1 && (
-        <nav className="tabs">
+        <div className="flex flex-wrap gap-2">
           {tabs.map((tab) => (
-            <button
+            <Button
               key={tab.id}
               type="button"
-              className={current === tab.id ? 'active' : ''}
+              size="sm"
+              variant={current === tab.id ? 'default' : 'outline'}
               onClick={() => setPage(tab.id)}
             >
               {tab.label}
-            </button>
+            </Button>
           ))}
-        </nav>
+        </div>
       )}
       {current === 'students' ? (
         <StudentsPage canManage={user.permissions.includes('student.manage')} />

@@ -41,7 +41,7 @@ function Login({ onDone }: { onDone: (user: PlatformUser) => void }) {
   return (
     <main className="login">
       <form onSubmit={submit}>
-        <h1>SIMOS · Platform</h1>
+        <h1>Ruang Didik · Platform</h1>
         <p className="muted">
           Halaman ini harus dibuka lewat Cloudflare Access (path <code>/platform</code>).
         </p>
@@ -419,7 +419,7 @@ export function PlatformApp() {
   return (
     <div className="app">
       <header>
-        <strong>SIMOS · Platform</strong>
+        <strong>Ruang Didik · Platform</strong>
         <span className="muted">{user.fullName}</span>
         <button
           type="button"
