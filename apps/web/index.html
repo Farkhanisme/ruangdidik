@@ -4,6 +4,22 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Ruang Didik — Admin Sekolah</title>
+    <script>
+      // Pasang tema sebelum bundel dimuat agar tidak ada kedipan tema salah.
+      (function () {
+        try {
+          var choice = localStorage.getItem('simos.theme') || 'system';
+          var dark =
+            choice === 'dark' ||
+            (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.classList.toggle('dark', dark);
+          root.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (error) {
+          // localStorage diblokir: biarkan tema terang bawaan.
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

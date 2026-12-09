@@ -1,15 +1,41 @@
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Palet terang (bawaan) — nilai disetujui dari mockup. */
 :root {
+  color-scheme: light;
+  --bg: #f5f7fb;
+  --panel: #ffffff;
+  --surface-2: #f0f3f9;
+  --line: #e3e8f0;
+  --line-strong: #cbd5e1;
+  --text: #0d172a;
+  --muted: #5c6b82;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --danger: #dc2626;
+  --warn: #b45309;
+  --success: #15803d;
+  --ring: rgba(37, 99, 235, 0.35);
+}
+
+/* Palet gelap. */
+.dark {
   color-scheme: dark;
-  --bg: #0b1220;
-  --panel: #131c2e;
+  --bg: #0a1220;
+  --panel: #111b2d;
+  --surface-2: #182338;
   --line: #24314a;
-  --text: #e6edf7;
+  --line-strong: #31415f;
+  --text: #e8eef8;
   --muted: #9aa8bf;
   --accent: #4f8cff;
+  --accent-hover: #3f7cf0;
   --danger: #ff6b6b;
-  --warn: #ffb84d;
+  --warn: #fbbf24;
+  --success: #34d399;
+  --ring: rgba(79, 140, 255, 0.4);
 }
 
 @theme inline {
@@ -21,11 +47,11 @@
   --color-popover-foreground: var(--text);
   --color-primary: var(--accent);
   --color-primary-foreground: #ffffff;
-  --color-secondary: #1b2740;
+  --color-secondary: var(--surface-2);
   --color-secondary-foreground: var(--text);
-  --color-muted: #1b2740;
+  --color-muted: var(--surface-2);
   --color-muted-foreground: var(--muted);
-  --color-accent: #1b2740;
+  --color-accent: var(--surface-2);
   --color-accent-foreground: var(--text);
   --color-destructive: var(--danger);
   --color-destructive-foreground: #ffffff;
@@ -33,20 +59,20 @@
   --color-input: var(--line);
   --color-ring: var(--accent);
   --color-warn: var(--warn);
+  --color-success: var(--success);
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-xl: 14px;
+  --font-sans: 'Plus Jakarta Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 @layer base {
   body {
     background-color: var(--bg);
     color: var(--text);
-    font-family:
-      system-ui,
-      -apple-system,
-      'Segoe UI',
-      sans-serif;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
   }
 
   code {

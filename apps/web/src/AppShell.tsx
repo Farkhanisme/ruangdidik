@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { LogOut, PanelLeftClose, PanelLeftOpen, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LogOut, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
+import { ThemeToggle } from './ThemeToggle.js';
 
 export interface NavItem {
   id: string;
@@ -49,13 +50,16 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <img src="/logo.svg" alt="" className="size-8 shrink-0" />
-          <strong className="truncate">Ruang Didik</strong>
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img src="/logo.svg" alt="" className="size-7 shrink-0 rounded-lg" />
+          <strong className="truncate text-[15px] font-bold tracking-tight">Ruang Didik</strong>
         </div>
         <span className="flex-1" />
-        <span className="hidden truncate text-sm text-muted-foreground sm:inline">{user}</span>
+        <span className="hidden max-w-64 truncate text-[13px] text-muted-foreground sm:inline">
+          {user}
+        </span>
+        <ThemeToggle />
         <Button type="button" size="sm" variant="outline" onClick={onLogout}>
           <LogOut />
           Keluar
@@ -80,30 +84,31 @@ export function AppShell({
               open ? 'fixed inset-y-0 left-0 top-14 w-60' : 'w-14',
             )}
           >
-            <div className={cn('flex p-2', open ? 'justify-end' : 'justify-center')}>
+            <div className={cn('flex px-2.5 py-2.5', open ? 'justify-end' : 'justify-center')}>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
+                className="size-7 text-muted-foreground"
                 onClick={() => setOpen((value) => !value)}
                 aria-label={open ? 'Tutup menu' : 'Buka menu'}
                 aria-expanded={open}
               >
-                {open ? <PanelLeftClose /> : <PanelLeftOpen />}
+                {open ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
               </Button>
             </div>
-            <nav className="grid gap-1 px-2 pb-3" aria-label="Navigasi utama">
+            <nav className="grid gap-0.5 px-2.5 pb-3.5" aria-label="Navigasi utama">
               {items.map((item) =>
                 open ? (
                   <Button
                     key={item.id}
                     type="button"
                     variant={current === item.id ? 'default' : 'ghost'}
-                    className="justify-start gap-2"
+                    className="h-9 justify-start gap-2.5 rounded-[9px] px-2.5 font-medium"
                     aria-current={current === item.id ? 'page' : undefined}
                     onClick={() => select(item.id)}
                   >
-                    <item.icon className="size-4" />
+                    <item.icon className="size-[18px]" />
                     {item.label}
                   </Button>
                 ) : (
@@ -115,9 +120,10 @@ export function AppShell({
                     title={item.label}
                     aria-label={item.label}
                     aria-current={current === item.id ? 'page' : undefined}
+                    className="h-9 rounded-[9px]"
                     onClick={() => select(item.id)}
                   >
-                    <item.icon className="size-4" />
+                    <item.icon className="size-[18px]" />
                   </Button>
                 ),
               )}
@@ -125,7 +131,7 @@ export function AppShell({
           </aside>
         )}
 
-        <main className="mx-auto w-full min-w-0 max-w-[1180px] flex-1 p-4 md:p-6">{children}</main>
+        <main className="mx-auto w-full min-w-0 max-w-[1240px] flex-1 p-5 md:p-7">{children}</main>
       </div>
     </div>
   );

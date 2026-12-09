@@ -48,6 +48,7 @@ import {
   type School,
 } from './platformApi.js';
 import { selectClass } from './lib/ui.js';
+import { ThemeToggle } from './ThemeToggle.js';
 
 const errorText = (error: unknown) =>
   error instanceof PlatformError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
@@ -612,10 +613,19 @@ export function PlatformApp() {
   }
 
   return (
-    <div className="mx-auto max-w-[1180px] px-5 pt-5 pb-12">
+    <div className="mx-auto max-w-[1240px] px-5 pt-5 pb-12">
       <header className="mb-4 flex items-center gap-3 border-b border-border pb-3">
-        <strong>Ruang Didik · Platform</strong>
-        <span className="flex-1 text-sm text-muted-foreground">{user.fullName}</span>
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img src="/logo.svg" alt="" className="size-7 shrink-0 rounded-lg" />
+          <strong className="truncate text-[15px] font-bold tracking-tight">
+            Ruang Didik · Platform
+          </strong>
+        </div>
+        <span className="flex-1" />
+        <span className="hidden max-w-64 truncate text-[13px] text-muted-foreground sm:inline">
+          {user.fullName}
+        </span>
+        <ThemeToggle />
         <Button
           type="button"
           size="sm"
