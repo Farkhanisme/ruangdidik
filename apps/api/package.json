@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
     "test:integration": "vitest run integration",
+    "seed:platform": "tsx src/platform/seed.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

@@ -95,6 +95,7 @@ repo/
 - Semua response sukses: `{ "data": ..., "meta": {...} }`.
 - Semua error: `{ "error": { "code": "EXAM_ALREADY_SUBMITTED", "message": "...", "details": {...}, "requestId": "..." } }`.
 - Semua endpoint tenant memerlukan header `Authorization: Bearer <jwt>`; `school_id` diambil dari klaim token, **bukan** dari body/query. Guard `requireAuth` memeriksa tanda tangan JWT **dan** baris `sessions` (belum dicabut, belum kedaluwarsa) serta status sekolah aktif pada tiap request — logout/rotasi/penangguhan berlaku seketika, bukan setelah 15 menit. Guard mengisi `request.auth = { userId, schoolId, sessionId, username, fullName, mustChangePassword }`; sekolah nonaktif → `403 SCHOOL_SUSPENDED`.
+- `platform_admin` login lewat `POST /v1/auth/platform/login` (tanpa kode sekolah), memakai sesi `school_id NULL` dan konteks `app.role='platform_admin'`. Token platform ditolak `requireAuth`; token tenant ditolak `requirePlatformAuth`. Endpoint platform memakai prefix `/v1/platform/`.
 - Nominal uang dikirim sebagai **integer rupiah** (tanpa sen); nilai pecahan ditolak `400 VALIDATION_ERROR` (D17).
 
 ### 4.2 Node ↔ Flutter (ujian)

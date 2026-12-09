@@ -36,6 +36,34 @@ export function appDatabaseUrl(ownerUrl: string, password: string): string {
 }
 
 /**
+ * Konteks platform: `app.role` membuka tabel `schools` serta baris users/sessions/audit
+ * dengan school_id NULL. `schoolId` opsional membuka baris satu sekolah saja (mis. cabut
+ * sesi saat penangguhan), tanpa memberi akses ke sekolah lain.
+ */
+export async function withPlatform<T>(
+  pool: Pool,
+  fn: (client: PoolClient) => Promise<T>,
+  schoolId?: string,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    await client.query("select set_config('app.role', 'platform_admin', true)");
+    if (schoolId) {
+      await client.query("select set_config('app.school_id', $1, true)", [schoolId]);
+    }
+    const result = await fn(client);
+    await client.query('commit');
+    return result;
+  } catch (error) {
+    await client.query('rollback').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
  * Login terjadi sebelum konteks tenant ada, jadi `schools` tidak bisa dibaca lewat RLS.
  * Fungsi SECURITY DEFINER `auth_school_by_code` hanya mengembalikan id sekolah aktif.
  */

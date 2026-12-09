@@ -4,9 +4,9 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { clientIp } from '../app.js';
 import { writeAudit } from '../audit.js';
-import { resolveSchoolId, withTenant } from '../db.js';
+import { resolveSchoolId, withPlatform, withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
-import { requireAuth } from './guard.js';
+import { requireAuth, requirePlatformAuth } from './guard.js';
 import { isLocked, nextLockState } from './lock.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { withinLimit, type Counter } from './rate-limit.js';
@@ -27,6 +27,11 @@ const REFRESH_LIMIT = 120;
 
 const loginBody = z.object({
   school: z.string().regex(/^[A-Za-z0-9]{3,8}$/),
+  username: z.string().min(1).max(100),
+  password: z.string().min(1).max(200),
+});
+
+const platformLoginBody = z.object({
   username: z.string().min(1).max(100),
   password: z.string().min(1).max(200),
 });
@@ -80,7 +85,7 @@ function requestMeta(request: FastifyRequest): RequestMeta {
 async function issueSession(
   client: PoolClient,
   secret: string,
-  input: { schoolId: string; userId: string; meta: RequestMeta },
+  input: { schoolId: string | null; userId: string; meta: RequestMeta },
 ) {
   const sessionId = randomUUID();
   const refresh = createRefreshToken(input.schoolId);
@@ -123,7 +128,7 @@ async function findUser(client: PoolClient, username: string): Promise<UserRow |
 /** Hanya dipanggil setelah password terbukti salah, dan hanya untuk akun aktif. */
 async function recordFailure(
   client: PoolClient,
-  input: { schoolId: string; user: UserRow; meta: RequestMeta },
+  input: { schoolId: string | null; user: UserRow; meta: RequestMeta },
 ): Promise<void> {
   const next = nextLockState(input.user.failed_attempts, new Date());
   await client.query('update users set failed_attempts = $1, locked_until = $2 where id = $3', [
@@ -150,7 +155,7 @@ async function recordFailure(
 async function startSession(
   client: PoolClient,
   secret: string,
-  input: { schoolId: string; username: string; user: UserRow; meta: RequestMeta },
+  input: { schoolId: string | null; username: string; user: UserRow; meta: RequestMeta },
 ) {
   const session = await issueSession(client, secret, {
     schoolId: input.schoolId,
@@ -243,7 +248,7 @@ async function rotateRefresh(client: PoolClient, secret: string, input: RefreshI
 }
 
 interface RefreshInput {
-  schoolId: string;
+  schoolId: string | null;
   hash: string;
   meta: RequestMeta;
 }
@@ -304,6 +309,55 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     return reply.send({ data: result });
   });
 
+  app.post('/v1/auth/platform/login', async (request, reply) => {
+    const parsed = platformLoginBody.safeParse(request.body);
+    if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Data login tidak valid', 400);
+
+    const { username, password } = parsed.data;
+    const meta = requestMeta(request);
+    const limit = deps.limits ?? {};
+
+    const perAccount = await withinLimit(
+      deps.redis,
+      `platform-login:${meta.ip}:${username}`,
+      limit.login ?? LOGIN_LIMIT,
+      WINDOW_SECONDS,
+    );
+    const perIp = await withinLimit(
+      deps.redis,
+      `platform-login-ip:${meta.ip}`,
+      limit.loginIp ?? LOGIN_IP_LIMIT,
+      WINDOW_SECONDS,
+    );
+    if (!perAccount || !perIp) throw tooMany();
+
+    // Policy users_platform hanya mengembalikan baris school_id NULL.
+    const user = await withPlatform(deps.pool, (client) => findUser(client, username));
+    if (!user) {
+      await verifyPassword(password, DUMMY_HASH);
+      throw invalidCredentials();
+    }
+
+    const valid = await verifyPassword(password, user.password_hash);
+    const usable = user.status === 'active' && !isLocked(user.locked_until, new Date());
+
+    if (!valid) {
+      if (usable) {
+        await withPlatform(deps.pool, (client) =>
+          recordFailure(client, { schoolId: null, user, meta }),
+        );
+      }
+      throw invalidCredentials();
+    }
+    if (!usable) throw invalidCredentials();
+
+    const result = await withPlatform(deps.pool, (client) =>
+      startSession(client, deps.secret, { schoolId: null, username, user, meta }),
+    );
+
+    return reply.send({ data: result });
+  });
+
   app.post('/v1/auth/refresh', async (request, reply) => {
     const meta = requestMeta(request);
     const allowed = await withinLimit(
@@ -320,19 +374,41 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     const token = parseRefreshToken(parsed.data.refreshToken);
     if (!token) throw invalidRefresh();
 
-    const result = await withTenant(deps.pool, token.schoolId, (client) =>
-      rotateRefresh(client, deps.secret, {
-        schoolId: token.schoolId,
-        hash: token.hash,
-        meta,
-      }),
-    );
+    const run = (client: PoolClient) =>
+      rotateRefresh(client, deps.secret, { schoolId: token.schoolId, hash: token.hash, meta });
+    const result = token.schoolId
+      ? await withTenant(deps.pool, token.schoolId, run)
+      : await withPlatform(deps.pool, run);
     if (!result) throw invalidRefresh();
 
     return reply.send({ data: result });
   });
 
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
+  const platformGuard = requirePlatformAuth({ pool: deps.pool, secret: deps.secret });
+
+  app.post('/v1/auth/platform/logout', { preHandler: platformGuard }, async (request, reply) => {
+    const { userId, sessionId } = request.platform;
+
+    await withPlatform(deps.pool, async (client) => {
+      const { rowCount } = await client.query(
+        'update sessions set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null',
+        [sessionId, userId],
+      );
+      if (rowCount) {
+        await writeAudit(client, {
+          schoolId: null,
+          actorUserId: userId,
+          action: 'auth.logout',
+          entityType: 'session',
+          entityId: sessionId,
+          ...requestMeta(request),
+        });
+      }
+    });
+
+    return reply.send({ data: { ok: true } });
+  });
 
   app.post('/v1/auth/logout', { preHandler: guard }, async (request, reply) => {
     const { schoolId, userId, sessionId } = request.auth;

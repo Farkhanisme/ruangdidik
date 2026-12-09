@@ -27,6 +27,13 @@ describe('refresh token', () => {
       expect(parseRefreshToken(bad)).toBeNull();
     }
   });
+
+  it('memakai prefix platform untuk sesi tanpa school_id', () => {
+    const { token, hash } = createRefreshToken(null);
+
+    expect(token.startsWith('platform.')).toBe(true);
+    expect(parseRefreshToken(token)).toEqual({ schoolId: null, hash });
+  });
 });
 
 describe('access token', () => {
@@ -90,6 +97,20 @@ describe('verifyAccessToken', () => {
 
     expect(await verifyAccessToken('secret-yang-berbeda-dan-panjang-32', token)).toBeNull();
     expect(await verifyAccessToken(SECRET, expired)).toBeNull();
+  });
+
+  it('mengembalikan school_id null untuk token platform', async () => {
+    const token = await signAccessToken(SECRET, {
+      userId: 'user-1',
+      sessionId: SESSION,
+      schoolId: null,
+    });
+
+    expect(await verifyAccessToken(SECRET, token)).toEqual({
+      userId: 'user-1',
+      sessionId: SESSION,
+      schoolId: null,
+    });
   });
 
   it('menolak klaim yang hilang atau school_id bukan uuid', async () => {

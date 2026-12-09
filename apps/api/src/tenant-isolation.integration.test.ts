@@ -71,7 +71,7 @@ afterAll(async () => {
   const ids = [[tenantA, tenantB]];
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from outbox_events where school_id = any($1::uuid[])', ids);
-  await owner.query('delete from audit_logs where school_id is null');
+  await owner.query("delete from audit_logs where school_id is null and action = 'test.platform'");
   await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
   await owner.query('delete from users where school_id = any($1::uuid[])', ids);
   await owner.query('delete from schools where id = any($1::uuid[])', ids);
