@@ -314,3 +314,88 @@ export async function studentQrCard(id: string): Promise<Blob> {
   if (!res.ok) throw new ApiError('ERROR', 'Gagal mengunduh kartu QR', res.status);
   return res.blob();
 }
+
+export interface QuestionOption {
+  id?: string;
+  label: string;
+  content_text: string | null;
+  content_media_id?: string | null;
+  is_correct: boolean;
+}
+
+export interface QuestionRow {
+  id: string;
+  subject_id: string;
+  group_id: string | null;
+  code: string | null;
+  stem_text: string;
+  direction: 'ltr' | 'rtl';
+  option_count: number;
+  score_weight: string;
+  difficulty: 'easy' | 'medium' | 'hard' | null;
+  status: 'draft' | 'review' | 'approved' | 'archived';
+  version: number;
+  updated_at: string;
+  subject_code: string;
+  subject_name: string;
+}
+
+export interface QuestionDetail extends QuestionRow {
+  options: QuestionOption[];
+}
+
+export interface QuestionInput {
+  subjectId: string;
+  code?: string;
+  stemText: string;
+  direction: 'ltr' | 'rtl';
+  difficulty?: 'easy' | 'medium' | 'hard';
+  status?: 'draft' | 'review' | 'approved';
+  options: { label: string; contentText: string; isCorrect: boolean }[];
+}
+
+export const listQuestions = (query: string) => call<QuestionRow[]>(`/v1/questions?${query}`);
+
+export const getQuestion = (id: string) => call<QuestionDetail>(`/v1/questions/${id}`);
+
+export const createQuestion = (input: QuestionInput) =>
+  call<QuestionDetail>('/v1/questions', { method: 'POST', body: JSON.stringify(input) });
+
+export const updateQuestion = (id: string, input: QuestionInput & { version: number }) =>
+  call<QuestionDetail>(`/v1/questions/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+
+export interface ImportQuestionsResult {
+  imported: number;
+  needsKey: number;
+  ids: string[];
+  warnings: string[];
+}
+
+/** Impor Word: .docx dan .doc legacy. Content-type ditentukan dari ekstensi. */
+export async function importQuestions(
+  subjectId: string,
+  file: File,
+): Promise<ImportQuestionsResult> {
+  const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const mime = file.name.toLowerCase().endsWith('.doc') ? 'application/msword' : docx;
+  const res = await sendWithAuth(`/v1/questions/import?subjectId=${subjectId}`, {
+    method: 'POST',
+    headers: { 'content-type': mime },
+    body: file,
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: { code?: string; message?: string };
+    };
+    throw new ApiError(
+      body.error?.code ?? 'ERROR',
+      body.error?.message ?? 'Impor gagal',
+      res.status,
+    );
+  }
+  const body = (await res.json()) as { data: ImportQuestionsResult };
+  return body.data;
+}

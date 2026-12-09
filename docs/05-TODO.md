@@ -140,6 +140,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [x] **T4.6** Import `.docx`/`.doc` → draft soal + review manual.
   - Status: selesai (API). `POST /v1/questions/import?subjectId=&groupId=`: `.docx` via mammoth, `.doc` legacy via word-extractor; heuristik nomor soal (`1.`/`1)`), opsi (`A.`/`A)`), `Kunci:`/`Jawaban:`, arah RTL otomatis dari huruf Arab, maks 10 MB / 200 soal. Soal disimpan sebagai draft; kunci hilang dihitung `needsKey` dan dilaporkan sebagai warning; kunci ganda hanya yang pertama dipakai. Audit `question.imported`. Dependency baru: mammoth, word-extractor (+types), docx (dev, untuk tes). Tes unit 4 + integrasi 2. Parser memakai struktur HTML Word (daftar bernomor tanpa label A/B) dan fallback teks; diuji pada tiga dokumen ASAS nyata di `samples/`: B. Arab 22 soal (semua RTL), Informatika 47 soal, B. Inggris 39 soal — sisanya masuk `warnings` untuk ditinjau. Batasan: gambar/format kaya tidak diimpor; `.doc` legacy belum diuji dengan berkas nyata.
 - [ ] **T4.7** Web: editor soal (pratinjau Arab RTL), daftar soal, builder ujian, halaman publish.
+  - Sebagian selesai: tab **Bank Soal** — daftar + filter mapel/status/cari, editor dialog (teks RTL/LTR, 2–5 opsi, tepat satu benar, status draft/tinjau/approved), impor Word `.docx/.doc` dengan ringkasan + daftar peringatan. Sisa: builder ujian + tombol publish.
 - [ ] **T4.8** Tes: soal RTL, stimulus grup, gambar, opsi panjang.
 
 **Gate M4:** satu paket ujian 50 soal dari file contoh berhasil dibuat & dipublikasikan.
