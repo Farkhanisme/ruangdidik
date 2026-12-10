@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/participant_models.dart';
+import '../exams/clock.dart';
 import '../storage/exam_store.dart';
+import 'exam_session_screen.dart';
 
 class ExamListScreen extends StatefulWidget {
   const ExamListScreen({super.key, required this.api, required this.store});
@@ -17,6 +19,7 @@ class ExamListScreen extends StatefulWidget {
 class _ExamListScreenState extends State<ExamListScreen> {
   List<ParticipantExam>? _exams;
   final Set<String> _downloading = {};
+  final Set<String> _starting = {};
   final Set<String> _ready = {};
   String? _error;
 
@@ -76,6 +79,37 @@ class _ExamListScreenState extends State<ExamListScreen> {
       }
     } finally {
       if (mounted) setState(() => _downloading.remove(exam.examId));
+    }
+  }
+
+  Future<void> _start(ParticipantExam exam) async {
+    setState(() => _starting.add(exam.examId));
+    try {
+      final sentAt = DateTime.now().toUtc();
+      final session = await widget.api.startSession(exam.examId);
+      final receivedAt = DateTime.now().toUtc();
+      final offset = serverClockOffset(
+        serverNow: DateTime.parse(session.serverNow),
+        sentAt: sentAt,
+        receivedAt: receivedAt,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ExamSessionScreen(
+            exam: exam,
+            session: session,
+            clockOffset: offset,
+          ),
+        ),
+      );
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _starting.remove(exam.examId));
     }
   }
 
@@ -188,10 +222,17 @@ class _ExamListScreenState extends State<ExamListScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                OutlinedButton.icon(
-                                  onPressed: null,
+                                FilledButton.icon(
+                                  onPressed:
+                                      !ready || _starting.contains(exam.examId)
+                                      ? null
+                                      : () => _start(exam),
                                   icon: const Icon(Icons.play_arrow),
-                                  label: const Text('Mulai (T5.3)'),
+                                  label: Text(
+                                    _starting.contains(exam.examId)
+                                        ? 'Memulai…'
+                                        : 'Mulai',
+                                  ),
                                 ),
                               ],
                             ),
