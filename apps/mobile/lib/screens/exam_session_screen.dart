@@ -7,6 +7,7 @@ import '../exams/clock.dart';
 import '../exams/package_model.dart';
 import '../exams/shuffle.dart';
 import '../storage/exam_store.dart';
+import '../storage/local_db.dart';
 
 class ExamSessionScreen extends StatefulWidget {
   const ExamSessionScreen({
@@ -35,7 +36,8 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
 
   ExamPackage? _package;
   List<PackageQuestion> _questions = const [];
-  final Map<String, String> _answers = {};
+  Map<String, LocalAnswer> _local = const {};
+  int _pending = 0;
   String? _error;
   int _index = 0;
 
@@ -74,10 +76,14 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
             )
             .toList(growable: false);
       }
+      final local = await localDb.loadAnswers(widget.exam.examId);
+      final pending = await localDb.pendingCount(widget.exam.examId);
       if (!mounted) return;
       setState(() {
         _package = package;
         _questions = questions;
+        _local = local;
+        _pending = pending;
         _error = null;
       });
     } on Object catch (error) {
@@ -91,6 +97,37 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
   }
 
   bool get _expired => _remaining.isNegative || _remaining == Duration.zero;
+
+  String? _optionOf(String questionId) => _local[questionId]?.optionId;
+  bool _flaggedOf(String questionId) => _local[questionId]?.isFlagged ?? false;
+
+  /// Autosave: simpan lokal dulu, lalu masukkan ke outbox sinkronisasi.
+  Future<void> _save(
+    String questionId,
+    String? optionId,
+    bool isFlagged,
+  ) async {
+    final answer = await localDb.saveAnswer(
+      examId: widget.exam.examId,
+      questionId: questionId,
+      optionId: optionId,
+      isFlagged: isFlagged,
+    );
+    final pending = await localDb.pendingCount(widget.exam.examId);
+    if (!mounted) return;
+    setState(() {
+      _local = {
+        ..._local,
+        questionId: LocalAnswer(
+          optionId: optionId,
+          isFlagged: isFlagged,
+          revision: answer,
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+      };
+      _pending = pending;
+    });
+  }
 
   @override
   void dispose() {
@@ -115,7 +152,8 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
               runSpacing: 8,
               children: List.generate(_questions.length, (position) {
                 final question = _questions[position];
-                final answered = _answers.containsKey(question.id);
+                final answered = _optionOf(question.id) != null;
+                final flagged = _flaggedOf(question.id);
                 final current = position == _index;
                 return SizedBox(
                   width: 44,
@@ -125,6 +163,8 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
                       padding: EdgeInsets.zero,
                       backgroundColor: current
                           ? Theme.of(context).colorScheme.primary
+                          : flagged
+                          ? Theme.of(context).colorScheme.tertiaryContainer
                           : answered
                           ? Theme.of(context).colorScheme.primaryContainer
                           : null,
@@ -143,7 +183,8 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              '${_answers.length} dari ${_questions.length} soal terjawab',
+              '${_local.values.where((answer) => answer.optionId != null).length} dari '
+              '${_questions.length} soal terjawab · ${_local.values.where((answer) => answer.isFlagged).length} ragu',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -159,6 +200,21 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
       appBar: AppBar(
         title: Text(widget.exam.title),
         actions: [
+          Tooltip(
+            message: _pending == 0
+                ? 'Semua jawaban tersimpan'
+                : '$_pending jawaban menunggu sinkronisasi',
+            child: Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Icon(
+                _pending == 0
+                    ? Icons.cloud_done_outlined
+                    : Icons.cloud_upload_outlined,
+                size: 18,
+                color: _pending == 0 ? null : theme.colorScheme.tertiary,
+              ),
+            ),
+          ),
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 16),
@@ -276,10 +332,35 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  question.stemText,
-                  textDirection: direction,
-                  style: theme.textTheme.titleMedium,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        question.stemText,
+                        textDirection: direction,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Tandai ragu-ragu',
+                      onPressed: _expired
+                          ? null
+                          : () => _save(
+                              question.id,
+                              _optionOf(question.id),
+                              !_flaggedOf(question.id),
+                            ),
+                      icon: Icon(
+                        _flaggedOf(question.id)
+                            ? Icons.bookmark
+                            : Icons.bookmark_border,
+                        color: _flaggedOf(question.id)
+                            ? theme.colorScheme.tertiary
+                            : null,
+                      ),
+                    ),
+                  ],
                 ),
                 if (question.stemMediaUrl != null) ...[
                   const SizedBox(height: 12),
@@ -294,7 +375,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
         ),
         const SizedBox(height: 12),
         ...question.options.map((option) {
-          final selected = _answers[question.id] == option.id;
+          final selected = _optionOf(question.id) == option.id;
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             color: selected ? theme.colorScheme.primaryContainer : null,
@@ -302,7 +383,8 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
               borderRadius: BorderRadius.circular(12),
               onTap: _expired
                   ? null
-                  : () => setState(() => _answers[question.id] = option.id),
+                  : () =>
+                        _save(question.id, option.id, _flaggedOf(question.id)),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(

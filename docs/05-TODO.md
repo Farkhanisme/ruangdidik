@@ -159,7 +159,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. Setelah paket "Siap offline", tombol **Mulai** memanggil `POST /participant/exams/:id/session`; token sesi disimpan di memori, offset jam dihitung dari `serverNow` + midpoint latensi, layar sesi menampilkan hitung mundur berdasarkan `serverDeadlineAt` (bukan jam perangkat). `shuffleSeed` diterima untuk dipakai di T5.4. Tes unit offset & format sisa waktu.
 - [x] **T5.4** UI ujian: satu soal/layar, navigasi nomor, indikator terjawab, RTL, zoom gambar.
   - Status: selesai. Urutan soal/opsi deterministik dari `shuffleSeed` (Fisher-Yates ber-seed, sama di semua perangkat), satu soal per layar, stimulus grup, arah RTL/LTR, pilih opsi, navigasi Sebelum/Berikut + lembar nomor (warna terjawab/aktif), timer server. Paket kini membawa `shuffleQuestions/Options`, `stemMediaUrl`, `contentMediaUrl`; gambar dapat di-zoom (`InteractiveViewer`). Jawaban masih di memori; persist/outbox menyusul T5.5.
-- [ ] **T5.5** SQLite lokal: jawaban, outbox, status sesi; autosave tiap perubahan.
+- [x] **T5.5** SQLite lokal: jawaban, outbox, status sesi; autosave tiap perubahan.
+  - Status: selesai (sqflite). Tabel `answers` (opsi, `is_flagged`, revisi) dan `outbox` satu baris per soal; setiap pilih opsi/tandai ragu langsung disimpan lokal, indikator awan "tersimpan" vs "N menunggu sinkronisasi", jawaban dipulihkan saat sesi dibuka lagi. Tes DB: revisi naik, dedupe outbox, isolasi per ujian. Token sesi masih di memori (resume T5.7); sinkronisasi ke server menunggu endpoint submit T6.1.
 - [ ] **T5.6** Event integritas + `FLAG_SECURE` (Android) + deteksi screenshot (iOS).
 - [ ] **T5.7** Submit manual/otomatis + resume setelah app mati + `pending_submit`.
 - [ ] **T5.8** Tes integrasi: offline 15 menit, kill app, jam diubah, dua perangkat.
