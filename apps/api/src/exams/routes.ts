@@ -303,7 +303,7 @@ async function examDetail(client: PoolClient, id: string) {
   const exam = await findExam(client, id);
   const { rows: meta } = await client.query(
     `select e.instructions, e.shuffle_questions, e.shuffle_options, e.result_release,
-            e.passing_score, e.published_at, e.created_at, e.updated_at,
+            e.passing_score, e.published_at, e.results_released_at, e.created_at, e.updated_at,
             s.code as subject_code, s.name as subject_name,
             y.name as academic_year_name, t.name as term_name
        from exams e
@@ -1223,4 +1223,46 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
       });
     },
   );
+
+  app.post('/v1/exams/:id/release-results', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.publish');
+    const params = idParams.safeParse(request.params);
+    if (!params.success) throw new DomainError('VALIDATION_ERROR', 'Id ujian tidak valid', 400);
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+      if (exam.status !== 'published' && exam.status !== 'closed') {
+        throw new DomainError(
+          'EXAM_NOT_PUBLISHED',
+          'Hasil hanya bisa dirilis untuk ujian terbit',
+          409,
+        );
+      }
+
+      const { rows } = await client.query<{ results_released_at: string | null }>(
+        'select results_released_at from exams where id = $1',
+        [exam.id],
+      );
+      if (rows[0]?.results_released_at) {
+        return { releasedAt: rows[0].results_released_at, idempotent: true };
+      }
+
+      const { rows: updated } = await client.query<{ results_released_at: string }>(
+        `update exams set results_released_at = now(), results_released_by = $2
+          where id = $1 returning results_released_at`,
+        [exam.id, actor.userId],
+      );
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.results_released',
+        entityType: 'exam',
+        entityId: exam.id,
+        ...meta(request),
+      });
+      return { releasedAt: updated[0]!.results_released_at, idempotent: false };
+    });
+
+    return reply.send({ data });
+  });
 }

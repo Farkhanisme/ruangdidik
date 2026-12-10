@@ -645,6 +645,57 @@ describe('publish ujian', () => {
     expect(detail.json().data.status).toBe('published');
   });
 
+  it('merilis hasil idempoten dan menolak non-admin/draft', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}`,
+      headers: bearer(adminToken),
+    });
+    const examId = (list.json().data as { id: string; status: string }[]).find(
+      (row) => row.status === 'published',
+    )!.id;
+
+    const first = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/release-results`,
+      headers: bearer(adminToken),
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json().data.idempotent).toBe(false);
+    expect(first.json().data.releasedAt).toBeTruthy();
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/release-results`,
+      headers: bearer(adminToken),
+    });
+    expect(again.json().data.idempotent).toBe(true);
+    expect(again.json().data.releasedAt).toBe(first.json().data.releasedAt);
+
+    const teacher = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/release-results`,
+      headers: bearer(teacherToken),
+    });
+    expect(teacher.statusCode).toBe(403);
+
+    const draft = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}&status=draft`,
+      headers: bearer(adminToken),
+    });
+    const draftId = (draft.json().data as { id: string; status: string }[])[0]?.id;
+    if (draftId) {
+      const blocked = await app.inject({
+        method: 'POST',
+        url: `/v1/exams/${draftId}/release-results`,
+        headers: bearer(adminToken),
+      });
+      expect(blocked.statusCode).toBe(409);
+      expect(blocked.json().error.code).toBe('EXAM_NOT_PUBLISHED');
+    }
+  });
+
   it('menolak publish tanpa soal/kelas dan oleh peran tanpa izin', async () => {
     const empty = await app.inject({
       method: 'POST',

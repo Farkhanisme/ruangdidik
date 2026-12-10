@@ -72,8 +72,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Jawaban terkirim. Skor ${result.score.toStringAsFixed(2)} '
-            '(${result.correctCount}/${result.totalCount})',
+            result.released
+                ? 'Jawaban terkirim. Skor ${result.score.toStringAsFixed(2)} '
+                      '(${result.correctCount}/${result.totalCount})'
+                : 'Jawaban terkirim. Hasil menunggu rilis.',
           ),
         ),
       );

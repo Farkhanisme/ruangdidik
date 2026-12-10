@@ -412,6 +412,10 @@ describe('API peserta', () => {
     });
     const token = started.json().data.sessionToken as string;
 
+    await owner.query("update exams set result_release = 'immediate' where id = $1", [
+      publishedExamId,
+    ]);
+
     const wrongToken = await app.inject({
       method: 'POST',
       url: `/v1/participant/exams/${publishedExamId}/submit`,
@@ -433,6 +437,7 @@ describe('API peserta', () => {
     expect(submitted.statusCode).toBe(200);
     expect(submitted.json().data).toMatchObject({
       alreadySubmitted: false,
+      released: true,
       score: 100,
       correctCount: 1,
       totalCount: 1,
@@ -467,7 +472,42 @@ describe('API peserta', () => {
     expect(again.json().data).toMatchObject({ alreadySubmitted: true, score: 100 });
   });
 
+  it('hasil mengikuti kebijakan rilis dan bisa dibuka manual', async () => {
+    await owner.query(
+      "update exams set result_release = 'after_window', results_released_at = null where id = $1",
+      [publishedExamId],
+    );
+    const before = await app.inject({
+      method: 'GET',
+      url: `/v1/participant/exams/${publishedExamId}/result`,
+      headers: bearer(studentToken),
+    });
+    expect(before.statusCode).toBe(200);
+    expect(before.json().data).toMatchObject({ released: false, releasePolicy: 'after_window' });
+    expect(before.json().data.score).toBeUndefined();
+
+    await owner.query('update exams set results_released_at = now() where id = $1', [
+      publishedExamId,
+    ]);
+    const after = await app.inject({
+      method: 'GET',
+      url: `/v1/participant/exams/${publishedExamId}/result`,
+      headers: bearer(studentToken),
+    });
+    expect(after.statusCode).toBe(200);
+    expect(after.json().data).toMatchObject({
+      released: true,
+      score: 100,
+      correctCount: 1,
+      totalCount: 1,
+    });
+  });
+
   it('kiriman setelah deadline ditandai late dan tidak dinilai', async () => {
+    await owner.query(
+      "update exams set result_release = 'manual', results_released_at = null where id = $1",
+      [publishedExamId],
+    );
     const res = await app.inject({
       method: 'POST',
       url: `/v1/participant/exams/${publishedExamId}/submit`,
@@ -478,7 +518,8 @@ describe('API peserta', () => {
       },
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json().data).toMatchObject({ late: true, score: 0, correctCount: 0 });
+    expect(res.json().data).toMatchObject({ late: true, released: false });
+    expect(res.json().data.score).toBeUndefined();
 
     const lateAnswers = await owner.query(
       `select a.is_late from exam_answers a

@@ -8,6 +8,7 @@ import { DomainError } from '../errors.js';
 import { requireAuth } from '../auth/guard.js';
 import type { PackagePayload } from '../exams/package.js';
 import { gradeAnswers } from './scoring.js';
+import { isResultReleased, type ReleasePolicy } from '../exams/release.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -32,6 +33,8 @@ interface ParticipantRow {
   checksum: string | null;
   signature: string | null;
   question_count: number | null;
+  result_release: ReleasePolicy;
+  results_released_at: string | null;
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -96,7 +99,8 @@ const BASE_SELECT = `
   select ep.id as participant_id, ep.status, ep.server_deadline_at, ep.shuffle_seed,
          e.id as exam_id, e.title, e.duration_minutes, e.scheduled_start_at, e.scheduled_end_at,
          s.code as subject_code, s.name as subject_name,
-         v.version, v.checksum, v.signature, v.question_count
+         v.version, v.checksum, v.signature, v.question_count,
+         e.result_release, e.results_released_at
     from exam_participants ep
     join exams e on e.id = ep.exam_id
     join subjects s on s.id = e.subject_id
@@ -129,6 +133,13 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
         serverDeadlineAt: row.server_deadline_at,
         packageVersion: row.version,
         checksum: row.checksum,
+        resultRelease: row.result_release,
+        resultsReleasedAt: row.results_released_at,
+        resultReleased: isResultReleased({
+          policy: row.result_release,
+          releasedAt: row.results_released_at ? new Date(row.results_released_at) : null,
+          scheduledEndAt: new Date(row.scheduled_end_at),
+        }),
       })),
       meta: { serverNow: new Date().toISOString() },
     });
@@ -271,6 +282,65 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
     return reply.send({ data });
   });
 
+  app.get('/v1/participant/exams/:id/result', { preHandler: guard }, async (request, reply) => {
+    const params = request.params as { id?: string };
+    if (!params.id || !UUID.test(params.id)) {
+      throw new DomainError('VALIDATION_ERROR', 'Id ujian tidak valid', 400);
+    }
+    const studentId = await studentIdOf(deps.pool, request.auth.schoolId, request.auth.userId);
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query<{
+        status: string;
+        score: string | null;
+        correct_count: number | null;
+        total_count: number | null;
+        submitted_at: string | null;
+        scheduled_end_at: string;
+        result_release: ReleasePolicy;
+        results_released_at: string | null;
+        passing_score: string | null;
+      }>(
+        `select ep.status, ep.score, ep.correct_count, ep.total_count, ep.submitted_at,
+                e.scheduled_end_at, e.result_release, e.results_released_at, e.passing_score
+           from exam_participants ep join exams e on e.id = ep.exam_id
+          where ep.exam_id = $1 and ep.student_id = $2`,
+        [params.id, studentId],
+      );
+      const row = rows[0];
+      if (!row) {
+        throw new DomainError('PARTICIPANT_NOT_FOUND', 'Ujian tidak ditemukan untuk akun ini', 404);
+      }
+      if (row.status !== 'submitted') {
+        throw new DomainError('NOT_SUBMITTED', 'Ujian belum dikumpulkan', 409);
+      }
+
+      const released = isResultReleased({
+        policy: row.result_release,
+        releasedAt: row.results_released_at ? new Date(row.results_released_at) : null,
+        scheduledEndAt: new Date(row.scheduled_end_at),
+      });
+
+      return {
+        released,
+        releasePolicy: row.result_release,
+        scheduledEndAt: row.scheduled_end_at,
+        resultsReleasedAt: row.results_released_at,
+        submittedAt: row.submitted_at,
+        ...(released
+          ? {
+              score: Number(row.score ?? 0),
+              correctCount: row.correct_count ?? 0,
+              totalCount: row.total_count ?? 0,
+              passingScore: row.passing_score === null ? null : Number(row.passing_score),
+            }
+          : {}),
+      };
+    });
+
+    return reply.send({ data });
+  });
+
   app.post('/v1/participant/exams/:id/events', { preHandler: guard }, async (request, reply) => {
     const params = request.params as { id?: string };
     if (!params.id || !UUID.test(params.id)) {
@@ -339,11 +409,13 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
         total_count: number | null;
         submitted_at: string | null;
         scheduled_end_at: string;
+        result_release: ReleasePolicy;
+        results_released_at: string | null;
         answer_key: PackagePayload | null;
       }>(
         `select ep.id, ep.status, ep.server_deadline_at, ep.session_token_hash,
                   ep.score, ep.correct_count, ep.total_count, ep.submitted_at,
-                  e.scheduled_end_at, v.answer_key
+                  e.scheduled_end_at, e.result_release, e.results_released_at, v.answer_key
              from exam_participants ep
              join exams e on e.id = ep.exam_id
              left join exam_package_versions v on v.id = ep.package_version_id
@@ -433,6 +505,15 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
         );
       }
 
+      const released = isResultReleased({
+        policy: participant.result_release,
+        releasedAt: participant.results_released_at
+          ? new Date(participant.results_released_at)
+          : null,
+        scheduledEndAt: new Date(participant.scheduled_end_at),
+        now,
+      });
+
       const result = late
         ? { score: 0, correctCount: 0, totalCount: payload.questions.length }
         : gradeAnswers(
@@ -477,9 +558,14 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
       return {
         alreadySubmitted: false,
         participantId: participant.id,
-        score: result.score,
-        correctCount: result.correctCount,
-        totalCount: result.totalCount,
+        released,
+        ...(released
+          ? {
+              score: result.score,
+              correctCount: result.correctCount,
+              totalCount: result.totalCount,
+            }
+          : {}),
         late,
         submittedAt: now.toISOString(),
       };

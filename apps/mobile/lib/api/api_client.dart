@@ -200,6 +200,7 @@ class ApiClient {
       totalCount: data['totalCount'] as int? ?? 0,
       late: data['late'] as bool? ?? false,
       alreadySubmitted: data['alreadySubmitted'] as bool? ?? false,
+      released: data['released'] as bool? ?? true,
     );
   }
 

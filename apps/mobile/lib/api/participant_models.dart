@@ -83,6 +83,7 @@ class SubmitResult {
     required this.totalCount,
     required this.late,
     required this.alreadySubmitted,
+    required this.released,
   });
 
   final double score;
@@ -90,4 +91,5 @@ class SubmitResult {
   final int totalCount;
   final bool late;
   final bool alreadySubmitted;
+  final bool released;
 }
