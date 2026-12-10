@@ -483,3 +483,104 @@ export const setExamClasses = (id: string, ids: string[]) =>
 
 export const publishExam = (id: string) =>
   call<PublishResult>(`/v1/exams/${id}/publish`, { method: 'POST' });
+
+export interface ExamResultRow {
+  participantId: string;
+  studentName: string;
+  nisn: string | null;
+  className: string | null;
+  status: string;
+  score: number | null;
+  correctCount: number | null;
+  totalCount: number | null;
+  submittedAt: string | null;
+  submitReason: string | null;
+  integrityFlagCount: number;
+}
+
+export interface ExamResults {
+  exam: {
+    id: string;
+    title: string;
+    subjectName: string;
+    scheduledStartAt: string;
+    passingScore: number | null;
+  };
+  summary: {
+    total: number;
+    submitted: number;
+    averageScore: number | null;
+    highestScore: number | null;
+    lowestScore: number | null;
+    passed: number | null;
+    integrityFlags: number;
+  };
+  rows: ExamResultRow[];
+}
+
+export const getExamResults = (examId: string) => call<ExamResults>(`/v1/exams/${examId}/results`);
+
+export async function downloadExamResults(examId: string, format: 'xlsx' | 'pdf') {
+  const res = await sendWithAuth(`/v1/exams/${examId}/results?format=${format}`, {});
+  if (!res.ok) throw new ApiError('ERROR', 'Gagal mengunduh rekap', res.status);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `rekap-${examId}.${format}`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export const releaseExamResults = (examId: string) =>
+  call<{ releasedAt: string; idempotent: boolean }>(`/v1/exams/${examId}/release-results`, {
+    method: 'POST',
+  });
+
+export interface MonitorParticipant {
+  participantId: string;
+  studentName: string;
+  nisn: string | null;
+  className: string | null;
+  status: string;
+  startedAt: string | null;
+  submittedAt: string | null;
+  serverDeadlineAt: string | null;
+  score: number | null;
+  answered: number;
+  flagged: number;
+  integrityFlags: number;
+}
+
+export interface ExamMonitor {
+  exam: {
+    id: string;
+    title: string;
+    status: string;
+    scheduledStartAt: string;
+    scheduledEndAt: string;
+    durationMinutes: number;
+  };
+  summary: { total: number; invited: number; started: number; submitted: number; flags: number };
+  serverNow: string;
+  participants: MonitorParticipant[];
+}
+
+export const getExamMonitor = (examId: string) => call<ExamMonitor>(`/v1/exams/${examId}/monitor`);
+
+export const extendExamParticipant = (
+  examId: string,
+  participantId: string,
+  extraMinutes: number,
+  reason: string,
+) =>
+  call<{ participantId: string; serverDeadlineAt: string }>(
+    `/v1/exams/${examId}/participants/${participantId}/extend`,
+    { method: 'POST', body: JSON.stringify({ extraMinutes, reason }) },
+  );
+
+export const forceSubmitParticipant = (examId: string, participantId: string) =>
+  call<{ alreadySubmitted: boolean; score: number; correctCount: number; totalCount: number }>(
+    `/v1/exams/${examId}/participants/${participantId}/force-submit`,
+    { method: 'POST' },
+  );

@@ -183,8 +183,10 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. `GET /v1/exams/:id/results?format=json|xlsx|pdf` (`exam.read`) mengembalikan ringkasan (peserta, selesai, rata-rata, tertinggi/terendah, jumlah lulus bila KKM diisi, total flag) dan baris per siswa (nama, NISN, kelas aktif, status, skor, benar/total, waktu kirim, flag). XLSX via `exceljs`, PDF via `pdf-lib` (potret tabel, multi-halaman); ekspor diaudit `exam.results_exported`. Sekaligus memperbaiki filter status daftar ujian yang masih memakai enum status soal. Dependency baru: `exceljs`. Tes integrasi (JSON/XLSX/PDF, izin, isolasi tenant).
 - [x] **T6.4** Monitor pengawas: status peserta, progress, flag, perpanjang waktu, submit paksa.
   - Status: selesai (API). `GET /v1/exams/:id/monitor` (`exam.read`): ringkasan total/diundang/mengerjakan/selesai/flag dan per peserta (kelas, waktu mulai/kirim, deadline, skor, jumlah terjawab, ragu, flag integritas dari event screenshot/clock/duplicate). `POST …/participants/:pid/extend` (`exam.manage`, 1–120 menit + alasan, menulis `exam_deadline_extensions`, audit). `POST …/participants/:pid/force-submit` menilai jawaban tersimpan saat itu, idempoten, audit. Tes integrasi 3.
-- [ ] **T6.5** Web: halaman hasil + unduh rekap; halaman monitor.
-- [ ] **T6.6** Tes: skor 100 jawaban cocok dengan kunci; submit ganda tidak menggandakan.
+- [x] **T6.5** Web: halaman hasil + unduh rekap; halaman monitor.
+  - Status: selesai. Dialog **Hasil & Monitor** dari daftar ujian: tab Hasil (ringkasan, tabel per siswa, unduh XLSX/PDF, tombol **Rilis hasil** untuk `exam.publish`) dan tab Monitor (ringkasan status/flag, tabel progress/ragu/flag/batas waktu, tombol **Perpanjang** dengan alasan dan **Submit paksa** dengan konfirmasi). Tombol aksi hanya tampil sesuai izin; data di-refresh manual.
+- [x] **T6.6** Tes: skor 100 jawaban cocok dengan kunci; submit ganda tidak menggandakan.
+  - Status: selesai. Unit `gradeAnswers` menambah kasus 100 soal benar → skor 100; integrasi submit ganda mengembalikan skor tersimpan tanpa baris jawaban ganda (unique peserta+soal, `alreadySubmitted`). Force-submit juga idempoten.
 
 **Gate M6:** hasil ujian percobaan diekspor & diverifikasi manual oleh guru.
 

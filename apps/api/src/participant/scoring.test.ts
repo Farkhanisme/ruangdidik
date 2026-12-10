@@ -57,4 +57,27 @@ describe('gradeAnswers', () => {
       ]),
     ).toEqual({ score: 0, correctCount: 0, totalCount: 2 });
   });
+
+  it('100 jawaban benar menghasilkan skor 100', () => {
+    const many: PackagePayload['questions'] = Array.from({ length: 100 }, (_, index) => ({
+      id: `q${index}`,
+      position: index + 1,
+      code: null,
+      stemText: '<p>x</p>',
+      direction: 'ltr',
+      groupId: null,
+      stimulus: null,
+      scoreWeight: 1,
+      options: [
+        { id: `a${index}`, label: 'A', contentText: '1', contentMediaId: null, isCorrect: true },
+        { id: `b${index}`, label: 'B', contentText: '2', contentMediaId: null, isCorrect: false },
+      ],
+    }));
+    const answers = many.map((question, index) => ({
+      questionId: question.id,
+      selectedOptionId: `a${index}`,
+    }));
+
+    expect(gradeAnswers(many, answers)).toEqual({ score: 100, correctCount: 100, totalCount: 100 });
+  });
 });

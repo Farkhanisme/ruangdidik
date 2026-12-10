@@ -53,6 +53,7 @@ import {
   type Subject,
   type Term,
 } from './api.js';
+import { ExamResultsDialog } from './ExamResults.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge, type StatusTone } from './components/common/status-badge.js';
@@ -609,6 +610,7 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
   const [error, setError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [manageId, setManageId] = useState<string | null>(null);
+  const [resultsTarget, setResultsTarget] = useState<ExamRow | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -763,6 +765,23 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
               setCreateOpen(false);
               void load();
             }}
+          />
+        )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(resultsTarget)}
+        onOpenChange={(open) => {
+          if (!open) setResultsTarget(null);
+        }}
+      >
+        {resultsTarget && (
+          <ExamResultsDialog
+            examId={resultsTarget.id}
+            examTitle={resultsTarget.title}
+            canManage={canManage}
+            canPublish={canPublish}
+            onClose={() => setResultsTarget(null)}
           />
         )}
       </Dialog>
