@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
+import 'participant_models.dart';
 
 class ApiException implements Exception {
   ApiException(this.code, this.message, this.status);
@@ -106,17 +107,75 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> _request(
+  Future<http.Response> _authorized(
     String method,
-    String path, {
+    String path,
     Map<String, dynamic>? body,
-  }) async {
+  ) async {
     var res = await _send(method, path, body);
     if (res.statusCode == 401 && _refreshToken != null) {
       final refreshed = await _refresh();
       if (refreshed) res = await _send(method, path, body);
     }
-    return _decode(res);
+    return res;
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    return _decode(await _authorized(method, path, body));
+  }
+
+  Future<List<dynamic>> _requestList(String path) async {
+    final res = await _authorized('GET', path, null);
+    final body = res.body.isEmpty
+        ? <String, dynamic>{}
+        : jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400) {
+      final error = body['error'] as Map<String, dynamic>? ?? const {};
+      throw ApiException(
+        error['code'] as String? ?? 'ERROR',
+        error['message'] as String? ?? 'Permintaan gagal',
+        res.statusCode,
+      );
+    }
+    return body['data'] as List<dynamic>? ?? const [];
+  }
+
+  Future<List<ParticipantExam>> participantExams() async {
+    final rows = await _requestList('/v1/participant/exams');
+    return rows
+        .cast<Map<String, dynamic>>()
+        .map(ParticipantExam.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<DownloadedPackage> downloadPackage(String examId) async {
+    final data = await _request('GET', '/v1/participant/exams/$examId/package');
+    final package = data['package'] as Map<String, dynamic>;
+    return DownloadedPackage(
+      raw: data['raw'] as String,
+      contentChecksum: data['contentChecksum'] as String,
+      packageChecksum: package['checksum'] as String,
+      signature: package['signature'] as String?,
+      version: package['version'] as int,
+    );
+  }
+
+  Future<SessionStart> startSession(String examId) async {
+    final data = await _request(
+      'POST',
+      '/v1/participant/exams/$examId/session',
+    );
+    return SessionStart(
+      sessionToken: data['sessionToken'] as String,
+      serverNow: data['serverNow'] as String,
+      serverDeadlineAt: data['serverDeadlineAt'] as String,
+      scheduledEndAt: data['scheduledEndAt'] as String,
+      shuffleSeed: data['shuffleSeed'] as String?,
+    );
   }
 
   Future<bool> _refresh() async {

@@ -1,11 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/api_client.dart';
 import '../api/models.dart';
+import '../storage/exam_store.dart';
+import 'exam_list_screen.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.user, required this.onLogout});
+  const HomeScreen({
+    super.key,
+    required this.user,
+    required this.api,
+    required this.store,
+    required this.onLogout,
+  });
 
   final SessionUser user;
+  final ApiClient api;
+  final ExamStore store;
   final VoidCallback onLogout;
 
   @override
@@ -75,10 +86,23 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Daftar ujian dan unduh paket akan tersedia di langkah berikutnya (T5.2).',
+                    'Lihat daftar ujian yang diikuti, unduh paketnya, dan pastikan siap offline.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              ExamListScreen(api: api, store: store),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.list_alt),
+                    label: const Text('Lihat ujian'),
                   ),
                 ],
               ),

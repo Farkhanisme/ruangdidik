@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -229,6 +229,13 @@ describe('API peserta', () => {
     expect(data.package).toMatchObject({ checksum, signature, questionCount: 1 });
     expect(data.participant.shuffleSeed).toBe('seed-abc');
     expect(JSON.stringify(data)).not.toContain('isCorrect');
+    expect(data.contentChecksum).toMatch(/^[0-9a-f]{64}$/);
+    expect(data.contentChecksum).toBe(
+      createHash('sha256')
+        .update(data.raw as string)
+        .digest('hex'),
+    );
+    expect(data.raw).not.toContain('isCorrect');
 
     const draft = await app.inject({
       method: 'GET',

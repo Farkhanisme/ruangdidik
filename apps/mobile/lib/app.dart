@@ -6,6 +6,7 @@ import 'screens/change_password_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'session/session_store.dart';
+import 'storage/exam_store.dart';
 
 enum _Stage { loading, login, changePassword, home }
 
@@ -18,6 +19,7 @@ class SimosApp extends StatefulWidget {
 
 class _SimosAppState extends State<SimosApp> {
   final SessionStore _store = SessionStore();
+  final ExamStore _examStore = ExamStore();
   late final ApiClient _api = ApiClient(onRefreshToken: _persistToken);
   SessionUser? _user;
   _Stage _stage = _Stage.loading;
@@ -94,7 +96,12 @@ class _SimosAppState extends State<SimosApp> {
           },
           onLogout: _logout,
         ),
-        _Stage.home => HomeScreen(user: _user!, onLogout: _logout),
+        _Stage.home => HomeScreen(
+          user: _user!,
+          api: _api,
+          store: _examStore,
+          onLogout: _logout,
+        ),
       },
     );
   }

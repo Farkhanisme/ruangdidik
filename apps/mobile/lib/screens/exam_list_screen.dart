@@ -1,0 +1,208 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/api_client.dart';
+import '../api/participant_models.dart';
+import '../storage/exam_store.dart';
+
+class ExamListScreen extends StatefulWidget {
+  const ExamListScreen({super.key, required this.api, required this.store});
+
+  final ApiClient api;
+  final ExamStore store;
+
+  @override
+  State<ExamListScreen> createState() => _ExamListScreenState();
+}
+
+class _ExamListScreenState extends State<ExamListScreen> {
+  List<ParticipantExam>? _exams;
+  final Set<String> _downloading = {};
+  final Set<String> _ready = {};
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final exams = await widget.api.participantExams();
+      final ready = <String>{};
+      for (final exam in exams) {
+        if (await widget.store.isReady(exam.examId)) ready.add(exam.examId);
+      }
+      if (!mounted) return;
+      setState(() {
+        _exams = exams;
+        _ready
+          ..clear()
+          ..addAll(ready);
+        _error = null;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    }
+  }
+
+  Future<void> _download(ParticipantExam exam) async {
+    setState(() => _downloading.add(exam.examId));
+    try {
+      final package = await widget.api.downloadPackage(exam.examId);
+      await widget.store.save(
+        exam.examId,
+        package.raw,
+        package.contentChecksum,
+      );
+      if (!mounted) return;
+      setState(() => _ready.add(exam.examId));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${exam.title} siap offline (versi ${package.version})',
+          ),
+        ),
+      );
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } on PackageIntegrityException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _downloading.remove(exam.examId));
+    }
+  }
+
+  String _schedule(String iso) {
+    final date = DateTime.parse(iso).toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(date.day)}/${two(date.month)}/${date.year} ${two(date.hour)}:${two(date.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ujian saya')),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: _exams == null
+            ? ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (_error != null)
+                    Text(
+                      _error!,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    )
+                  else
+                    const Center(child: CircularProgressIndicator()),
+                ],
+              )
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (_error != null)
+                    Text(
+                      _error!,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  if (_exams!.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 48),
+                      child: Center(
+                        child: Text('Belum ada ujian untuk akun ini.'),
+                      ),
+                    ),
+                  ..._exams!.map((exam) {
+                    final ready = _ready.contains(exam.examId);
+                    final downloading = _downloading.contains(exam.examId);
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    exam.title,
+                                    style: theme.textTheme.titleMedium,
+                                  ),
+                                ),
+                                Chip(
+                                  label: Text(
+                                    ready
+                                        ? 'Siap offline'
+                                        : exam.participantStatus,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  backgroundColor: ready
+                                      ? theme.colorScheme.primaryContainer
+                                      : null,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${exam.subjectCode} · ${exam.durationMinutes} menit',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _schedule(exam.scheduledStartAt),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                FilledButton.tonalIcon(
+                                  onPressed: downloading || !exam.canDownload
+                                      ? null
+                                      : () => _download(exam),
+                                  icon: Icon(
+                                    downloading
+                                        ? Icons.downloading
+                                        : ready
+                                        ? Icons.check_circle_outline
+                                        : Icons.download,
+                                  ),
+                                  label: Text(
+                                    downloading
+                                        ? 'Mengunduh…'
+                                        : ready
+                                        ? 'Unduh ulang'
+                                        : 'Unduh paket',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                OutlinedButton.icon(
+                                  onPressed: null,
+                                  icon: const Icon(Icons.play_arrow),
+                                  label: const Text('Mulai (T5.3)'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+      ),
+    );
+  }
+}

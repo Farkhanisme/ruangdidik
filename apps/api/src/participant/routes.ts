@@ -119,7 +119,7 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
       }
 
       const payload = row.answer_key;
-      return {
+      const published = {
         exam: payload.exam,
         classes: payload.classes,
         // Kunci jawaban tidak pernah dikirim ke perangkat siswa.
@@ -144,6 +144,13 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
           signature: row.signature,
           questionCount: row.question_count,
         },
+      };
+      // Raw diverifikasi perangkat dengan SHA-256; checksum DB menutup kunci jawaban.
+      const raw = JSON.stringify(published);
+      return {
+        ...published,
+        raw,
+        contentChecksum: sha256(raw),
         serverNow: new Date().toISOString(),
       };
     });
