@@ -75,3 +75,19 @@ class SessionStart {
   final String scheduledEndAt;
   final String? shuffleSeed;
 }
+
+class SubmitResult {
+  const SubmitResult({
+    required this.score,
+    required this.correctCount,
+    required this.totalCount,
+    required this.late,
+    required this.alreadySubmitted,
+  });
+
+  final double score;
+  final int correctCount;
+  final int totalCount;
+  final bool late;
+  final bool alreadySubmitted;
+}

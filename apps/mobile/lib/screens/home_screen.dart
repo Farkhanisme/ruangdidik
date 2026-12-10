@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../session/active_session.dart';
 import '../session/session_store.dart';
 import '../storage/exam_store.dart';
+import '../storage/local_db.dart';
 import 'exam_list_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -29,6 +30,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   ActiveSession? _active;
+  bool _submittingPending = false;
 
   @override
   void initState() {
@@ -39,6 +41,59 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _loadActive() async {
     final raw = await widget.sessionStore.readActiveSession();
     if (mounted) setState(() => _active = ActiveSession.decode(raw));
+  }
+
+  Future<void> _submitPending() async {
+    final active = _active;
+    if (active == null || _submittingPending) return;
+    final token = active.token;
+    if (token == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Buka ujian untuk melanjutkan sebelum mengirim.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _submittingPending = true);
+    try {
+      final answers = await localDb.loadAnswers(active.examId);
+      final result = await widget.api.submitExam(
+        examId: active.examId,
+        sessionToken: token,
+        answers: answers.entries
+            .map(
+              (entry) => {
+                'questionId': entry.key,
+                'selectedOptionId': entry.value.optionId,
+                'isFlagged': entry.value.isFlagged,
+                'clientRevision': entry.value.revision,
+                'clientUpdatedAt': entry.value.updatedAt,
+              },
+            )
+            .toList(growable: false),
+      );
+      await widget.sessionStore.clearActiveSession();
+      await localDb.clearExam(active.examId);
+      if (!mounted) return;
+      setState(() => _active = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Jawaban terkirim. Skor ${result.score.toStringAsFixed(2)} '
+            '(${result.correctCount}/${result.totalCount})',
+          ),
+        ),
+      );
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _submittingPending = false);
+    }
   }
 
   Future<void> _openExams() async {
@@ -113,17 +168,36 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Ujian belum selesai',
+                      _active!.pendingSubmit
+                          ? 'Jawaban belum terkirim'
+                          : 'Ujian belum selesai',
                       style: theme.textTheme.titleSmall,
                     ),
                     const SizedBox(height: 4),
                     Text(_active!.title, style: theme.textTheme.bodyMedium),
                     const SizedBox(height: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: _openExams,
-                      icon: const Icon(Icons.play_arrow),
-                      label: const Text('Lanjutkan'),
-                    ),
+                    if (_active!.pendingSubmit)
+                      FilledButton.icon(
+                        onPressed: _submittingPending ? null : _submitPending,
+                        icon: _submittingPending
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.cloud_upload),
+                        label: Text(
+                          _submittingPending ? 'Mengirim…' : 'Kirim jawaban',
+                        ),
+                      )
+                    else
+                      FilledButton.tonalIcon(
+                        onPressed: _openExams,
+                        icon: const Icon(Icons.play_arrow),
+                        label: const Text('Lanjutkan'),
+                      ),
                   ],
                 ),
               ),

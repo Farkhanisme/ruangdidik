@@ -179,6 +179,30 @@ class ApiClient {
     );
   }
 
+  Future<SubmitResult> submitExam({
+    required String examId,
+    required String sessionToken,
+    required List<Map<String, dynamic>> answers,
+    String reason = 'manual',
+  }) async {
+    final data = await _request(
+      'POST',
+      '/v1/participant/exams/$examId/submit',
+      body: {
+        'sessionToken': sessionToken,
+        'reason': reason,
+        'answers': answers,
+      },
+    );
+    return SubmitResult(
+      score: (data['score'] as num?)?.toDouble() ?? 0,
+      correctCount: data['correctCount'] as int? ?? 0,
+      totalCount: data['totalCount'] as int? ?? 0,
+      late: data['late'] as bool? ?? false,
+      alreadySubmitted: data['alreadySubmitted'] as bool? ?? false,
+    );
+  }
+
   Future<SessionStart> startSession(String examId) async {
     final data = await _request(
       'POST',

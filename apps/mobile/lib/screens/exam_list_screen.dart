@@ -101,6 +101,7 @@ class _ExamListScreenState extends State<ExamListScreen> {
           examId: exam.examId,
           title: exam.title,
           savedAt: receivedAt.toIso8601String(),
+          token: session.sessionToken,
         ).encode(),
       );
       final offset = serverClockOffset(
@@ -118,6 +119,7 @@ class _ExamListScreenState extends State<ExamListScreen> {
             store: widget.store,
             mediaBaseUrl: widget.api.baseUrl,
             api: widget.api,
+            sessionStore: widget.sessionStore,
           ),
         ),
       );

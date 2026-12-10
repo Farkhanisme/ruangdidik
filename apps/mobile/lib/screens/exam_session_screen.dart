@@ -9,6 +9,8 @@ import '../exams/clock.dart';
 import '../exams/package_model.dart';
 import '../exams/shuffle.dart';
 import '../storage/exam_store.dart';
+import '../session/active_session.dart';
+import '../session/session_store.dart';
 import '../storage/local_db.dart';
 import '../exams/uuid.dart';
 
@@ -21,6 +23,7 @@ class ExamSessionScreen extends StatefulWidget {
     required this.store,
     required this.mediaBaseUrl,
     required this.api,
+    required this.sessionStore,
   });
 
   final ParticipantExam exam;
@@ -29,6 +32,7 @@ class ExamSessionScreen extends StatefulWidget {
   final ExamStore store;
   final String mediaBaseUrl;
   final ApiClient api;
+  final SessionStore sessionStore;
 
   @override
   State<ExamSessionScreen> createState() => _ExamSessionScreenState();
@@ -39,6 +43,8 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
   late final Timer _ticker;
   late final DateTime _deadline;
   Duration _remaining = Duration.zero;
+  bool _submitting = false;
+  bool _autoSubmitted = false;
 
   ExamPackage? _package;
   List<PackageQuestion> _questions = const [];
@@ -116,6 +122,11 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
     if (mounted) setState(() => _remaining = _deadline.difference(now));
 
     // Deteksi jam perangkat diubah: bandingkan dengan Stopwatch monoton.
+    if (_remaining.isNegative && !_autoSubmitted && !_submitting) {
+      _autoSubmitted = true;
+      unawaited(_submit('timeout'));
+    }
+
     final expected = _baselineServer.add(_monotonic.elapsed);
     final skew = now.difference(expected);
     if (skew.abs() > const Duration(seconds: 60) &&
@@ -133,6 +144,101 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
       unawaited(_queueEvent('app_background'));
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_queueEvent('app_foreground'));
+    }
+  }
+
+  List<Map<String, dynamic>> _answersPayload() {
+    return _local.entries
+        .map(
+          (entry) => {
+            'questionId': entry.key,
+            'selectedOptionId': entry.value.optionId,
+            'isFlagged': entry.value.isFlagged,
+            'clientRevision': entry.value.revision,
+            'clientUpdatedAt': entry.value.updatedAt,
+          },
+        )
+        .toList(growable: false);
+  }
+
+  Future<void> _submit(String reason) async {
+    if (_submitting) return;
+    if (reason == 'manual') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Kirim jawaban?'),
+          content: const Text(
+            'Jawaban yang sudah dikirim tidak bisa diubah lagi. Pastikan semua soal sudah diperiksa.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Kirim'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    if (!mounted) return;
+    setState(() => _submitting = true);
+    try {
+      final result = await widget.api.submitExam(
+        examId: widget.exam.examId,
+        sessionToken: widget.session.sessionToken,
+        answers: _answersPayload(),
+        reason: reason,
+      );
+      await widget.sessionStore.clearActiveSession();
+      await localDb.clearExam(widget.exam.examId);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: Text(
+            result.alreadySubmitted ? 'Sudah dikirim' : 'Jawaban terkirim',
+          ),
+          content: Text(
+            result.alreadySubmitted
+                ? 'Ujian ini sudah pernah dikirim.'
+                : 'Skor ${result.score.toStringAsFixed(2)} · '
+                      '${result.correctCount}/${result.totalCount} benar'
+                      '${result.late ? ' (terlambat)' : ''}',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Selesai'),
+            ),
+          ],
+        ),
+      );
+      if (mounted) Navigator.of(context).pop();
+    } on ApiException catch (error) {
+      await widget.sessionStore.saveActiveSession(
+        ActiveSession(
+          examId: widget.exam.examId,
+          title: widget.exam.title,
+          savedAt: DateTime.now().toUtc().toIso8601String(),
+          token: widget.session.sessionToken,
+          pendingSubmit: true,
+        ).encode(),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Belum terkirim: ${error.message}. Coba lagi nanti.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -274,6 +380,19 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
       appBar: AppBar(
         title: Text(widget.exam.title),
         actions: [
+          IconButton(
+            tooltip: 'Kirim jawaban',
+            onPressed: _submitting || _package == null
+                ? null
+                : () => _submit('manual'),
+            icon: _submitting
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.send),
+          ),
           Tooltip(
             message: _pending == 0
                 ? 'Semua jawaban tersimpan'

@@ -244,6 +244,13 @@ class LocalDb {
     );
   }
 
+  Future<void> clearExam(String examId) async {
+    final db = await _db;
+    await db.delete('answers', where: 'exam_id = ?', whereArgs: [examId]);
+    await db.delete('outbox', where: 'exam_id = ?', whereArgs: [examId]);
+    await db.delete('event_outbox', where: 'exam_id = ?', whereArgs: [examId]);
+  }
+
   Future<void> close() async {
     await _database?.close();
     _database = null;
