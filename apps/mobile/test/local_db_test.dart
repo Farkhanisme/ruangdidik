@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simos_mobile/storage/local_db.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -90,5 +92,25 @@ void main() {
 
     await db.markEventsSent([uuid]);
     expect(await db.pendingEvents('e1'), isEmpty);
+  });
+
+  test('jawaban bertahan setelah database ditutup dan dibuka ulang', () async {
+    final dir = await Directory.systemTemp.createTemp('simos-db-test');
+    final path = '${dir.path}/simos.db';
+    final first = LocalDb(factory: databaseFactoryFfi, pathOverride: path);
+    await first.saveAnswer(
+      examId: 'e1',
+      questionId: 'q1',
+      optionId: 'a',
+      isFlagged: true,
+    );
+    await first.close();
+
+    final second = LocalDb(factory: databaseFactoryFfi, pathOverride: path);
+    final restored = await second.loadAnswers('e1');
+    expect(restored['q1']?.optionId, 'a');
+    expect(restored['q1']?.isFlagged, isTrue);
+    await second.close();
+    await dir.delete(recursive: true);
   });
 }

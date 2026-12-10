@@ -12,6 +12,7 @@ import '../storage/exam_store.dart';
 import '../session/active_session.dart';
 import '../session/session_store.dart';
 import '../storage/local_db.dart';
+import '../exams/submission.dart';
 import '../exams/uuid.dart';
 
 class ExamSessionScreen extends StatefulWidget {
@@ -147,20 +148,6 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
     }
   }
 
-  List<Map<String, dynamic>> _answersPayload() {
-    return _local.entries
-        .map(
-          (entry) => {
-            'questionId': entry.key,
-            'selectedOptionId': entry.value.optionId,
-            'isFlagged': entry.value.isFlagged,
-            'clientRevision': entry.value.revision,
-            'clientUpdatedAt': entry.value.updatedAt,
-          },
-        )
-        .toList(growable: false);
-  }
-
   Future<void> _submit(String reason) async {
     if (_submitting) return;
     if (reason == 'manual') {
@@ -191,7 +178,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
       final result = await widget.api.submitExam(
         examId: widget.exam.examId,
         sessionToken: widget.session.sessionToken,
-        answers: _answersPayload(),
+        answers: buildAnswersPayload(_local),
         reason: reason,
       );
       await widget.sessionStore.clearActiveSession();

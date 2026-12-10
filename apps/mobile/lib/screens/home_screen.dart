@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../session/active_session.dart';
 import '../session/session_store.dart';
 import '../storage/exam_store.dart';
+import '../exams/submission.dart';
 import '../storage/local_db.dart';
 import 'exam_list_screen.dart';
 
@@ -62,17 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final result = await widget.api.submitExam(
         examId: active.examId,
         sessionToken: token,
-        answers: answers.entries
-            .map(
-              (entry) => {
-                'questionId': entry.key,
-                'selectedOptionId': entry.value.optionId,
-                'isFlagged': entry.value.isFlagged,
-                'clientRevision': entry.value.revision,
-                'clientUpdatedAt': entry.value.updatedAt,
-              },
-            )
-            .toList(growable: false),
+        answers: buildAnswersPayload(answers),
       );
       await widget.sessionStore.clearActiveSession();
       await localDb.clearExam(active.examId);

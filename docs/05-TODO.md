@@ -166,6 +166,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [x] **T5.7** Submit manual/otomatis + resume setelah app mati + `pending_submit`.
   - Status: selesai. Resume lewat penanda sesi di secure storage (token ikut disimpan); beranda menampilkan "Ujian belum selesai". Tombol **Kirim** (ikon) dengan konfirmasi, auto-submit saat waktu habis (reason `timeout`), dan bila gagal/offline penanda menjadi `pendingSubmit` + token dipertahankan; beranda menampilkan **"Jawaban belum terkirim" → Kirim jawaban** untuk mencoba lagi. Setelah sukses: marker, jawaban, outbox, dan event dibersihkan, skor ditampilkan. Token berputar saat resume; submit memakai token terakhir.
 - [ ] **T5.8** Tes integrasi: offline 15 menit, kill app, jam diubah, dua perangkat.
+  - Sebagian otomatis: payload submit (revisi/flag), jawaban bertahan setelah database ditutup–dibuka, checksum paket, offset jam + format, shuffle deterministik, serta sisi server (submit idempoten, token salah, late). Sisa manual di perangkat: 15 menit offline lalu kirim, aplikasi dibunuh saat sesi lalu resume, jam perangkat diubah (event clock_tamper), dua perangkat memakai sesi yang sama (token lama harus ditolak).
 - [ ] **T5.9** Kunci layar saat ujian (mode ujian) + panduan siswa 1 halaman.
 
 **Gate M5:** ujian percobaan 1 kelas di lab sekolah; tidak ada jawaban hilang.
