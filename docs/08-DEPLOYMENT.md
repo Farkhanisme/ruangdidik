@@ -451,3 +451,47 @@ ss -tulpn | grep -E '5432|6379|9000'                 # hanya 127.0.0.1
 sudo ufw status                                      # deny incoming, 22 hanya LAN
 systemctl status simos-tunnel@a simos-tunnel@b caddy docker
 ```
+
+## 13. Build APK Android (GitHub Actions)
+
+APK release ditandatangani dibangun di GitHub Actions (`.github/workflows/mobile-release.yml`), karena server produksi tidak memiliki Android SDK.
+
+**Sekali saja — buat keystore** (jangan di dalam repo):
+
+```bash
+cd ~ && mkdir -p keystore-ruangdidik && cd keystore-ruangdidik
+sg docker -c "docker run --rm -it --user $(id -u):$(id -g) -e HOME=/tmp \
+  -v \"$PWD\":/work -w /work eclipse-temurin:17-jdk \
+  keytool -genkeypair -v -keystore ruangdidik-release.jks \
+  -keyalg RSA -keysize 2048 -validity 10000 -alias ruangdidik \
+  -dname 'CN=Ruang Didik, O=Ruang Didik, C=ID'"
+base64 -w0 ruangdidik-release.jks > keystore.b64
+```
+
+Simpan `ruangdidik-release.jks` di tempat aman (di luar server). Tanpa file itu, APK berikutnya tidak bisa menimpa instalasi lama.
+
+**Secrets repo** (Settings → Secrets and variables → Actions):
+
+| Secret | Nilai |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | isi `keystore.b64` |
+| `ANDROID_KEYSTORE_PASSWORD` | password keystore |
+| `ANDROID_KEY_ALIAS` | `ruangdidik` |
+| `ANDROID_KEY_PASSWORD` | password key |
+
+**Menjalankan build**
+
+- Manual: Actions → *Mobile release* → Run workflow.
+- Rilis bertag: naikkan `version` di `apps/mobile/pubspec.yaml` (mis. `1.0.1+2`), lalu:
+
+```bash
+git tag v1.0.1 && git push origin v1.0.1
+```
+
+Workflow menulis `android/key.properties` dari Secrets, membangun
+`flutter build apk --release --dart-define=API_BASE_URL=https://ruangdidik.mtsmaariftieng.sch.id`,
+memverifikasi tanda tangan dengan `apksigner`, mengunggah artifact `ruangdidik-apk`, dan (untuk tag) melampirkan APK ke GitHub Release.
+
+**Memasang di HP pilot**: unduh APK, izinkan "instal dari sumber tidak dikenal", pasang. Setiap rilis harus memakai keystore dan `versionCode` yang naik.
+
+Build lokal tanpa `android/key.properties` tetap memakai kunci debug (hanya untuk `flutter run --release`, bukan distribusi).
