@@ -174,7 +174,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M6 — Skoring, Hasil, Monitor (Minggu 9–10)
 
-- [ ] **T6.1** Endpoint submit (snapshot jawaban penuh) + skoring dari `answer_key` snapshot + idempoten; jawaban late tidak dinilai tanpa `rescore`.
+- [x] **T6.1** Endpoint submit (snapshot jawaban penuh) + skoring dari `answer_key` snapshot + idempoten; jawaban late tidak dinilai tanpa `rescore`.
+  - Status: selesai. `POST /v1/participant/exams/:id/submit` wajib menyertakan token sesi (dicocokkan dengan hash), snapshot jawaban di-upsert (revisi `greatest`, `is_late`), skor berbobot 0–100 dari `answer_key` paket, status jadi `submitted`, token sesi dihapus, audit `participant.submitted`. Submit ulang → `200` idempoten dengan skor tersimpan. Lewat deadline → semua jawaban `is_late` dan skor 0 (rescore menyusul). Tes unit skoring 2 + integrasi 2 (token salah, idempoten, late).
 - [ ] **T6.2** Kebijakan rilis hasil (`immediate|after_window|manual`) + `POST /exams/:id/release-results`.
 - [ ] **T6.3** Rekap hasil JSON + ekspor XLSX/PDF (worker Python atau Node).
 - [ ] **T6.4** Monitor pengawas: status peserta, progress, flag, perpanjang waktu, submit paksa.

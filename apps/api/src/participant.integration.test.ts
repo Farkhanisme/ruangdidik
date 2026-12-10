@@ -43,18 +43,23 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 let schoolId: string;
 let studentToken: string;
 let teacherToken: string;
+let lateStudentToken: string;
 let publishedExamId: string;
 let draftExamId: string;
 let participantId: string;
 let checksum: string;
 let signature: string;
 
+const questionId = randomUUID();
+const correctOptionId = randomUUID();
+const wrongOptionId = randomUUID();
+
 const answerKey = {
   exam: { id: 'exam', title: 'ASAS Informatika' },
   classes: [],
   questions: [
     {
-      id: 'q1',
+      id: questionId,
       position: 1,
       code: null,
       stemText: '<p>1 + 1?</p>',
@@ -63,8 +68,14 @@ const answerKey = {
       stimulus: null,
       scoreWeight: 1,
       options: [
-        { id: 'o1', label: 'A', contentText: '2', contentMediaId: null, isCorrect: true },
-        { id: 'o2', label: 'B', contentText: '3', contentMediaId: null, isCorrect: false },
+        {
+          id: correctOptionId,
+          label: 'A',
+          contentText: '2',
+          contentMediaId: null,
+          isCorrect: true,
+        },
+        { id: wrongOptionId, label: 'B', contentText: '3', contentMediaId: null, isCorrect: false },
       ],
     },
   ],
@@ -120,6 +131,16 @@ beforeAll(async () => {
     )
   ).rows[0].id as string;
 
+  await owner.query(
+    "insert into questions (id, school_id, subject_id, stem_text) values ($1, $2, $3, 'Soal paket')",
+    [questionId, schoolId, subjectId],
+  );
+  await owner.query(
+    `insert into question_options (id, school_id, question_id, label, content_text, is_correct)
+     values ($1, $2, $3, 'A', '2', true), ($4, $2, $3, 'B', '3', false)`,
+    [correctOptionId, schoolId, questionId, wrongOptionId],
+  );
+
   const insertExam = async (title: string, status: string, start: string, end: string) =>
     (
       await owner.query(
@@ -163,6 +184,32 @@ beforeAll(async () => {
   const publishedPackage = published.packageId;
   await insertPackage(draftExamId);
 
+  const lateUser = (
+    await owner.query(
+      "insert into users (school_id, username, password_hash, full_name, must_change_password) values ($1, $2, $3, 'Siswa Telat', false) returning id",
+      [schoolId, `telat_${id}`, hash],
+    )
+  ).rows[0].id as string;
+  const lateStudentId = (
+    await owner.query(
+      "insert into students (school_id, user_id, full_name, qr_token) values ($1, $2, 'Siswa Telat', $3) returning id",
+      [schoolId, lateUser, `qr-late-${id}`],
+    )
+  ).rows[0].id as string;
+  await owner.query(
+    `insert into exam_participants
+       (school_id, exam_id, package_version_id, student_id, status, shuffle_seed,
+        session_token_hash, server_deadline_at)
+     values ($1, $2, $3, $4, 'started', 'seed-late', $5, now() - interval '5 minutes')`,
+    [
+      schoolId,
+      publishedExamId,
+      publishedPackage,
+      lateStudentId,
+      createHash('sha256').update('late-session-token-uji').digest('hex'),
+    ],
+  );
+
   participantId = (
     await owner.query(
       `insert into exam_participants (school_id, exam_id, package_version_id, student_id, status, shuffle_seed)
@@ -182,6 +229,7 @@ beforeAll(async () => {
 
   studentToken = await login(`peserta_${id}`);
   teacherToken = await login(`guru_${id}`);
+  lateStudentToken = await login(`telat_${id}`);
 });
 
 afterAll(async () => {
@@ -189,6 +237,8 @@ afterAll(async () => {
   await owner.query('delete from exam_participants where school_id = any($1::uuid[])', ids);
   await owner.query('delete from exam_package_versions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from exams where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from question_options where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from questions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from students where school_id = any($1::uuid[])', ids);
   await owner.query('delete from terms where school_id = any($1::uuid[])', ids);
   await owner.query('delete from academic_years where school_id = any($1::uuid[])', ids);
@@ -284,6 +334,12 @@ describe('API peserta', () => {
     });
     expect(submitted.statusCode).toBe(409);
     expect(submitted.json().error.code).toBe('ALREADY_SUBMITTED');
+
+    // Pulihkan agar tes submit berikutnya bisa memulai sesi baru.
+    await owner.query(
+      "update exam_participants set status = 'invited', submitted_at = null, session_token_hash = null where id = $1",
+      [participantId],
+    );
   });
 
   it('menerima event integritas dan idempoten per event_uuid', async () => {
@@ -346,5 +402,89 @@ describe('API peserta', () => {
       payload: { events },
     });
     expect(teacher.statusCode).toBe(403);
+  });
+
+  it('mengirim jawaban, menilai, dan idempoten', async () => {
+    const started = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/session`,
+      headers: bearer(studentToken),
+    });
+    const token = started.json().data.sessionToken as string;
+
+    const wrongToken = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/submit`,
+      headers: bearer(studentToken),
+      payload: { sessionToken: 'token-palsu-yang-cukup-panjang', answers: [] },
+    });
+    expect(wrongToken.statusCode).toBe(401);
+    expect(wrongToken.json().error.code).toBe('INVALID_SESSION');
+
+    const submitted = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/submit`,
+      headers: bearer(studentToken),
+      payload: {
+        sessionToken: token,
+        answers: [{ questionId, selectedOptionId: correctOptionId, clientRevision: 2 }],
+      },
+    });
+    expect(submitted.statusCode).toBe(200);
+    expect(submitted.json().data).toMatchObject({
+      alreadySubmitted: false,
+      score: 100,
+      correctCount: 1,
+      totalCount: 1,
+      late: false,
+    });
+
+    const stored = await owner.query(
+      'select status, score, correct_count, session_token_hash from exam_participants where id = $1',
+      [participantId],
+    );
+    expect(stored.rows[0].status).toBe('submitted');
+    expect(Number(stored.rows[0].score)).toBe(100);
+    expect(stored.rows[0].session_token_hash).toBeNull();
+
+    const answer = await owner.query(
+      'select selected_option_id, client_revision, is_late from exam_answers where participant_id = $1',
+      [participantId],
+    );
+    expect(answer.rows[0]).toMatchObject({
+      selected_option_id: correctOptionId,
+      client_revision: 2,
+      is_late: false,
+    });
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/submit`,
+      headers: bearer(studentToken),
+      payload: { sessionToken: token, answers: [] },
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().data).toMatchObject({ alreadySubmitted: true, score: 100 });
+  });
+
+  it('kiriman setelah deadline ditandai late dan tidak dinilai', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/submit`,
+      headers: bearer(lateStudentToken),
+      payload: {
+        sessionToken: 'late-session-token-uji',
+        answers: [{ questionId, selectedOptionId: correctOptionId }],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({ late: true, score: 0, correctCount: 0 });
+
+    const lateAnswers = await owner.query(
+      `select a.is_late from exam_answers a
+         join exam_participants p on p.id = a.participant_id
+        where p.student_id in (select id from students where full_name = 'Siswa Telat')`,
+    );
+    expect(lateAnswers.rows.every((row) => row.is_late === true)).toBe(true);
   });
 });
