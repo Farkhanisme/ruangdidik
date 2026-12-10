@@ -151,7 +151,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M5 — Aplikasi Ujian Flutter (Minggu 7–9)
 
-- [ ] **T5.1** Scaffold Flutter: auth, penyimpanan token aman, routing per peran, tema.
+- [x] **T5.1** Scaffold Flutter: auth, penyimpanan token aman, routing per peran, tema.
+  - Status: selesai. Flutter 3.50 (`material_ui`), `apps/mobile` dengan login kode sekolah, sesi dipulihkan lewat refresh token di `flutter_secure_storage`, auto-refresh 401, gate ganti password, tema Material 3 mengikuti sistem (seed #2563EB), halaman beranda menampilkan peran. Base URL bisa dioverride `--dart-define=API_BASE_URL`. Android INTERNET + label "Ruang Didik"; iOS display name. CI menambah job `mobile` (dart format, analyze, test). 3 tes widget/unit hijau.
 - [ ] **T5.2** Daftar ujian + unduh paket + verifikasi checksum + cache gambar.
 - [ ] **T5.3** Mulai sesi: token, `serverDeadlineAt`, offset waktu, `shuffleSeed`.
 - [ ] **T5.4** UI ujian: satu soal/layar, navigasi nomor, indikator terjawab, RTL, zoom gambar.

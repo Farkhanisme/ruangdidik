@@ -6,3 +6,4 @@ samples
 docs
 *.md
 pnpm-lock.yaml
+apps/mobile
