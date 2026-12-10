@@ -2,32 +2,68 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../session/active_session.dart';
+import '../session/session_store.dart';
 import '../storage/exam_store.dart';
 import 'exam_list_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     required this.user,
     required this.api,
     required this.store,
+    required this.sessionStore,
     required this.onLogout,
   });
 
   final SessionUser user;
   final ApiClient api;
   final ExamStore store;
+  final SessionStore sessionStore;
   final VoidCallback onLogout;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  ActiveSession? _active;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadActive();
+  }
+
+  Future<void> _loadActive() async {
+    final raw = await widget.sessionStore.readActiveSession();
+    if (mounted) setState(() => _active = ActiveSession.decode(raw));
+  }
+
+  Future<void> _openExams() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ExamListScreen(
+          api: widget.api,
+          store: widget.store,
+          sessionStore: widget.sessionStore,
+        ),
+      ),
+    );
+    await _loadActive();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final user = widget.user;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Ruang Didik'),
         actions: [
           IconButton(
-            onPressed: onLogout,
+            onPressed: widget.onLogout,
             icon: const Icon(Icons.logout),
             tooltip: 'Keluar',
           ),
@@ -67,6 +103,32 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (_active != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              color: theme.colorScheme.tertiaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ujian belum selesai',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(_active!.title, style: theme.textTheme.bodyMedium),
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: _openExams,
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Lanjutkan'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -93,14 +155,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   FilledButton.tonalIcon(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              ExamListScreen(api: api, store: store),
-                        ),
-                      );
-                    },
+                    onPressed: _openExams,
                     icon: const Icon(Icons.list_alt),
                     label: const Text('Lihat ujian'),
                   ),

@@ -10,5 +10,17 @@ class SessionStore {
   Future<void> saveRefreshToken(String token) =>
       _storage.write(key: _key, value: token);
 
-  Future<void> clear() => _storage.delete(key: _key);
+  static const _activeKey = 'simos.activeExam';
+
+  Future<void> clear() async {
+    await _storage.delete(key: _key);
+    await _storage.delete(key: _activeKey);
+  }
+
+  Future<void> saveActiveSession(String encoded) =>
+      _storage.write(key: _activeKey, value: encoded);
+
+  Future<String?> readActiveSession() => _storage.read(key: _activeKey);
+
+  Future<void> clearActiveSession() => _storage.delete(key: _activeKey);
 }

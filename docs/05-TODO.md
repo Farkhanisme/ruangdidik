@@ -164,6 +164,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T5.6** Event integritas + `FLAG_SECURE` (Android) + deteksi screenshot (iOS).
   - Sebagian selesai. API: `POST /v1/participant/exams/:id/events` (batch ≤50, idempoten per `event_uuid`, tipe enum, hanya peserta). Flutter: outbox event SQLite, kirim saat sesi dibuka/resume, event `app_background/app_foreground` dari lifecycle, `clock_tamper` via pembanding Stopwatch monoton (ambang 60 dtk), kanal `simos/integrity` untuk screenshot. Android `FLAG_SECURE` aktif (screenshot & rekaman layar diblokir). **Belum**: pemicu screenshot native iOS (UIApplication.userDidTakeScreenshotNotification) — perlu kode Swift dan build Xcode; belum bisa diverifikasi di server ini.
 - [ ] **T5.7** Submit manual/otomatis + resume setelah app mati + `pending_submit`.
+  - Sebagian selesai. Penanda sesi aktif disimpan di secure storage; beranda menampilkan kartu **"Ujian belum selesai"** → lanjutkan; saat dilanjutkan aplikasi memanggil session lagi (token diputar, timer server & deadline dihitung ulang) dan jawaban dipulihkan dari SQLite. Penanda dibersihkan saat ujian submitted/closed/peserta nonaktif atau logout. **Belum**: submit manual/otomatis dan status `pending_submit` — menunggu endpoint submit (T6.1).
 - [ ] **T5.8** Tes integrasi: offline 15 menit, kill app, jam diubah, dua perangkat.
 - [ ] **T5.9** Kunci layar saat ujian (mode ujian) + panduan siswa 1 halaman.
 

@@ -3,14 +3,22 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../api/participant_models.dart';
 import '../exams/clock.dart';
+import '../session/active_session.dart';
+import '../session/session_store.dart';
 import '../storage/exam_store.dart';
 import 'exam_session_screen.dart';
 
 class ExamListScreen extends StatefulWidget {
-  const ExamListScreen({super.key, required this.api, required this.store});
+  const ExamListScreen({
+    super.key,
+    required this.api,
+    required this.store,
+    required this.sessionStore,
+  });
 
   final ApiClient api;
   final ExamStore store;
+  final SessionStore sessionStore;
 
   @override
   State<ExamListScreen> createState() => _ExamListScreenState();
@@ -88,6 +96,13 @@ class _ExamListScreenState extends State<ExamListScreen> {
       final sentAt = DateTime.now().toUtc();
       final session = await widget.api.startSession(exam.examId);
       final receivedAt = DateTime.now().toUtc();
+      await widget.sessionStore.saveActiveSession(
+        ActiveSession(
+          examId: exam.examId,
+          title: exam.title,
+          savedAt: receivedAt.toIso8601String(),
+        ).encode(),
+      );
       final offset = serverClockOffset(
         serverNow: DateTime.parse(session.serverNow),
         sentAt: sentAt,

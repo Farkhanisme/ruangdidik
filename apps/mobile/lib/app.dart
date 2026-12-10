@@ -100,6 +100,7 @@ class _SimosAppState extends State<SimosApp> {
           user: _user!,
           api: _api,
           store: _examStore,
+          sessionStore: _store,
           onLogout: _logout,
         ),
       },
