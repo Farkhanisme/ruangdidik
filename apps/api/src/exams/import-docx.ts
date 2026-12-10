@@ -1,7 +1,9 @@
 import mammoth from 'mammoth';
+import { PDFParse } from 'pdf-parse';
 import WordExtractor from 'word-extractor';
+import { extractRtfText } from './rtf.js';
 
-export type DocumentKind = 'docx' | 'doc';
+export type DocumentKind = 'docx' | 'doc' | 'rtf' | 'pdf';
 
 export interface ParsedOption {
   label: string;
@@ -26,8 +28,32 @@ export interface DocumentContent {
   html: string;
 }
 
-const QUESTION_RE = /^\s*(\d{1,3})[.)]\s+(.+)$/;
-const OPTION_RE = /^\s*([A-Ea-e])[.)]\s+(.+)$/;
+const QUESTION_RE = /^\s*(\d{1,3})\s*[.)]\s+(.+)$/;
+const OPTION_RE = /^\s*([A-Ea-e]|[أإآابجده])\s*[.)]\s+(.+)$/;
+
+/** Label opsi Arab disamakan ke A–E agar kunci dan paket ujian konsisten. */
+const ARABIC_LABELS: Record<string, string> = {
+  أ: 'A',
+  إ: 'A',
+  آ: 'A',
+  ا: 'A',
+  ب: 'B',
+  ج: 'C',
+  د: 'D',
+  ه: 'E',
+};
+
+const normalizeLabel = (label: string) => ARABIC_LABELS[label] ?? label.toUpperCase();
+
+/** PDF/RTL menyisipkan tanda arah dan tab; keduanya mengganggu regex. */
+const normalizeText = (text: string) =>
+  text
+    .replaceAll('\u200e', '')
+    .replaceAll('\u200f', '')
+    .replaceAll('\u200c', '')
+    .replaceAll('\u00a0', ' ')
+    .replaceAll('\t', ' ')
+    .replace(/--\s*\d+\s+of\s+\d+\s*--/gi, ' ');
 const KEY_RE = /^\s*(?:kunci|jawaban)(?:\s+jawaban)?\s*[:=]?\s*([A-Ea-e])\b/i;
 const ARABIC_RE = /[\u0600-\u06FF]/;
 const MAX_OPTIONS = 5;
@@ -61,7 +87,7 @@ const endsQuestion = (text: string) =>
 const META_RE =
   /^(kementerian|kantor|fkk|forum|kelompok|asesmen|penilaian|ulangan|tahun pelajaran|mata pelajaran|hari|tanggal|kelas|waktu|nama|no\.?|petunjuk|pilihlah|jawablah|gunakanlah|gunakan|perhatikan|bacalah)\b/i;
 
-/** .docx lewat mammoth (teks + HTML), .doc lewat word-extractor. */
+/** .docx lewat mammoth (teks + HTML), .doc lewat word-extractor, RTF/PDF teks saja. */
 export async function extractDocument(
   buffer: Buffer,
   kind: DocumentKind,
@@ -72,6 +98,18 @@ export async function extractDocument(
       mammoth.convertToHtml({ buffer }, { ignoreEmptyParagraphs: true }),
     ]);
     return { text: raw.value, html: html.value };
+  }
+  if (kind === 'rtf') {
+    return { text: extractRtfText(buffer.toString('latin1')), html: '' };
+  }
+  if (kind === 'pdf') {
+    const parser = new PDFParse({ data: buffer });
+    try {
+      const result = await parser.getText();
+      return { text: result.text, html: '' };
+    } finally {
+      await parser.destroy();
+    }
   }
   const extractor = new WordExtractor();
   const document = await extractor.extract(buffer);
@@ -158,7 +196,7 @@ export function parseHtmlBlocks(html: string): ParseResult {
   const blocks: { tag: string; text: string }[] = [];
   const regex = /<(p|li)\b[^>]*>([\s\S]*?)<\/\1>/gi;
   for (const match of html.matchAll(regex)) {
-    const text = stripTags(match[2]!);
+    const text = normalizeText(stripTags(match[2]!));
     if (text) blocks.push({ tag: match[1]!.toLowerCase(), text });
   }
 
@@ -192,7 +230,11 @@ export function parseHtmlBlocks(html: string): ParseResult {
         );
         continue;
       }
-      current.options.push({ label: labelled[1]!, text: [labelled[2]!], isCorrect: false });
+      current.options.push({
+        label: normalizeLabel(labelled[1]!),
+        text: [labelled[2]!],
+        isCorrect: false,
+      });
       continue;
     }
 
@@ -227,7 +269,7 @@ export function parseQuestions(text: string): ParseResult {
   const questions: ParsedQuestion[] = [];
   let current: WorkingQuestion | null = null;
 
-  for (const rawLine of text.replaceAll('\r\n', '\n').split('\n')) {
+  for (const rawLine of normalizeText(text).replaceAll('\r\n', '\n').split('\n')) {
     const line = rawLine.trim();
     if (!line) continue;
 
@@ -247,7 +289,11 @@ export function parseQuestions(text: string): ParseResult {
         warnings.push(`Opsi tanpa soal dilewati: "${line.slice(0, 40)}"`);
         continue;
       }
-      current.options.push({ label: option[1]!, text: [option[2]!], isCorrect: false });
+      current.options.push({
+        label: normalizeLabel(option[1]!),
+        text: [option[2]!],
+        isCorrect: false,
+      });
       continue;
     }
 

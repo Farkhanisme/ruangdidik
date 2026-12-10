@@ -158,6 +158,8 @@ const importQuery = z.object({
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DOC_MIME = 'application/msword';
+const RTF_MIMES = ['application/rtf', 'text/rtf'];
+const PDF_MIME = 'application/pdf';
 const MAX_DOC_BYTES = 10 * 1024 * 1024;
 const MAX_IMPORT_QUESTIONS = 200;
 
@@ -356,7 +358,7 @@ async function examDetail(client: PoolClient, id: string) {
 export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
 
-  for (const mime of [DOCX_MIME, DOC_MIME]) {
+  for (const mime of [DOCX_MIME, DOC_MIME, PDF_MIME, ...RTF_MIMES]) {
     app.addContentTypeParser(
       mime,
       { parseAs: 'buffer', bodyLimit: MAX_DOC_BYTES + 1 },
@@ -1145,11 +1147,19 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
 
       const mime = (request.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
       const kind: DocumentKind | null =
-        mime === DOCX_MIME ? 'docx' : mime === DOC_MIME ? 'doc' : null;
+        mime === DOCX_MIME
+          ? 'docx'
+          : mime === DOC_MIME
+            ? 'doc'
+            : mime === PDF_MIME
+              ? 'pdf'
+              : RTF_MIMES.includes(mime)
+                ? 'rtf'
+                : null;
       if (!kind) {
         throw new DomainError(
           'UNSUPPORTED_MEDIA_TYPE',
-          'Hanya dokumen .docx atau .doc yang didukung',
+          'Hanya dokumen .docx, .doc, .rtf, atau .pdf yang didukung',
           415,
         );
       }

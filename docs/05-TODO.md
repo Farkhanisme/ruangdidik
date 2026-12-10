@@ -199,7 +199,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T7.3** Observability: log, metrik, alert outbox/error; dashboard dasar.
 - [ ] **T7.4** Backup + uji restore; runbook kejadian (WiFi mati, server down).
 - [ ] **T7.5** Import data nyata: kelas, siswa, akun, kartu QR.
-  - Status: sebagian. Script ops `apps/api/scripts/import-students.ts` membaca ROMBEL (kelas), VALID dan NISN/TTL (data pribadi), mencetak laporan dry-run, lalu `--apply` membuat kelas `7A/7B/8A/8B/9` + 130 siswa + akun di MTSTIENG (rerun aman, kredensial ke file mode 600 di luar repo). 103 siswa ber-NISN, 27 tanpa NISN di sumber. Kartu QR massal belum dicetak.
+  - Status: sebagian. Script ops `apps/api/scripts/import-students.ts` membaca ROMBEL (kelas), VALID dan NISN/TTL (data pribadi), mencetak laporan dry-run, lalu `--apply` membuat kelas `7A/7B/8A/8B/9` + 130 siswa + akun di MTSTIENG (rerun aman, kredensial ke file mode 600 di luar repo). 103 siswa ber-NISN, 27 tanpa NISN di sumber. Script `scripts/import-exams.ts` mengimpor 48 ujian draft ASAS (16 mapel × kelas 7/8/9, 2.086 soal, 2.030 berkunci) dengan jadwal placeholder 23 Nov 2026 10:00, kelas sesuai tingkat. Kartu QR massal belum dicetak.
 - [ ] **T7.6** **Dry run** ujian penuh di sekolah (50 soal, 90 menit, perangkat nyata).
 - [ ] **T7.7** Perbaikan temuan dry run; *freeze* kode 2 hari sebelum ujian.
 - [ ] **T7.8** Ujian nyata + tim siaga.
@@ -300,4 +300,5 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
 - **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.
 - **Drill restore hanya membandingkan jumlah tabel**, bukan jumlah baris.
+- **Tinjau soal ASAS impor** — 56 soal tanpa kunci: SKI 7 seluruhnya (kunci hanya berupa gambar di RTF), plus beberapa nomor di Fikih 8, IPA 7, Bahasa Inggris 7/9, Bahasa Arab 7/9, IPS 9, Pancasila 8/9, SKI 9. Teks Arab hasil ekstraksi PDF perlu dibaca ulang. Kelas uji `VII A` (2 siswa dummy) masih ikut terpilih di ujian kelas 7.
 - Esai & koreksi manual, rapor, jadwal pelajaran, payment gateway, portal pendaftaran mandiri, anti-spoof biometrik, analitik lanjutan, aplikasi guru native.

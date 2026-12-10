@@ -374,13 +374,19 @@ export interface ImportQuestionsResult {
   warnings: string[];
 }
 
-/** Impor Word: .docx dan .doc legacy. Content-type ditentukan dari ekstensi. */
+/** Impor dokumen: .docx, .doc legacy, .rtf, .pdf. Content-type dari ekstensi. */
 export async function importQuestions(
   subjectId: string,
   file: File,
 ): Promise<ImportQuestionsResult> {
-  const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  const mime = file.name.toLowerCase().endsWith('.doc') ? 'application/msword' : docx;
+  const lower = file.name.toLowerCase();
+  const mime = lower.endsWith('.doc')
+    ? 'application/msword'
+    : lower.endsWith('.rtf')
+      ? 'application/rtf'
+      : lower.endsWith('.pdf')
+        ? 'application/pdf'
+        : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   const res = await sendWithAuth(`/v1/questions/import?subjectId=${subjectId}`, {
     method: 'POST',
     headers: { 'content-type': mime },

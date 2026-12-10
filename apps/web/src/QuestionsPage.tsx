@@ -410,14 +410,14 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
     <div className="grid gap-4">
       <PageHeader
         title="Bank soal"
-        description="Soal pilihan ganda per mata pelajaran; hasil impor Word berupa draft untuk ditinjau."
+        description="Soal pilihan ganda per mata pelajaran; hasil impor dokumen berupa draft untuk ditinjau."
       >
         {canManage && (
           <>
             <input
               ref={fileInput}
               type="file"
-              accept=".docx,.doc"
+              accept=".docx,.doc,.rtf,.pdf"
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -431,7 +431,7 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
               disabled={importing}
               onClick={() => fileInput.current?.click()}
             >
-              <FileUp /> {importing ? 'Mengimpor…' : 'Impor Word'}
+              <FileUp /> {importing ? 'Mengimpor…' : 'Impor dokumen'}
             </Button>
             <Button type="button" size="sm" onClick={openCreate}>
               <Plus /> Soal baru
@@ -541,7 +541,7 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
                     <EmptyState
                       icon={FileText}
                       title="Belum ada soal"
-                      description="Buat soal baru atau impor dokumen Word (.docx/.doc) pada mapel terpilih."
+                      description="Buat soal baru atau impor dokumen (.docx/.doc/.rtf/.pdf) pada mapel terpilih."
                     />
                   </TableCell>
                 </TableRow>
