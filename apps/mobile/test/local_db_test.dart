@@ -60,4 +60,35 @@ void main() {
     expect((await db.loadAnswers('e2'))['q1']?.optionId, isNull);
     expect(await db.pendingCount('e2'), 1);
   });
+
+  test('antrean event idempoten dan bisa ditandai terkirim', () async {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    final occurredAt = DateTime.now().toUtc().toIso8601String();
+
+    expect(
+      await db.queueEvent(
+        examId: 'e1',
+        eventUuid: uuid,
+        type: 'app_background',
+        occurredAt: occurredAt,
+      ),
+      isTrue,
+    );
+    expect(
+      await db.queueEvent(
+        examId: 'e1',
+        eventUuid: uuid,
+        type: 'app_background',
+        occurredAt: occurredAt,
+      ),
+      isFalse,
+    );
+
+    final pending = await db.pendingEvents('e1');
+    expect(pending, hasLength(1));
+    expect(pending.single.type, 'app_background');
+
+    await db.markEventsSent([uuid]);
+    expect(await db.pendingEvents('e1'), isEmpty);
+  });
 }

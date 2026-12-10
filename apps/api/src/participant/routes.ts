@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
+import { z } from 'zod';
 import { withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import { requireAuth } from '../auth/guard.js';
@@ -45,6 +46,32 @@ async function studentIdOf(pool: Pool, schoolId: string, userId: string): Promis
     return rows[0].id;
   });
 }
+
+const EVENT_TYPES = [
+  'app_background',
+  'app_foreground',
+  'screen_off',
+  'screenshot_attempt',
+  'clock_tamper',
+  'duplicate_session',
+  'network_lost',
+  'network_restored',
+  'device_changed',
+] as const;
+
+const eventsBody = z.object({
+  events: z
+    .array(
+      z.object({
+        eventUuid: z.string().uuid(),
+        type: z.enum(EVENT_TYPES),
+        occurredAt: z.string().datetime({ offset: true }),
+        meta: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
 
 const BASE_SELECT = `
   select ep.id as participant_id, ep.status, ep.server_deadline_at, ep.shuffle_seed,
@@ -223,5 +250,51 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
     });
 
     return reply.send({ data });
+  });
+
+  app.post('/v1/participant/exams/:id/events', { preHandler: guard }, async (request, reply) => {
+    const params = request.params as { id?: string };
+    if (!params.id || !UUID.test(params.id)) {
+      throw new DomainError('VALIDATION_ERROR', 'Id ujian tidak valid', 400);
+    }
+    const parsed = eventsBody.safeParse(request.body);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Data event tidak valid', 400);
+    }
+    const studentId = await studentIdOf(deps.pool, request.auth.schoolId, request.auth.userId);
+
+    const result = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows: participants } = await client.query<{ id: string }>(
+        'select id from exam_participants where exam_id = $1 and student_id = $2',
+        [params.id, studentId],
+      );
+      const participant = participants[0];
+      if (!participant) {
+        throw new DomainError('PARTICIPANT_NOT_FOUND', 'Ujian tidak ditemukan untuk akun ini', 404);
+      }
+
+      let accepted = 0;
+      let duplicates = 0;
+      for (const event of parsed.data.events) {
+        const { rowCount } = await client.query(
+          `insert into exam_events (school_id, participant_id, event_uuid, type, occurred_at, meta)
+             values ($1, $2, $3, $4, $5, $6)
+             on conflict (school_id, participant_id, event_uuid) do nothing`,
+          [
+            request.auth.schoolId,
+            participant.id,
+            event.eventUuid,
+            event.type,
+            event.occurredAt,
+            event.meta ? JSON.stringify(event.meta) : null,
+          ],
+        );
+        if (rowCount) accepted += 1;
+        else duplicates += 1;
+      }
+      return { accepted, duplicates };
+    });
+
+    return reply.status(201).send({ data: result });
   });
 }

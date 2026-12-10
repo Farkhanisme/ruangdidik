@@ -285,4 +285,66 @@ describe('API peserta', () => {
     expect(submitted.statusCode).toBe(409);
     expect(submitted.json().error.code).toBe('ALREADY_SUBMITTED');
   });
+
+  it('menerima event integritas dan idempoten per event_uuid', async () => {
+    const eventUuid = randomUUID();
+    const events = [
+      {
+        eventUuid,
+        type: 'app_background',
+        occurredAt: new Date().toISOString(),
+        meta: { note: 'uji' },
+      },
+      {
+        eventUuid: randomUUID(),
+        type: 'screenshot_attempt',
+        occurredAt: new Date().toISOString(),
+      },
+    ];
+
+    const first = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/events`,
+      headers: bearer(studentToken),
+      payload: { events },
+    });
+    expect(first.statusCode).toBe(201);
+    expect(first.json().data).toEqual({ accepted: 2, duplicates: 0 });
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/events`,
+      headers: bearer(studentToken),
+      payload: { events },
+    });
+    expect(again.json().data).toEqual({ accepted: 0, duplicates: 2 });
+
+    const invalid = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/events`,
+      headers: bearer(studentToken),
+      payload: {
+        events: [
+          { eventUuid: randomUUID(), type: 'tidak_ada', occurredAt: new Date().toISOString() },
+        ],
+      },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const notParticipant = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${draftExamId}/events`,
+      headers: bearer(studentToken),
+      payload: { events },
+    });
+    expect(notParticipant.statusCode).toBe(404);
+
+    const teacher = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/events`,
+      headers: bearer(teacherToken),
+      payload: { events },
+    });
+    expect(teacher.statusCode).toBe(403);
+  });
 });

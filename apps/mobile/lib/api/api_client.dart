@@ -164,6 +164,21 @@ class ApiClient {
     );
   }
 
+  Future<({int accepted, int duplicates})> sendEvents(
+    String examId,
+    List<Map<String, dynamic>> events,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/v1/participant/exams/$examId/events',
+      body: {'events': events},
+    );
+    return (
+      accepted: data['accepted'] as int? ?? 0,
+      duplicates: data['duplicates'] as int? ?? 0,
+    );
+  }
+
   Future<SessionStart> startSession(String examId) async {
     final data = await _request(
       'POST',

@@ -1,13 +1,16 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
+import '../api/api_client.dart';
 import '../api/participant_models.dart';
 import '../exams/clock.dart';
 import '../exams/package_model.dart';
 import '../exams/shuffle.dart';
 import '../storage/exam_store.dart';
 import '../storage/local_db.dart';
+import '../exams/uuid.dart';
 
 class ExamSessionScreen extends StatefulWidget {
   const ExamSessionScreen({
@@ -17,6 +20,7 @@ class ExamSessionScreen extends StatefulWidget {
     required this.clockOffset,
     required this.store,
     required this.mediaBaseUrl,
+    required this.api,
   });
 
   final ParticipantExam exam;
@@ -24,12 +28,14 @@ class ExamSessionScreen extends StatefulWidget {
   final Duration clockOffset;
   final ExamStore store;
   final String mediaBaseUrl;
+  final ApiClient api;
 
   @override
   State<ExamSessionScreen> createState() => _ExamSessionScreenState();
 }
 
-class _ExamSessionScreenState extends State<ExamSessionScreen> {
+class _ExamSessionScreenState extends State<ExamSessionScreen>
+    with WidgetsBindingObserver {
   late final Timer _ticker;
   late final DateTime _deadline;
   Duration _remaining = Duration.zero;
@@ -38,6 +44,10 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
   List<PackageQuestion> _questions = const [];
   Map<String, LocalAnswer> _local = const {};
   int _pending = 0;
+  final Stopwatch _monotonic = Stopwatch();
+  late DateTime _baselineServer;
+  DateTime _lastTamperAt = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _integrityChannel = MethodChannel('simos/integrity');
   String? _error;
   int _index = 0;
 
@@ -45,9 +55,19 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
   void initState() {
     super.initState();
     _deadline = DateTime.parse(widget.session.serverDeadlineAt);
+    WidgetsBinding.instance.addObserver(this);
+    _monotonic.start();
+    _baselineServer = serverNowAt(DateTime.now(), widget.clockOffset);
     _tick();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     _loadPackage();
+    _integrityChannel.setMethodCallHandler((call) async {
+      if (call.method == 'screenshot') {
+        await _queueEvent('screenshot_attempt');
+      }
+      return null;
+    });
+    unawaited(_flushEvents());
   }
 
   Future<void> _loadPackage() async {
@@ -94,6 +114,57 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
   void _tick() {
     final now = serverNowAt(DateTime.now(), widget.clockOffset);
     if (mounted) setState(() => _remaining = _deadline.difference(now));
+
+    // Deteksi jam perangkat diubah: bandingkan dengan Stopwatch monoton.
+    final expected = _baselineServer.add(_monotonic.elapsed);
+    final skew = now.difference(expected);
+    if (skew.abs() > const Duration(seconds: 60) &&
+        DateTime.now().difference(_lastTamperAt) > const Duration(minutes: 1)) {
+      _lastTamperAt = DateTime.now();
+      unawaited(_queueEvent('clock_tamper', {'skewSeconds': skew.inSeconds}));
+      _baselineServer = now;
+      _monotonic.reset();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      unawaited(_queueEvent('app_background'));
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_queueEvent('app_foreground'));
+    }
+  }
+
+  Future<void> _queueEvent(String type, [Map<String, dynamic>? meta]) async {
+    final uuid = uuidV4();
+    final occurredAt = DateTime.now().toUtc().toIso8601String();
+    await localDb.queueEvent(
+      examId: widget.exam.examId,
+      eventUuid: uuid,
+      type: type,
+      occurredAt: occurredAt,
+      meta: meta,
+    );
+    await _flushEvents();
+  }
+
+  Future<void> _flushEvents() async {
+    try {
+      final pending = await localDb.pendingEvents(widget.exam.examId);
+      if (pending.isEmpty) return;
+      final result = await widget.api.sendEvents(
+        widget.exam.examId,
+        pending.map((event) => event.toJson()).toList(growable: false),
+      );
+      if (result.accepted + result.duplicates > 0) {
+        await localDb.markEventsSent(
+          pending.map((event) => event.eventUuid).toList(),
+        );
+      }
+    } on ApiException {
+      // Offline: event tetap di outbox dan dikirim saat ada jaringan.
+    }
   }
 
   bool get _expired => _remaining.isNegative || _remaining == Duration.zero;
@@ -132,6 +203,9 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
   @override
   void dispose() {
     _ticker.cancel();
+    _monotonic.stop();
+    WidgetsBinding.instance.removeObserver(this);
+    _integrityChannel.setMethodCallHandler(null);
     super.dispose();
   }
 

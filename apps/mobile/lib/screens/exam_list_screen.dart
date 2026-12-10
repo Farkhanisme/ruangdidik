@@ -102,6 +102,7 @@ class _ExamListScreenState extends State<ExamListScreen> {
             clockOffset: offset,
             store: widget.store,
             mediaBaseUrl: widget.api.baseUrl,
+            api: widget.api,
           ),
         ),
       );

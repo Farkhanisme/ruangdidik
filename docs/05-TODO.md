@@ -162,6 +162,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [x] **T5.5** SQLite lokal: jawaban, outbox, status sesi; autosave tiap perubahan.
   - Status: selesai (sqflite). Tabel `answers` (opsi, `is_flagged`, revisi) dan `outbox` satu baris per soal; setiap pilih opsi/tandai ragu langsung disimpan lokal, indikator awan "tersimpan" vs "N menunggu sinkronisasi", jawaban dipulihkan saat sesi dibuka lagi. Tes DB: revisi naik, dedupe outbox, isolasi per ujian. Token sesi masih di memori (resume T5.7); sinkronisasi ke server menunggu endpoint submit T6.1.
 - [ ] **T5.6** Event integritas + `FLAG_SECURE` (Android) + deteksi screenshot (iOS).
+  - Sebagian selesai. API: `POST /v1/participant/exams/:id/events` (batch ≤50, idempoten per `event_uuid`, tipe enum, hanya peserta). Flutter: outbox event SQLite, kirim saat sesi dibuka/resume, event `app_background/app_foreground` dari lifecycle, `clock_tamper` via pembanding Stopwatch monoton (ambang 60 dtk), kanal `simos/integrity` untuk screenshot. Android `FLAG_SECURE` aktif (screenshot & rekaman layar diblokir). **Belum**: pemicu screenshot native iOS (UIApplication.userDidTakeScreenshotNotification) — perlu kode Swift dan build Xcode; belum bisa diverifikasi di server ini.
 - [ ] **T5.7** Submit manual/otomatis + resume setelah app mati + `pending_submit`.
 - [ ] **T5.8** Tes integrasi: offline 15 menit, kill app, jam diubah, dua perangkat.
 - [ ] **T5.9** Kunci layar saat ujian (mode ujian) + panduan siswa 1 halaman.
