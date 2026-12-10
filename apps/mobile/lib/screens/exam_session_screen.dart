@@ -1,10 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../api/participant_models.dart';
 import '../exams/clock.dart';
+import '../exams/package_model.dart';
+import '../exams/shuffle.dart';
+import '../storage/exam_store.dart';
 
 class ExamSessionScreen extends StatefulWidget {
   const ExamSessionScreen({
@@ -12,11 +14,15 @@ class ExamSessionScreen extends StatefulWidget {
     required this.exam,
     required this.session,
     required this.clockOffset,
+    required this.store,
+    required this.mediaBaseUrl,
   });
 
   final ParticipantExam exam;
   final SessionStart session;
   final Duration clockOffset;
+  final ExamStore store;
+  final String mediaBaseUrl;
 
   @override
   State<ExamSessionScreen> createState() => _ExamSessionScreenState();
@@ -25,7 +31,13 @@ class ExamSessionScreen extends StatefulWidget {
 class _ExamSessionScreenState extends State<ExamSessionScreen> {
   late final Timer _ticker;
   late final DateTime _deadline;
-  late Duration _remaining;
+  Duration _remaining = Duration.zero;
+
+  ExamPackage? _package;
+  List<PackageQuestion> _questions = const [];
+  final Map<String, String> _answers = {};
+  String? _error;
+  int _index = 0;
 
   @override
   void initState() {
@@ -33,6 +45,44 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
     _deadline = DateTime.parse(widget.session.serverDeadlineAt);
     _tick();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    _loadPackage();
+  }
+
+  Future<void> _loadPackage() async {
+    try {
+      final raw = await widget.store.readRaw(widget.exam.examId);
+      final package = ExamPackage.fromRaw(raw);
+      final seed = widget.session.shuffleSeed ?? '';
+      var questions = package.shuffleQuestions
+          ? seededShuffle(package.questions, '$seed:questions')
+          : package.questions;
+      if (package.shuffleOptions) {
+        questions = questions
+            .map(
+              (question) => PackageQuestion(
+                id: question.id,
+                stemText: question.stemText,
+                direction: question.direction,
+                stimulusText: question.stimulusText,
+                stimulusDirection: question.stimulusDirection,
+                stemMediaUrl: question.stemMediaUrl,
+                options: seededShuffle(
+                  question.options,
+                  '$seed:${question.id}',
+                ),
+              ),
+            )
+            .toList(growable: false);
+      }
+      if (!mounted) return;
+      setState(() {
+        _package = package;
+        _questions = questions;
+        _error = null;
+      });
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    }
   }
 
   void _tick() {
@@ -40,67 +90,61 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
     if (mounted) setState(() => _remaining = _deadline.difference(now));
   }
 
+  bool get _expired => _remaining.isNegative || _remaining == Duration.zero;
+
   @override
   void dispose() {
     _ticker.cancel();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final expired = _remaining.isNegative || _remaining == Duration.zero;
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.exam.title)),
-      body: Padding(
+  void _openNavigator() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Card(
-              color: expired ? theme.colorScheme.errorContainer : null,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  children: [
-                    Text(
-                      'Sisa waktu (jam server)',
-                      style: theme.textTheme.bodySmall,
+            Text('Nomor soal', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: List.generate(_questions.length, (position) {
+                final question = _questions[position];
+                final answered = _answers.containsKey(question.id);
+                final current = position == _index;
+                return SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      backgroundColor: current
+                          ? Theme.of(context).colorScheme.primary
+                          : answered
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                      foregroundColor: current
+                          ? Theme.of(context).colorScheme.onPrimary
+                          : null,
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      expired ? 'Waktu habis' : formatRemaining(_remaining),
-                      style: theme.textTheme.displaySmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Batas: ${_localTime(_deadline.toLocal())}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
+                    onPressed: () {
+                      setState(() => _index = position);
+                      Navigator.of(context).pop();
+                    },
+                    child: Text('${position + 1}'),
+                  ),
+                );
+              }),
             ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  expired
-                      ? 'Waktu ujian berakhir. Jawaban yang sudah tersimpan akan dikirim (T5.6).'
-                      : 'Sesi dimulai. Layar soal satu-per-satu, autosave, dan kirim jawaban akan '
-                            'dibangun pada T5.4–T5.7.',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-            ),
-            const Spacer(),
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Kembali ke daftar'),
+            const SizedBox(height: 8),
+            Text(
+              '${_answers.length} dari ${_questions.length} soal terjawab',
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
         ),
@@ -108,16 +152,228 @@ class _ExamSessionScreenState extends State<ExamSessionScreen> {
     );
   }
 
-  String _localTime(DateTime value) {
-    String two(int number) => number.toString().padLeft(2, '0');
-    return '${two(value.day)}/${two(value.month)}/${value.year} '
-        '${two(value.hour)}:${two(value.minute)}';
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.exam.title),
+        actions: [
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 16),
+              child: Chip(
+                avatar: Icon(
+                  Icons.timer_outlined,
+                  size: 18,
+                  color: _expired ? theme.colorScheme.error : null,
+                ),
+                label: Text(_expired ? 'Habis' : formatRemaining(_remaining)),
+                visualDensity: VisualDensity.compact,
+                backgroundColor: _expired
+                    ? theme.colorScheme.errorContainer
+                    : null,
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: _buildBody(theme),
+      bottomNavigationBar: _package == null || _questions.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _index == 0
+                          ? null
+                          : () => setState(() => _index -= 1),
+                      icon: const Icon(Icons.chevron_left),
+                      label: const Text('Sebelum'),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: _openNavigator,
+                      child: Text('${_index + 1} / ${_questions.length}'),
+                    ),
+                    const Spacer(),
+                    FilledButton.icon(
+                      onPressed: _index >= _questions.length - 1
+                          ? null
+                          : () => setState(() => _index += 1),
+                      icon: const Icon(Icons.chevron_right),
+                      label: const Text('Berikut'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme) {
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            _error!,
+            style: TextStyle(color: theme.colorScheme.error),
+          ),
+        ),
+      );
+    }
+    if (_package == null || _questions.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final question = _questions[_index];
+    final direction = question.direction == 'rtl'
+        ? TextDirection.rtl
+        : TextDirection.ltr;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (_expired)
+          Card(
+            color: theme.colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                'Waktu ujian berakhir. Jawaban tidak bisa diubah.',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          ),
+        if (question.stimulusText != null) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                question.stimulusText!,
+                textDirection: question.stimulusDirection == 'rtl'
+                    ? TextDirection.rtl
+                    : TextDirection.ltr,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Soal ${_index + 1} dari ${_questions.length}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  question.stemText,
+                  textDirection: direction,
+                  style: theme.textTheme.titleMedium,
+                ),
+                if (question.stemMediaUrl != null) ...[
+                  const SizedBox(height: 12),
+                  _ZoomableImage(
+                    url: question.stemMediaUrl!,
+                    mediaBaseUrl: widget.mediaBaseUrl,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        ...question.options.map((option) {
+          final selected = _answers[question.id] == option.id;
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            color: selected ? theme.colorScheme.primaryContainer : null,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: _expired
+                  ? null
+                  : () => setState(() => _answers[question.id] = option.id),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 14,
+                      backgroundColor: selected
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.surfaceContainerHighest,
+                      child: Text(
+                        option.label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: selected ? theme.colorScheme.onPrimary : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(option.text, textDirection: direction),
+                          if (option.mediaUrl != null) ...[
+                            const SizedBox(height: 8),
+                            _ZoomableImage(
+                              url: option.mediaUrl!,
+                              mediaBaseUrl: widget.mediaBaseUrl,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (selected)
+                      Icon(
+                        Icons.check_circle,
+                        color: theme.colorScheme.primary,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }),
+      ],
+    );
   }
 }
 
-/// Utilitas kecil untuk membaca jumlah soal dari paket mentah yang tersimpan.
-int questionCountFromRaw(String raw) {
-  final data = jsonDecode(raw) as Map<String, dynamic>;
-  final questions = data['questions'] as List<dynamic>? ?? const [];
-  return questions.length;
+class _ZoomableImage extends StatelessWidget {
+  const _ZoomableImage({required this.url, required this.mediaBaseUrl});
+
+  final String url;
+  final String mediaBaseUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = url.startsWith('http') ? url : '$mediaBaseUrl$url';
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: InteractiveViewer(
+        minScale: 1,
+        maxScale: 4,
+        child: Image.network(
+          source,
+          height: 180,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const Text('Gambar gagal dimuat'),
+        ),
+      ),
+    );
+  }
 }

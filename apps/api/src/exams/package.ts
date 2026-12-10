@@ -11,12 +11,14 @@ export interface PackagePayload {
     direction: string;
     groupId: string | null;
     stimulus: { text: string; direction: string } | null;
+    stemMediaUrl?: string | null;
     scoreWeight: number;
     options: {
       id: string;
       label: string;
       contentText: string | null;
       contentMediaId: string | null;
+      contentMediaUrl?: string | null;
       isCorrect: boolean;
     }[];
   }[];

@@ -155,6 +155,8 @@ interface ExamRow {
   duration_minutes: number;
   scheduled_start_at: string;
   scheduled_end_at: string;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
 }
 
 interface QuestionRow {
@@ -269,7 +271,7 @@ function mediaIdsOf(body: {
 async function findExam(client: PoolClient, id: string): Promise<ExamRow> {
   const { rows } = await client.query<ExamRow>(
     `select id, subject_id, academic_year_id, term_id, title, status, duration_minutes,
-            scheduled_start_at, scheduled_end_at
+            scheduled_start_at, scheduled_end_at, shuffle_questions, shuffle_options
        from exams where id = $1`,
     [id],
   );
@@ -319,7 +321,7 @@ async function examDetail(client: PoolClient, id: string) {
   );
   const { rows: questions } = await client.query(
     `select eq.position, q.id, q.code, q.stem_text, q.direction, q.option_count, q.status,
-            q.group_id, g.stimulus_text, g.direction as stimulus_direction
+            q.group_id, q.stem_media_id, g.stimulus_text, g.direction as stimulus_direction
        from exam_questions eq
        join questions q on q.id = eq.question_id
        left join question_groups g on g.id = q.group_id
@@ -895,6 +897,7 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
           direction: string;
           status: string;
           group_id: string | null;
+          stem_media_id: string | null;
           stimulus_text: string | null;
           stimulus_direction: string | null;
         }[];
@@ -954,6 +957,22 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
         [questionIds],
       );
 
+      const mediaIds = [
+        ...new Set(
+          [
+            ...optionRows.map((option) => option.content_media_id),
+            ...detail.questions.map((question) => question.stem_media_id),
+          ].filter((value): value is string => Boolean(value)),
+        ),
+      ];
+      const { rows: mediaRows } = mediaIds.length
+        ? await client.query<{ id: string; storage_key: string }>(
+            'select id, storage_key from media_files where id = any($1::uuid[])',
+            [mediaIds],
+          )
+        : { rows: [] as { id: string; storage_key: string }[] };
+      const mediaUrl = new Map(mediaRows.map((row) => [row.id, `/media/${row.storage_key}`]));
+
       const payload: PackagePayload = {
         exam: {
           id: exam.id,
@@ -964,6 +983,8 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
           durationMinutes: exam.duration_minutes,
           scheduledStartAt: exam.scheduled_start_at,
           scheduledEndAt: exam.scheduled_end_at,
+          shuffleQuestions: exam.shuffle_questions,
+          shuffleOptions: exam.shuffle_options,
           generatedAt: new Date().toISOString(),
         },
         classes: detail.classes.map((row) => ({
@@ -981,6 +1002,9 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
           stimulus: question.stimulus_text
             ? { text: question.stimulus_text, direction: question.stimulus_direction ?? 'ltr' }
             : null,
+          stemMediaUrl: question.stem_media_id
+            ? (mediaUrl.get(question.stem_media_id) ?? null)
+            : null,
           scoreWeight: 1,
           options: optionRows
             .filter((option) => option.question_id === question.id)
@@ -989,6 +1013,9 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
               label: option.label,
               contentText: option.content_text,
               contentMediaId: option.content_media_id,
+              contentMediaUrl: option.content_media_id
+                ? (mediaUrl.get(option.content_media_id) ?? null)
+                : null,
               isCorrect: option.is_correct,
             })),
         })),

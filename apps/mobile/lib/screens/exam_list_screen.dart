@@ -100,6 +100,8 @@ class _ExamListScreenState extends State<ExamListScreen> {
             exam: exam,
             session: session,
             clockOffset: offset,
+            store: widget.store,
+            mediaBaseUrl: widget.api.baseUrl,
           ),
         ),
       );
