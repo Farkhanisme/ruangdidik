@@ -300,5 +300,5 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - **Role `app_ro`/`migrator`** — dibuat saat service Python read-only dan runner migrasi terpisah benar-benar dipakai; saat ini API memakai `app_rw` dan migrasi memakai owner.
 - **Aturan lint berbasis tipe** — larangan `pool.query` hanya mendeteksi variabel bernama `pool`; `const p = new Pool(); p.query(...)` lolos. Naikkan ke `typescript-eslint` type-aware saat modul domain nyata ada.
 - **Drill restore hanya membandingkan jumlah tabel**, bukan jumlah baris.
-- **Tinjau soal ASAS impor** — 56 soal tanpa kunci: SKI 7 seluruhnya (kunci hanya berupa gambar di RTF), plus beberapa nomor di Fikih 8, IPA 7, Bahasa Inggris 7/9, Bahasa Arab 7/9, IPS 9, Pancasila 8/9, SKI 9. Teks Arab hasil ekstraksi PDF perlu dibaca ulang. Kelas uji `VII A` (2 siswa dummy) masih ikut terpilih di ujian kelas 7.
+- **Tinjau soal ASAS impor** — 56 soal tanpa kunci: SKI 7 seluruhnya (kunci hanya berupa gambar di RTF), plus beberapa nomor di Fikih 8, IPA 7, Bahasa Inggris 7/9, Bahasa Arab 7/9, IPS 9, Pancasila 8/9, SKI 9. Teks Arab hasil ekstraksi PDF perlu dibaca ulang.
 - Esai & koreksi manual, rapor, jadwal pelajaran, payment gateway, portal pendaftaran mandiri, anti-spoof biometrik, analitik lanjutan, aplikasi guru native.
