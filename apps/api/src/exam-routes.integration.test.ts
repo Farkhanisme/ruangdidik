@@ -990,3 +990,67 @@ describe('T4.8 — RTL, stimulus grup, opsi gambar, teks panjang', () => {
     expect(stimulus.stimulus_text).not.toContain('<script');
   });
 });
+
+describe('rekap hasil', () => {
+  it('mengembalikan JSON, XLSX, dan PDF', async () => {
+    const list = await app.inject({
+      method: 'GET',
+      url: `/v1/exams?subjectId=${subjectId}&status=published`,
+      headers: bearer(adminToken),
+    });
+    const examId = (list.json().data as { id: string }[])[0]!.id;
+
+    const json = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}/results`,
+      headers: bearer(adminToken),
+    });
+    expect(json.statusCode).toBe(200);
+    expect(json.json().data).toMatchObject({
+      exam: { id: examId, title: 'PTS Matematika Revisi' },
+    });
+    expect(json.json().data.summary.total).toBeGreaterThanOrEqual(1);
+    expect(json.json().data.rows[0]).toHaveProperty('studentName');
+
+    const xlsx = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}/results?format=xlsx`,
+      headers: bearer(adminToken),
+    });
+    expect(xlsx.statusCode).toBe(200);
+    expect(xlsx.headers['content-type']).toBe(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    expect(xlsx.rawPayload.subarray(0, 2).toString()).toBe('PK');
+
+    const pdf = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}/results?format=pdf`,
+      headers: bearer(adminToken),
+    });
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+
+    const teacher = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}/results`,
+      headers: bearer(teacherToken),
+    });
+    expect(teacher.statusCode).toBe(200);
+
+    const student = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}/results`,
+      headers: bearer(studentToken),
+    });
+    expect(student.statusCode).toBe(403);
+
+    const outsider = await app.inject({
+      method: 'GET',
+      url: `/v1/exams/${examId}/results`,
+      headers: bearer(outsiderToken),
+    });
+    expect(outsider.statusCode).toBe(404);
+  });
+});

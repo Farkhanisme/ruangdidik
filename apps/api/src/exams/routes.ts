@@ -11,6 +11,12 @@ import type { Can } from '../rbac/can.js';
 import { sanitizeRichText, type Direction } from '../media/sanitize.js';
 import { checksumOf, packageJson, signChecksum, type PackagePayload } from './package.js';
 import { extractDocument, parseDocument, type DocumentKind } from './import-docx.js';
+import {
+  buildResultsPdf,
+  buildResultsXlsx,
+  summarizeResults,
+  type ResultRow,
+} from './results-export.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -124,6 +130,14 @@ const examPatchBody = z
     passingScore: z.number().min(0).max(100).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'Tidak ada perubahan' });
+
+const examListQuery = listQuery.extend({
+  status: z.enum(['draft', 'published', 'closed', 'archived']).optional(),
+});
+
+const resultsQuery = z.object({
+  format: z.enum(['json', 'xlsx', 'pdf']).default('json'),
+});
 
 const idListBody = z.object({
   ids: z.array(z.string().regex(UUID)).min(1).max(200),
@@ -589,7 +603,7 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
 
   app.get('/v1/exams', { preHandler: guard }, async (request, reply) => {
     await authorize(deps.can, request, 'exam.read');
-    const parsed = listQuery.safeParse(request.query);
+    const parsed = examListQuery.safeParse(request.query);
     if (!parsed.success) {
       throw new DomainError('VALIDATION_ERROR', 'Parameter daftar ujian tidak valid', 400);
     }
@@ -1264,5 +1278,110 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
     });
 
     return reply.send({ data });
+  });
+
+  app.get('/v1/exams/:id/results', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'exam.read');
+    const params = idParams.safeParse(request.params);
+    const query = resultsQuery.safeParse(request.query);
+    if (!params.success || !query.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Parameter rekap tidak valid', 400);
+    }
+
+    const payload = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+      const { rows: examMeta } = await client.query<{
+        subject_name: string;
+        scheduled_start_at: string;
+        passing_score: string | null;
+      }>(
+        `select s.name as subject_name, e.scheduled_start_at, e.passing_score
+           from exams e join subjects s on s.id = e.subject_id where e.id = $1`,
+        [exam.id],
+      );
+      const { rows } = await client.query<{
+        id: string;
+        full_name: string;
+        nisn: string | null;
+        class_name: string | null;
+        status: string;
+        score: string | null;
+        correct_count: number | null;
+        total_count: number | null;
+        submitted_at: string | null;
+        submit_reason: string | null;
+        integrity_flag_count: number;
+      }>(
+        `select ep.id, s.full_name, s.nisn, ep.status, ep.score, ep.correct_count,
+                ep.total_count, ep.submitted_at, ep.submit_reason, ep.integrity_flag_count,
+                (select c.name
+                   from student_enrollments en join classes c on c.id = en.class_id
+                  where en.student_id = s.id and en.status = 'active'
+                    and en.academic_year_id = e.academic_year_id
+                  order by en.enrolled_at desc limit 1) as class_name
+           from exam_participants ep
+           join students s on s.id = ep.student_id
+           join exams e on e.id = ep.exam_id
+          where ep.exam_id = $1
+          order by s.full_name`,
+        [exam.id],
+      );
+
+      const resultRows: ResultRow[] = rows.map((row) => ({
+        participantId: row.id,
+        studentName: row.full_name,
+        nisn: row.nisn,
+        className: row.class_name,
+        status: row.status,
+        score: row.score === null ? null : Number(row.score),
+        correctCount: row.correct_count,
+        totalCount: row.total_count,
+        submittedAt: row.submitted_at,
+        submitReason: row.submit_reason,
+        integrityFlagCount: row.integrity_flag_count,
+      }));
+      const passingScore =
+        examMeta[0]?.passing_score == null ? null : Number(examMeta[0].passing_score);
+
+      if (query.data.format !== 'json') {
+        await writeAudit(client, {
+          schoolId: request.auth.schoolId,
+          actorUserId: request.auth.userId,
+          action: 'exam.results_exported',
+          entityType: 'exam',
+          entityId: exam.id,
+          after: { format: query.data.format, rows: resultRows.length },
+          ...meta(request),
+        });
+      }
+
+      return {
+        exam: {
+          id: exam.id,
+          title: exam.title,
+          subjectName: examMeta[0]?.subject_name ?? '',
+          scheduledStartAt: examMeta[0]?.scheduled_start_at ?? exam.scheduled_start_at,
+          passingScore,
+        },
+        summary: summarizeResults(resultRows, passingScore),
+        rows: resultRows,
+      };
+    });
+
+    if (query.data.format === 'json') return reply.send({ data: payload });
+
+    const filename = `rekap-${payload.exam.id}.${query.data.format}`;
+    if (query.data.format === 'xlsx') {
+      const buffer = await buildResultsXlsx(payload.exam, payload.summary, payload.rows);
+      return reply
+        .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .header('content-disposition', `attachment; filename="${filename}"`)
+        .send(buffer);
+    }
+    const pdf = await buildResultsPdf(payload.exam, payload.summary, payload.rows);
+    return reply
+      .header('content-type', 'application/pdf')
+      .header('content-disposition', `attachment; filename="${filename}"`)
+      .send(Buffer.from(pdf));
   });
 }
