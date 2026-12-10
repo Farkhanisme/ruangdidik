@@ -12,6 +12,7 @@ import { cloudflareAccess } from './platform/access.js';
 import { registerPlatformRoutes } from './platform/routes.js';
 import { registerExamRoutes } from './exams/routes.js';
 import { registerMediaRoutes } from './media/routes.js';
+import { registerParticipantRoutes } from './participant/routes.js';
 import { registerStudentRoutes } from './students/routes.js';
 
 const db = new Pool({
@@ -56,6 +57,7 @@ registerMediaRoutes(app, {
   mediaRoot: env.MEDIA_ROOT,
 });
 registerExamRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+registerParticipantRoutes(app, { pool: db, secret: env.AUTH_SECRET });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
