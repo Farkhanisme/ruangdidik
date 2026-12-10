@@ -10,6 +10,7 @@ import { DomainError } from '../errors.js';
 import type { Can } from '../rbac/can.js';
 import { sanitizeRichText, type Direction } from '../media/sanitize.js';
 import { checksumOf, packageJson, signChecksum, type PackagePayload } from './package.js';
+import { gradeAnswers } from '../participant/scoring.js';
 import { extractDocument, parseDocument, type DocumentKind } from './import-docx.js';
 import {
   buildResultsPdf,
@@ -134,6 +135,13 @@ const examPatchBody = z
 const examListQuery = listQuery.extend({
   status: z.enum(['draft', 'published', 'closed', 'archived']).optional(),
 });
+
+const extendBody = z.object({
+  extraMinutes: z.number().int().min(1).max(120),
+  reason: z.string().min(1).max(200),
+});
+
+const participantParams = idParams.extend({ pid: z.string().regex(UUID) });
 
 const resultsQuery = z.object({
   format: z.enum(['json', 'xlsx', 'pdf']).default('json'),
@@ -1384,4 +1392,242 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
       .header('content-disposition', `attachment; filename="${filename}"`)
       .send(Buffer.from(pdf));
   });
+
+  app.get('/v1/exams/:id/monitor', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'exam.read');
+    const params = idParams.safeParse(request.params);
+    if (!params.success) throw new DomainError('VALIDATION_ERROR', 'Id ujian tidak valid', 400);
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+      const { rows } = await client.query<{
+        id: string;
+        full_name: string;
+        nisn: string | null;
+        class_name: string | null;
+        status: string;
+        started_at: string | null;
+        submitted_at: string | null;
+        server_deadline_at: string | null;
+        score: string | null;
+        answered: number;
+        flagged: number;
+        flags: number;
+      }>(
+        `select ep.id, s.full_name, s.nisn, ep.status, ep.started_at, ep.submitted_at,
+                ep.server_deadline_at, ep.score,
+                (select count(*)::int from exam_answers a where a.participant_id = ep.id) as answered,
+                (select count(*)::int from exam_answers a
+                  where a.participant_id = ep.id and a.is_flagged) as flagged,
+                (select count(*)::int from exam_events ev
+                  where ev.participant_id = ep.id
+                    and ev.type in ('screenshot_attempt', 'clock_tamper', 'duplicate_session')) as flags,
+                (select c.name
+                   from student_enrollments en join classes c on c.id = en.class_id
+                  where en.student_id = s.id and en.status = 'active'
+                    and en.academic_year_id = $2
+                  order by en.enrolled_at desc limit 1) as class_name
+           from exam_participants ep
+           join students s on s.id = ep.student_id
+          where ep.exam_id = $1
+          order by s.full_name`,
+        [exam.id, exam.academic_year_id],
+      );
+
+      const summary = {
+        total: rows.length,
+        invited: rows.filter((row) => row.status === 'invited').length,
+        started: rows.filter((row) => row.status === 'started').length,
+        submitted: rows.filter((row) => row.status === 'submitted').length,
+        flags: rows.reduce((sum, row) => sum + row.flags, 0),
+      };
+
+      return {
+        exam: {
+          id: exam.id,
+          title: exam.title,
+          status: exam.status,
+          scheduledStartAt: exam.scheduled_start_at,
+          scheduledEndAt: exam.scheduled_end_at,
+          durationMinutes: exam.duration_minutes,
+        },
+        summary,
+        serverNow: new Date().toISOString(),
+        participants: rows.map((row) => ({
+          participantId: row.id,
+          studentName: row.full_name,
+          nisn: row.nisn,
+          className: row.class_name,
+          status: row.status,
+          startedAt: row.started_at,
+          submittedAt: row.submitted_at,
+          serverDeadlineAt: row.server_deadline_at,
+          score: row.score === null ? null : Number(row.score),
+          answered: row.answered,
+          flagged: row.flagged,
+          integrityFlags: row.flags,
+        })),
+      };
+    });
+
+    return reply.send({ data });
+  });
+
+  app.post(
+    '/v1/exams/:id/participants/:pid/extend',
+    { preHandler: guard },
+    async (request, reply) => {
+      const actor = await authorize(deps.can, request, 'exam.manage');
+      const params = participantParams.safeParse(request.params);
+      const parsed = extendBody.safeParse(request.body);
+      if (!params.success || !parsed.success) {
+        throw new DomainError('VALIDATION_ERROR', 'Data perpanjangan tidak valid', 400);
+      }
+
+      const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+        await findExam(client, params.data.id);
+        const { rows } = await client.query<{
+          id: string;
+          status: string;
+          deadline: string | null;
+        }>(
+          `select id, status, server_deadline_at as deadline
+             from exam_participants where id = $1 and exam_id = $2 for update`,
+          [params.data.pid, params.data.id],
+        );
+        const participant = rows[0];
+        if (!participant) {
+          throw new DomainError('PARTICIPANT_NOT_FOUND', 'Peserta tidak ditemukan', 404);
+        }
+        if (participant.status !== 'started') {
+          throw new DomainError(
+            'PARTICIPANT_NOT_STARTED',
+            'Hanya peserta yang sedang mengerjakan',
+            409,
+          );
+        }
+
+        const { rows: updated } = await client.query<{ server_deadline_at: string }>(
+          `update exam_participants
+              set server_deadline_at = coalesce(server_deadline_at, now())
+                                        + make_interval(mins => $2),
+                  last_seen_at = now()
+            where id = $1 returning server_deadline_at`,
+          [participant.id, parsed.data.extraMinutes],
+        );
+        await client.query(
+          `insert into exam_deadline_extensions
+             (school_id, participant_id, extra_minutes, reason, granted_by)
+           values ($1, $2, $3, $4, $5)`,
+          [
+            request.auth.schoolId,
+            participant.id,
+            parsed.data.extraMinutes,
+            parsed.data.reason,
+            actor.userId,
+          ],
+        );
+        await writeAudit(client, {
+          schoolId: request.auth.schoolId,
+          actorUserId: actor.userId,
+          action: 'exam.deadline_extended',
+          entityType: 'exam_participant',
+          entityId: participant.id,
+          after: { extraMinutes: parsed.data.extraMinutes, reason: parsed.data.reason },
+          ...meta(request),
+        });
+
+        return {
+          participantId: participant.id,
+          serverDeadlineAt: updated[0]!.server_deadline_at,
+        };
+      });
+
+      return reply.send({ data });
+    },
+  );
+
+  app.post(
+    '/v1/exams/:id/participants/:pid/force-submit',
+    { preHandler: guard },
+    async (request, reply) => {
+      const actor = await authorize(deps.can, request, 'exam.manage');
+      const params = participantParams.safeParse(request.params);
+      if (!params.success) throw new DomainError('VALIDATION_ERROR', 'Id tidak valid', 400);
+
+      const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+        await findExam(client, params.data.id);
+        const { rows } = await client.query<{
+          id: string;
+          status: string;
+          score: string | null;
+          correct_count: number | null;
+          total_count: number | null;
+          answer_key: PackagePayload | null;
+        }>(
+          `select ep.id, ep.status, ep.score, ep.correct_count, ep.total_count, v.answer_key
+             from exam_participants ep
+             left join exam_package_versions v on v.id = ep.package_version_id
+            where ep.id = $1 and ep.exam_id = $2 for update of ep`,
+          [params.data.pid, params.data.id],
+        );
+        const participant = rows[0];
+        if (!participant) {
+          throw new DomainError('PARTICIPANT_NOT_FOUND', 'Peserta tidak ditemukan', 404);
+        }
+        if (participant.status === 'submitted') {
+          return {
+            alreadySubmitted: true,
+            score: Number(participant.score ?? 0),
+            correctCount: participant.correct_count ?? 0,
+            totalCount: participant.total_count ?? 0,
+          };
+        }
+        if (!participant.answer_key) {
+          throw new DomainError('PACKAGE_MISSING', 'Paket ujian tidak tersedia', 409);
+        }
+
+        const { rows: answers } = await client.query<{
+          question_id: string;
+          selected_option_id: string | null;
+        }>('select question_id, selected_option_id from exam_answers where participant_id = $1', [
+          participant.id,
+        ]);
+        const result = gradeAnswers(
+          participant.answer_key.questions,
+          answers.map((answer) => ({
+            questionId: answer.question_id,
+            selectedOptionId: answer.selected_option_id,
+          })),
+        );
+
+        await client.query(
+          `update exam_participants
+              set status = 'submitted', submitted_at = now(), submit_reason = 'forced',
+                  score = $2, correct_count = $3, total_count = $4,
+                  session_token_hash = null, last_seen_at = now()
+            where id = $1`,
+          [participant.id, result.score, result.correctCount, result.totalCount],
+        );
+        await writeAudit(client, {
+          schoolId: request.auth.schoolId,
+          actorUserId: actor.userId,
+          action: 'exam.participant_forced_submit',
+          entityType: 'exam_participant',
+          entityId: participant.id,
+          after: { score: result.score, correctCount: result.correctCount },
+          ...meta(request),
+        });
+
+        return {
+          alreadySubmitted: false,
+          score: result.score,
+          correctCount: result.correctCount,
+          totalCount: result.totalCount,
+        };
+      });
+
+      return reply.send({ data });
+    },
+  );
 }
