@@ -6,6 +6,7 @@ import '../exams/clock.dart';
 import '../session/active_session.dart';
 import '../session/session_store.dart';
 import '../storage/exam_store.dart';
+import '../storage/media_cache.dart';
 import 'exam_session_screen.dart';
 
 class ExamListScreen extends StatefulWidget {
@@ -13,11 +14,13 @@ class ExamListScreen extends StatefulWidget {
     super.key,
     required this.api,
     required this.store,
+    required this.mediaCache,
     required this.sessionStore,
   });
 
   final ApiClient api;
   final ExamStore store;
+  final MediaCache mediaCache;
   final SessionStore sessionStore;
 
   @override
@@ -66,12 +69,19 @@ class _ExamListScreenState extends State<ExamListScreen> {
         package.raw,
         package.contentChecksum,
       );
+      final failed = await widget.mediaCache.prefetch(
+        MediaCache.urlsFromRaw(package.raw),
+        widget.api.baseUrl,
+      );
       if (!mounted) return;
       setState(() => _ready.add(exam.examId));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '${exam.title} siap offline (versi ${package.version})',
+            failed == 0
+                ? '${exam.title} siap offline (versi ${package.version})'
+                : '${exam.title} tersimpan, tetapi $failed gambar gagal diunduh. '
+                      'Buka lagi saat jaringan stabil.',
           ),
         ),
       );
@@ -117,6 +127,7 @@ class _ExamListScreenState extends State<ExamListScreen> {
             session: session,
             clockOffset: offset,
             store: widget.store,
+            mediaCache: widget.mediaCache,
             mediaBaseUrl: widget.api.baseUrl,
             api: widget.api,
             sessionStore: widget.sessionStore,

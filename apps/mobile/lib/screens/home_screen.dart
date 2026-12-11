@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../session/active_session.dart';
 import '../session/session_store.dart';
 import '../storage/exam_store.dart';
+import '../storage/media_cache.dart';
 import '../exams/submission.dart';
 import '../storage/local_db.dart';
 import 'exam_list_screen.dart';
@@ -15,6 +16,7 @@ class HomeScreen extends StatefulWidget {
     required this.user,
     required this.api,
     required this.store,
+    required this.mediaCache,
     required this.sessionStore,
     required this.onLogout,
   });
@@ -22,6 +24,7 @@ class HomeScreen extends StatefulWidget {
   final SessionUser user;
   final ApiClient api;
   final ExamStore store;
+  final MediaCache mediaCache;
   final SessionStore sessionStore;
   final VoidCallback onLogout;
 
@@ -95,6 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => ExamListScreen(
           api: widget.api,
           store: widget.store,
+          mediaCache: widget.mediaCache,
           sessionStore: widget.sessionStore,
         ),
       ),

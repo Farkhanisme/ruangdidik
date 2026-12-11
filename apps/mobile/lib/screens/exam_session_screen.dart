@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import '../storage/exam_store.dart';
 import '../session/active_session.dart';
 import '../session/session_store.dart';
 import '../storage/local_db.dart';
+import '../storage/media_cache.dart';
 import '../exams/submission.dart';
 import '../exams/uuid.dart';
 
@@ -22,6 +24,7 @@ class ExamSessionScreen extends StatefulWidget {
     required this.session,
     required this.clockOffset,
     required this.store,
+    required this.mediaCache,
     required this.mediaBaseUrl,
     required this.api,
     required this.sessionStore,
@@ -31,6 +34,7 @@ class ExamSessionScreen extends StatefulWidget {
   final SessionStart session;
   final Duration clockOffset;
   final ExamStore store;
+  final MediaCache mediaCache;
   final String mediaBaseUrl;
   final ApiClient api;
   final SessionStore sessionStore;
@@ -589,6 +593,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                   _ZoomableImage(
                     url: question.stemMediaUrl!,
                     mediaBaseUrl: widget.mediaBaseUrl,
+                    cache: widget.mediaCache,
                   ),
                 ],
               ],
@@ -636,6 +641,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                             _ZoomableImage(
                               url: option.mediaUrl!,
                               mediaBaseUrl: widget.mediaBaseUrl,
+                              cache: widget.mediaCache,
                             ),
                           ],
                         ],
@@ -657,27 +663,62 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
   }
 }
 
-class _ZoomableImage extends StatelessWidget {
-  const _ZoomableImage({required this.url, required this.mediaBaseUrl});
+class _ZoomableImage extends StatefulWidget {
+  const _ZoomableImage({
+    required this.url,
+    required this.mediaBaseUrl,
+    required this.cache,
+  });
 
   final String url;
   final String mediaBaseUrl;
+  final MediaCache cache;
+
+  @override
+  State<_ZoomableImage> createState() => _ZoomableImageState();
+}
+
+class _ZoomableImageState extends State<_ZoomableImage> {
+  late Future<File?> _file;
+
+  @override
+  void initState() {
+    super.initState();
+    _file = widget.cache.resolve(widget.url, widget.mediaBaseUrl);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ZoomableImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _file = widget.cache.resolve(widget.url, widget.mediaBaseUrl);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final source = url.startsWith('http') ? url : '$mediaBaseUrl$url';
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: InteractiveViewer(
-        minScale: 1,
-        maxScale: 4,
-        child: Image.network(
-          source,
-          height: 180,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const Text('Gambar gagal dimuat'),
-        ),
-      ),
+    return FutureBuilder<File?>(
+      future: _file,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 120,
+            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        }
+        final file = snapshot.data;
+        if (file == null) {
+          return const Text('Gambar belum tersedia offline');
+        }
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: InteractiveViewer(
+            minScale: 1,
+            maxScale: 4,
+            child: Image.file(file, height: 180, fit: BoxFit.contain),
+          ),
+        );
+      },
     );
   }
 }
