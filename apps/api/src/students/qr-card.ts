@@ -100,3 +100,32 @@ export async function buildQrCard(input: QrCardInput): Promise<Uint8Array> {
 
   return pdf.save();
 }
+
+const A4_WIDTH = 595.28;
+const A4_HEIGHT = 841.89;
+const COLUMNS = 2;
+const ROWS = 4;
+const GAP = 8;
+
+/** Cetak massal: 8 kartu per halaman A4 (2 kolom × 4 baris), urut nama. */
+export async function buildQrCardSheet(cards: QrCardInput[]): Promise<Uint8Array> {
+  if (cards.length === 0) throw new Error('Tidak ada kartu untuk dicetak');
+
+  const sheet = await PDFDocument.create();
+  const marginX = (A4_WIDTH - (COLUMNS * CARD_WIDTH + (COLUMNS - 1) * GAP)) / 2;
+  const marginY = (A4_HEIGHT - (ROWS * CARD_HEIGHT + (ROWS - 1) * GAP)) / 2;
+
+  let page: ReturnType<typeof sheet.addPage> | null = null;
+  for (const [index, card] of cards.entries()) {
+    if (index % (COLUMNS * ROWS) === 0) page = sheet.addPage([A4_WIDTH, A4_HEIGHT]);
+    const [embedded] = await sheet.embedPdf(await buildQrCard(card), [0]);
+    const slot = index % (COLUMNS * ROWS);
+    const column = slot % COLUMNS;
+    const row = Math.floor(slot / COLUMNS);
+    page!.drawPage(embedded!, {
+      x: marginX + column * (CARD_WIDTH + GAP),
+      y: A4_HEIGHT - marginY - CARD_HEIGHT - row * (CARD_HEIGHT + GAP),
+    });
+  }
+  return sheet.save();
+}

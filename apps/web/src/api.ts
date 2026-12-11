@@ -329,6 +329,22 @@ export async function studentQrCard(id: string): Promise<Blob> {
   return res.blob();
 }
 
+/** Satu PDF berisi kartu seluruh siswa aktif di kelas (8 per halaman A4). */
+export async function studentQrCards(classId: string): Promise<Blob> {
+  const res = await sendWithAuth(`/v1/students/qr-cards.pdf?classId=${classId}`, {});
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: { code?: string; message?: string };
+    };
+    throw new ApiError(
+      body.error?.code ?? 'ERROR',
+      body.error?.message ?? 'Gagal mengunduh kartu QR kelas',
+      res.status,
+    );
+  }
+  return res.blob();
+}
+
 export interface QuestionOption {
   id?: string;
   label: string;

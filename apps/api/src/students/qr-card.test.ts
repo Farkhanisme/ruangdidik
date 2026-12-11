@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildQrCard } from './qr-card.js';
+import { PDFDocument } from 'pdf-lib';
+import { buildQrCard, buildQrCardSheet } from './qr-card.js';
 
 const startsWithPdf = (bytes: Uint8Array) =>
   new TextDecoder().decode(bytes.slice(0, 5)) === '%PDF-';
@@ -26,5 +27,24 @@ describe('buildQrCard', () => {
     });
 
     expect(startsWithPdf(bytes)).toBe(true);
+  });
+});
+
+describe('buildQrCardSheet', () => {
+  it('menata 9 kartu menjadi 2 halaman A4 (8 per halaman)', async () => {
+    const cards = Array.from({ length: 9 }, (_, index) => ({
+      schoolName: 'MTs Contoh',
+      studentName: `Siswa ${index + 1}`,
+      nisn: `00123456${index}`,
+      className: '7A',
+      qrToken: `token-${index}`,
+    }));
+
+    const bytes = await buildQrCardSheet(cards);
+    expect(startsWithPdf(bytes)).toBe(true);
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPageCount()).toBe(2);
+    const [first] = pdf.getPages();
+    expect(first!.getWidth()).toBeCloseTo(595.28, 1);
   });
 });

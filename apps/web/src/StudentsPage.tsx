@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, GraduationCap } from 'lucide-react';
+import { Download, GraduationCap, Printer } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -30,6 +30,7 @@ import {
   listClasses,
   listStudents,
   studentQrCard,
+  studentQrCards,
   type ClassOption,
   type CreatedStudent,
   type ImportReport,
@@ -418,6 +419,9 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
   const [exportOpen, setExportOpen] = useState(false);
   const [exportClassId, setExportClassId] = useState('');
   const [exportBusy, setExportBusy] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrClassId, setQrClassId] = useState('');
+  const [qrBusy, setQrBusy] = useState(false);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -434,14 +438,41 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
     void load();
   }, [load]);
 
+  const ensureClasses = async () => {
+    if (classes.length > 0) return;
+    try {
+      setClasses(await listClasses());
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   const openExport = async () => {
     setExportOpen(true);
-    if (classes.length === 0) {
-      try {
-        setClasses(await listClasses());
-      } catch (err) {
-        setError(errorText(err));
-      }
+    await ensureClasses();
+  };
+
+  const openQr = async () => {
+    setQrOpen(true);
+    await ensureClasses();
+  };
+
+  const downloadQr = async () => {
+    const target = classes.find((option) => option.id === qrClassId);
+    if (!target) return;
+    setQrBusy(true);
+    setError('');
+    try {
+      const blob = await studentQrCards(target.id);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setQrOpen(false);
+      setQrClassId('');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setQrBusy(false);
     }
   };
 
@@ -509,6 +540,9 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
               />
               <Button type="button" variant="outline" onClick={() => void load()}>
                 Muat ulang
+              </Button>
+              <Button type="button" variant="outline" onClick={() => void openQr()}>
+                <Printer /> Kartu QR kelas
               </Button>
               {canManage && (
                 <Button type="button" variant="outline" onClick={() => void openExport()}>
@@ -614,6 +648,46 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
                 onClick={() => void submitExport()}
               >
                 {exportBusy ? 'Mereset…' : 'Reset & unduh'}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={qrOpen} onOpenChange={setQrOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Cetak kartu QR kelas</AlertDialogTitle>
+              <AlertDialogDescription>
+                Satu PDF berisi kartu seluruh siswa aktif di kelas (8 kartu per halaman A4),
+                diurutkan menurut nama. Buka lalu cetak dari browser.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="grid gap-1.5">
+              <label htmlFor="qr-class" className="text-xs font-semibold text-muted-foreground">
+                Kelas
+              </label>
+              <select
+                id="qr-class"
+                className={selectClass}
+                value={qrClassId}
+                onChange={(event) => setQrClassId(event.target.value)}
+              >
+                <option value="">Pilih kelas</option>
+                {classes.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name} · {option.academic_year_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Batal</AlertDialogCancel>
+              <Button
+                type="button"
+                disabled={!qrClassId || qrBusy}
+                onClick={() => void downloadQr()}
+              >
+                {qrBusy ? 'Menyiapkan…' : 'Buka PDF'}
               </Button>
             </AlertDialogFooter>
           </AlertDialogContent>

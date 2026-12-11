@@ -49,6 +49,7 @@ let adminToken: string;
 let teacherToken: string;
 let classA: string;
 let classA2: string;
+let classC: string;
 let classB: string;
 let firstGuardianId: string;
 let studentId: string;
@@ -113,6 +114,12 @@ beforeAll(async () => {
   classA2 = (
     await owner.query(
       "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 8, 'VIII A') returning id",
+      [schoolId, yearId],
+    )
+  ).rows[0].id;
+  classC = (
+    await owner.query(
+      "insert into classes (school_id, academic_year_id, grade_level, name) values ($1, $2, 9, 'IX A') returning id",
       [schoolId, yearId],
     )
   ).rows[0].id;
@@ -477,5 +484,36 @@ describe('POST /v1/students/:id/transfer', () => {
       payload: { classId: classA },
     });
     expect(forbidden.statusCode).toBe(403);
+  });
+});
+
+describe('GET /v1/students/qr-cards.pdf', () => {
+  it('mengunduh satu PDF berisi kartu kelas', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/v1/students/qr-cards.pdf?classId=${classA2}`,
+      headers: bearer(adminToken),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('application/pdf');
+    expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+  });
+
+  it('menolak kelas sekolah lain dan kelas kosong', async () => {
+    const foreign = await app.inject({
+      method: 'GET',
+      url: `/v1/students/qr-cards.pdf?classId=${classB}`,
+      headers: bearer(adminToken),
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json().error.code).toBe('CLASS_NOT_FOUND');
+
+    const empty = await app.inject({
+      method: 'GET',
+      url: `/v1/students/qr-cards.pdf?classId=${classC}`,
+      headers: bearer(adminToken),
+    });
+    expect(empty.statusCode).toBe(409);
+    expect(empty.json().error.code).toBe('CLASS_EMPTY');
   });
 });

@@ -10,7 +10,7 @@ import { DomainError } from '../errors.js';
 import { generatePassword } from '../identity/credentials.js';
 import type { Can } from '../rbac/can.js';
 import { parseCsv, rowToSpec } from './csv.js';
-import { buildQrCard } from './qr-card.js';
+import { buildQrCard, buildQrCardSheet } from './qr-card.js';
 import { registerStudent, type RequestMeta } from './service.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +22,11 @@ const MAX_IMPORT_ROWS = 200;
 const MAX_EXPORT_ROWS = 60;
 
 const exportCredentialsBody = z.object({ classId: z.string().regex(UUID) });
+
+const qrSheetQuery = z.object({ classId: z.string().regex(UUID) });
+
+/** Batas cetak massal per permintaan; satu sekolah normalnya < 300 siswa. */
+const MAX_QR_SHEET = 200;
 
 const guardianInput = z
   .object({
@@ -255,6 +260,66 @@ export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): 
     });
 
     return reply.send({ data: { total: report.length, created, failed, rows: report } });
+  });
+
+  app.get('/v1/students/qr-cards.pdf', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'student.read');
+    const parsed = qrSheetQuery.safeParse(request.query);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'classId wajib diisi', 400);
+    }
+
+    const result = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows: classes } = await client.query<{ id: string; name: string }>(
+        'select id, name from classes where id = $1',
+        [parsed.data.classId],
+      );
+      const targetClass = classes[0];
+      if (!targetClass) {
+        throw new DomainError('CLASS_NOT_FOUND', 'Kelas tidak ditemukan', 404);
+      }
+
+      const { rows } = await client.query<CardRow>(
+        `select sc.name as school_name, s.full_name, s.nisn, s.qr_token, c.name as class_name
+           from students s
+           join schools sc on sc.id = s.school_id
+           join student_enrollments e on e.student_id = s.id and e.status = 'active'
+           join classes c on c.id = e.class_id
+          where e.class_id = $1
+          order by s.full_name`,
+        [targetClass.id],
+      );
+      return { targetClass, rows };
+    });
+
+    if (result.rows.length === 0) {
+      throw new DomainError('CLASS_EMPTY', 'Belum ada siswa aktif di kelas ini', 409);
+    }
+    if (result.rows.length > MAX_QR_SHEET) {
+      throw new DomainError(
+        'TOO_MANY_ROWS',
+        `Maksimal ${MAX_QR_SHEET} kartu per unduhan; pilih kelas lain`,
+        400,
+      );
+    }
+
+    const pdf = await buildQrCardSheet(
+      result.rows.map((row) => ({
+        schoolName: row.school_name,
+        studentName: row.full_name,
+        nisn: row.nisn,
+        className: row.class_name,
+        qrToken: row.qr_token,
+      })),
+    );
+
+    return reply
+      .header('content-type', 'application/pdf')
+      .header(
+        'content-disposition',
+        `inline; filename="kartu-${result.targetClass.name.replaceAll(' ', '-')}.pdf"`,
+      )
+      .send(Buffer.from(pdf));
   });
 
   app.get('/v1/students/:id/qr-card.pdf', { preHandler: guard }, async (request, reply) => {
