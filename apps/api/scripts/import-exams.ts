@@ -60,6 +60,7 @@ interface ImportedExam {
   subjectName: string;
   grade: string;
   questions: ParsedQuestion[];
+  groups: number;
   keyed: number;
   missing: number[];
   warnings: string[];
@@ -198,6 +199,9 @@ async function buildExams(): Promise<{ exams: ImportedExam[]; warnings: string[]
         subjectName: subject.name,
         grade,
         questions,
+        groups: new Set(
+          questions.flatMap((question) => (question.stimulus ? [question.stimulus.text] : [])),
+        ).size,
         keyed: questions.length - unkeyed.length,
         missing: unkeyed,
         warnings: result.applied === 0 && best.size > 0 ? ['kunci tidak cocok dengan opsi'] : [],
@@ -218,12 +222,12 @@ function reportMarkdown(exams: ImportedExam[], scanWarnings: string[]): string {
     `Total soal: **${exams.reduce((sum, exam) => sum + exam.questions.length, 0)}**`,
     `Soal berkunci: **${exams.reduce((sum, exam) => sum + exam.keyed, 0)}**`,
     '',
-    '| Mapel | Kelas | Soal | Kunci | Tanpa kunci | Gambar | File soal | File kunci |',
-    '|---|---|---|---|---|---|---|---|',
+    '| Mapel | Kelas | Soal | Kunci | Tanpa kunci | Gambar | Grup | File soal | File kunci |',
+    '|---|---|---|---|---|---|---|---|---|',
     ...exams.map(
       (exam) =>
         `| ${exam.subjectName} | ${exam.grade} | ${exam.questions.length} | ${exam.keyed} | ` +
-        `${exam.missing.length} | ${exam.images.length} | ${exam.soalFile} | ${exam.keyFile ?? '—'} |`,
+        `${exam.missing.length} | ${exam.images.length} | ${exam.groups} | ${exam.soalFile} | ${exam.keyFile ?? '—'} |`,
     ),
     '',
     '## Peringatan',
@@ -351,18 +355,51 @@ async function apply(exams: ImportedExam[]): Promise<void> {
         );
         const examId = examRows[0]!.id;
 
-        let position = 0;
-        for (const question of exam.questions) {
-          position += 1;
-          const stem = splitMediaTokens(question.stem);
-          const stemMedia = stem.keys.map((key) => imageMap.get(key)).find(Boolean) ?? null;
-          const { rows: questionRows } = await client.query<{ id: string }>(
-            `insert into questions (school_id, subject_id, stem_text, direction,
-                                    option_count, status, stem_media_id)
-             values ($1, $2, $3, $4, $5, 'draft', $6) returning id`,
+        const stimulusGroups = new Map<string, string>();
+        const ensureStimulusGroup = async (stimulus: {
+          text: string;
+          direction: 'ltr' | 'rtl';
+        }): Promise<string> => {
+          const existing = stimulusGroups.get(stimulus.text);
+          if (existing) return existing;
+          const title =
+            stimulus.text
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 80) || 'Stimulus';
+          const { rows } = await client.query<{ id: string }>(
+            `insert into question_groups
+               (school_id, subject_id, title, stimulus_text, direction)
+             values ($1, $2, $3, $4, $5) returning id`,
             [
               school.id,
               subjectId,
+              title,
+              sanitizeRichText(stimulus.text, stimulus.direction),
+              stimulus.direction,
+            ],
+          );
+          stimulusGroups.set(stimulus.text, rows[0]!.id);
+          return rows[0]!.id;
+        };
+
+        let position = 0;
+        for (const question of exam.questions) {
+          position += 1;
+          const stimulusGroupId = question.stimulus
+            ? await ensureStimulusGroup(question.stimulus)
+            : null;
+          const stem = splitMediaTokens(question.stem);
+          const stemMedia = stem.keys.map((key) => imageMap.get(key)).find(Boolean) ?? null;
+          const { rows: questionRows } = await client.query<{ id: string }>(
+            `insert into questions (school_id, subject_id, group_id, stem_text, direction,
+                                    option_count, status, stem_media_id)
+             values ($1, $2, $3, $4, $5, $6, 'draft', $7) returning id`,
+            [
+              school.id,
+              subjectId,
+              stimulusGroupId,
               sanitizeRichText(stem.text || '<p></p>', question.direction),
               question.direction,
               question.options.length,
@@ -435,6 +472,7 @@ async function main() {
         report: REPORT,
         exams: exams.length,
         questions: exams.reduce((sum, exam) => sum + exam.questions.length, 0),
+        groups: exams.reduce((sum, exam) => sum + exam.groups, 0),
         keyed: exams.reduce((sum, exam) => sum + exam.keyed, 0),
         withoutKey: exams.reduce((sum, exam) => sum + exam.missing.length, 0),
         warnings: warnings.length,

@@ -15,6 +15,8 @@ export interface ParsedQuestion {
   stem: string;
   direction: 'ltr' | 'rtl';
   options: ParsedOption[];
+  /** Teks/stimulus bersama untuk beberapa soal (dibuat sebagai question group). */
+  stimulus?: { text: string; direction: 'ltr' | 'rtl' };
   warning?: string;
 }
 
@@ -116,7 +118,7 @@ const endsQuestion = (text: string) =>
 /** Baris kop/instruksi yang bukan soal. */
 // "Perhatikan/Bacalah" sering menjadi pembuka soal, jadi tidak dianggap kop.
 const META_RE =
-  /^(kementerian|kantor|fkk|forum|kelompok|asesmen|penilaian|ulangan|tahun pelajaran|mata pelajaran|hari|tanggal|kelas|waktu|nama|no\.?|petunjuk|pilihlah|jawablah|gunakanlah|gunakan)\b/i;
+  /^(kementerian|kantor|fkk|forum|kelompok|asesmen|penilaian|ulangan|tahun pelajaran|mata pelajaran|hari|tanggal|kelas|waktu|nama|no\.?|petunjuk|pilihlah|jawablah|gunakanlah|gunakan|choose|read the following|read the text|study the)\b/i;
 
 /** .docx lewat mammoth (teks + HTML), .doc lewat word-extractor, RTF/PDF teks saja. */
 export async function extractDocument(
@@ -167,6 +169,7 @@ interface WorkingOption {
 interface WorkingQuestion {
   stem: string[];
   options: WorkingOption[];
+  stimulus?: { text: string; direction: 'ltr' | 'rtl' };
 }
 
 function finishQuestion(
@@ -212,6 +215,7 @@ function finishQuestion(
     stem: `<p>${escapeHtml(stem)}</p>`,
     direction: ARABIC_RE.test(stem) ? 'rtl' : 'ltr',
     options,
+    ...(current.stimulus ? { stimulus: current.stimulus } : {}),
     ...(warning ? { warning } : {}),
   });
 }
@@ -234,6 +238,23 @@ export function parseHtmlBlocks(html: string): ParseResult {
   const warnings: string[] = [];
   const questions: ParsedQuestion[] = [];
   let current: WorkingQuestion | null = null;
+  let activeStimulus: { text: string; direction: 'ltr' | 'rtl' } | null = null;
+  let stimulusBuffer: string[] = [];
+
+  const flushStimulusBuffer = () => {
+    const joined = stimulusBuffer.join(' ').trim();
+    stimulusBuffer = [];
+    if (!joined) return;
+    if (joined.length >= 40) {
+      activeStimulus = {
+        text: `<p>${escapeHtml(joined)}</p>`,
+        direction: ARABIC_RE.test(joined) ? 'rtl' : 'ltr',
+      };
+    } else if (current && current.options.length > 0) {
+      // Paragraf pendek setelah opsi biasanya lanjutan opsi terakhir.
+      current.options.at(-1)!.text.push(joined);
+    }
+  };
 
   const blocks: { tag: string; text: string }[] = [];
   const regex = /<(p|li)\b[^>]*>([\s\S]*?)<\/\1>/gi;
@@ -254,22 +275,50 @@ export function parseHtmlBlocks(html: string): ParseResult {
       continue;
     }
 
-    if (current && applyKey(current, text)) continue;
-
     const numbered = QUESTION_RE.exec(text);
     const labelled = OPTION_RE.exec(text);
+    const isKey = /^(kunci|jawaban)\b/i.test(text);
+
+    // Kumpulkan paragraf tanpa label sebagai kandidat stimulus. Buffer baru
+    // dipakai saat soal berikutnya muncul; paragraf pendek menjadi lanjutan
+    // opsi terakhir. Syarat opsi >= 4 mencegah opsi D/E panjang salah dianggap
+    // stimulus.
+    if (
+      !numbered &&
+      !labelled &&
+      !isKey &&
+      !endsQuestion(text) &&
+      !META_RE.test(text) &&
+      text.length >= 15 &&
+      (!current || current.options.length >= 4)
+    ) {
+      stimulusBuffer.push(text);
+      continue;
+    }
+
+    if (current && applyKey(current, text)) continue;
 
     if (numbered) {
       // Daftar "1. Petunjuk" di kop juga bernomor; abaikan berdasarkan kata kunci.
       if (META_RE.test(numbered[2]!)) continue;
+      flushStimulusBuffer();
       if (current) finishQuestion(current, questions, warnings);
-      current = { stem: [numbered[2]!], options: [] };
+      current = {
+        stem: [numbered[2]!],
+        options: [],
+        ...(activeStimulus ? { stimulus: activeStimulus } : {}),
+      };
       continue;
     }
 
     if (!current) {
       if (!META_RE.test(text) && text.length > 15 && endsQuestion(text)) {
-        current = { stem: [text], options: [] };
+        flushStimulusBuffer();
+        current = {
+          stem: [text],
+          options: [],
+          ...(activeStimulus ? { stimulus: activeStimulus } : {}),
+        };
       }
       continue;
     }
@@ -291,8 +340,13 @@ export function parseHtmlBlocks(html: string): ParseResult {
 
     if (endsQuestion(text)) {
       if (current.options.length >= 2) {
+        flushStimulusBuffer();
         finishQuestion(current, questions, warnings);
-        current = { stem: [text], options: [] };
+        current = {
+          stem: [text],
+          options: [],
+          ...(activeStimulus ? { stimulus: activeStimulus } : {}),
+        };
       } else {
         current.stem.push(text);
       }
@@ -310,6 +364,7 @@ export function parseHtmlBlocks(html: string): ParseResult {
     current.options.push({ label, text: [text], isCorrect: false });
   }
 
+  flushStimulusBuffer();
   if (current) finishQuestion(current, questions, warnings);
   return { questions, warnings };
 }

@@ -1225,9 +1225,43 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
         await ensureSubject(client, subjectId);
         await ensureGroup(client, groupId);
 
+        const stimulusGroups = new Map<string, string>();
+        const ensureStimulusGroup = async (stimulus: {
+          text: string;
+          direction: 'ltr' | 'rtl';
+        }): Promise<string> => {
+          const existing = stimulusGroups.get(stimulus.text);
+          if (existing) return existing;
+          const title =
+            stimulus.text
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 80) || 'Stimulus';
+          const { rows } = await client.query<{ id: string }>(
+            `insert into question_groups
+               (school_id, subject_id, title, stimulus_text, direction, created_by)
+             values ($1, $2, $3, $4, $5, $6) returning id`,
+            [
+              request.auth.schoolId,
+              subjectId,
+              title,
+              sanitizeRichText(stimulus.text, stimulus.direction),
+              stimulus.direction,
+              actor.userId,
+            ],
+          );
+          stimulusGroups.set(stimulus.text, rows[0]!.id);
+          return rows[0]!.id;
+        };
+
         const ids: string[] = [];
         let needsKey = 0;
         for (const question of questions) {
+          const stimulusGroupId = question.stimulus
+            ? await ensureStimulusGroup(question.stimulus)
+            : null;
+          const questionGroupId = groupId ?? stimulusGroupId;
           const stem = splitMediaTokens(question.stem);
           const stemMedia = stem.keys.map((key) => imageMap.get(key)).find(Boolean) ?? null;
           if (stem.keys.length > 1) {
@@ -1243,7 +1277,7 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
             [
               request.auth.schoolId,
               subjectId,
-              groupId ?? null,
+              questionGroupId,
               sanitizeRichText(stem.text || '<p></p>', question.direction),
               question.direction,
               question.options.length,

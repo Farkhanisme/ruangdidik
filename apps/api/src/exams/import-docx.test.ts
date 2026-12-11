@@ -137,3 +137,20 @@ describe('gambar impor', () => {
     );
   });
 });
+
+it('mengelompokkan stimulus bersama untuk soal-soal berikutnya', () => {
+  const html = [
+    '<p>Choose the best answer for each question.</p>',
+    '<p>This is a long shared text about a school competition that happened last August and involved many students from different classes.</p>',
+    '<p>1. Apa tujuan teks?</p><p>A. Satu</p><p>B. Dua</p><p>C. Tiga</p><p>D. Empat</p>',
+    '<p>2. Apa pesan teks?</p><p>A. Satu</p><p>B. Dua</p><p>C. Tiga</p><p>D. Empat</p>',
+    '<p>Another long shared text about congratulations and achievements that should be read carefully before answering the next questions.</p>',
+    '<p>3. Kapan hadiah diberikan?</p><p>A. Satu</p><p>B. Dua</p><p>C. Tiga</p><p>D. Empat</p>',
+  ].join('');
+  const { questions } = parseHtmlBlocks(html);
+  expect(questions).toHaveLength(3);
+  expect(questions[0]?.stimulus?.text).toContain('school competition');
+  expect(questions[1]?.stimulus?.text).toContain('school competition');
+  expect(questions[2]?.stimulus?.text).toContain('congratulations');
+  expect(questions[0]?.stem).not.toContain('school competition');
+});
