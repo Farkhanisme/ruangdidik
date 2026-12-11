@@ -479,12 +479,18 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
         : new Date(participant.scheduled_end_at);
       const late = now > deadline;
 
-      for (const answer of latest.values()) {
+      // Satu upsert untuk semua jawaban: 50 soal × 500 siswa membuat round-trip
+      // per baris menjadi bottleneck saat submit serentak.
+      if (latest.size > 0) {
+        const answersToSave = [...latest.values()];
         await client.query(
           `insert into exam_answers
                (school_id, participant_id, question_id, selected_option_id, client_revision,
                 is_flagged, client_updated_at, is_late)
-             values ($1, $2, $3, $4, $5, $6, $7, $8)
+             select $1, $2, x.question_id, x.selected_option_id, x.client_revision,
+                    x.is_flagged, x.client_updated_at, $3
+               from unnest($4::uuid[], $5::uuid[], $6::int[], $7::boolean[], $8::timestamptz[])
+                 as x(question_id, selected_option_id, client_revision, is_flagged, client_updated_at)
              on conflict (school_id, participant_id, question_id) do update
                set selected_option_id = excluded.selected_option_id,
                    client_revision = greatest(exam_answers.client_revision, excluded.client_revision),
@@ -495,12 +501,12 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
           [
             request.auth.schoolId,
             participant.id,
-            answer.questionId,
-            answer.selectedOptionId ?? null,
-            answer.clientRevision,
-            answer.isFlagged,
-            answer.clientUpdatedAt ?? null,
             late,
+            answersToSave.map((answer) => answer.questionId),
+            answersToSave.map((answer) => answer.selectedOptionId ?? null),
+            answersToSave.map((answer) => answer.clientRevision),
+            answersToSave.map((answer) => answer.isFlagged),
+            answersToSave.map((answer) => answer.clientUpdatedAt ?? null),
           ],
         );
       }

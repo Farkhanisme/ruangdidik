@@ -394,6 +394,18 @@ Alert yang **belum** tercakup dan masih mengandalkan manusia: suhu CPU, UPS (bel
 
 Sertifikat: `ruangdidik` memakai sertifikat edge Cloudflare (tidak perlu dikelola). Sertifikat Jagoan untuk apex berlaku s/d **15 Jan 2027** dan diperpanjang AutoSSL — pastikan tetap 200, karena apex DNS-only.
 
+### Load test submit (T7.1)
+
+```bash
+pnpm --filter @simos/api exec tsx scripts/loadtest-seed.ts   # buat sekolah LOADTEST sementara
+cp deploy/loadtest/submit.js /tmp/simos-loadtest/
+docker run --rm --network host -v /tmp/simos-loadtest:/scripts \
+  -e BASE_URL=http://127.0.0.1:3000 grafana/k6 run /scripts/submit.js
+pnpm --filter @simos/api exec tsx scripts/loadtest-seed.ts --cleanup
+```
+
+Hasil acuan (4 core, pool API 20): 500 submit serentak selesai ±2 dtk, p95 1,8 dtk, 255 req/dtk, 0 gagal. Jalankan di luar jam ujian; seed menghapus sekolah `LOADTEST` lama lebih dulu.
+
 ## 9. UPS & genset
 
 Spesifikasi UPS tidak diketahui dan tidak terdeteksi via USB. Lakukan sekali, catat hasilnya di `docs/`:

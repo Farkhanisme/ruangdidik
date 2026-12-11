@@ -194,7 +194,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M7 — Hardening + Ujian Nyata (Minggu 10–12)
 
-- [ ] **T7.1** Load test 500 siswa submit bersamaan (k6); perbaiki bottleneck.
+- [x] **T7.1** Load test 500 siswa submit bersamaan (k6); perbaiki bottleneck.
+  - Status: selesai. Seed `apps/api/scripts/loadtest-seed.ts` (sekolah `LOADTEST` sementara: 500 peserta, 50 soal, sesi + access token siap) dan skrip k6 `deploy/loadtest/submit.js` (500 VU, satu submit per peserta). **Baseline:** 500 submit selesai 3,2 dtk, p95 3,0 dtk, 157 req/dtk, 0 gagal. **Setelah perbaikan:** upsert jawaban digabung dari 50 query menjadi satu `insert … select unnest(...)` per submit → selesai 2,0 dtk, p95 1,8 dtk, 255 req/dtk, 0 gagal. Data uji dihapus setelah pengukuran. Tidak diuji: login Argon2 massal dan submit lewat Cloudflare (pengukuran langsung ke API loopback).
 - [x] **T7.2** Suite keamanan: IDOR antar-siswa, RLS antar-sekolah, rate limit, token.
   - Status: selesai. `security.integration.test.ts`: token kosong/rusak/tanda tangan salah/kedaluwarsa/`alg:none` → 401; IDOR siswa (paket, hasil, dan daftar ujian siswa lain → 404/tidak tampil; token sesi peserta lain ditolak 401); batas tenant lewat API (monitor, results, QR per siswa/kelas, export kredensial, pembuatan siswa, daftar siswa/ujian) → 404 atau tidak memuat data sekolah lain. Rate limit login/refresh, pencabutan sesi, dan token platform sudah dicakup `auth.integration.test.ts` + `platform.integration.test.ts`; RLS level DB di `tenant-isolation.integration.test.ts`.
 - [x] **T7.3** Observability: log, metrik, alert outbox/error; dashboard dasar.
