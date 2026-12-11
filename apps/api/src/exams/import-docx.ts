@@ -23,9 +23,16 @@ export interface ParseResult {
   warnings: string[];
 }
 
+export interface ExtractedImage {
+  key: string;
+  mime: string;
+  buffer: Buffer;
+}
+
 export interface DocumentContent {
   text: string;
   html: string;
+  images?: ExtractedImage[];
 }
 
 const QUESTION_RE = /^\s*(\d{1,3})\s*[.)]\s+(.+)$/;
@@ -70,22 +77,46 @@ const decodeHtml = (text: string) =>
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'");
 
-const stripTags = (html: string) =>
+/** Pertahankan gambar sebagai token `{{media-N}}` agar bisa ditautkan setelah disimpan. */
+const stripTagsKeepImages = (html: string) =>
   decodeHtml(
     html
+      .replace(/<img\b[^>]*src="[^"]*__import_media__\/([^"]+)"[^>]*>/gi, ' {{$1}} ')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<[^>]+>/g, ' ')
       .replace(/\s+/g, ' ')
       .trim(),
   );
 
+const IMAGE_ONLY_RE = /^(?:\s*\{\{media-\d+\}\}\s*)+$/;
+
+/** Pisahkan token gambar dari teks; aplikasi memakai kolom media terpisah. */
+export function splitMediaTokens(html: string): { text: string; keys: string[] } {
+  const keys = [...html.matchAll(/\{\{(media-\d+)\}\}/g)].map((match) => match[1]!);
+  const text = html
+    .replace(/\{\{media-\d+\}\}/g, ' ')
+    .replace(/<p>\s*<\/p>/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+  return { text, keys };
+}
+
+/** Ganti token gambar dengan tag img setelah berkas tersimpan. */
+export function replaceImageTokens(html: string, urls: Map<string, string>): string {
+  return html.replace(/\{\{(media-\d+)\}\}/g, (_match, key: string) => {
+    const url = urls.get(key);
+    return url ? `<img src="${url}" alt="">` : '';
+  });
+}
+
 /** Soal biasanya diakhiri `?` atau elipsis; titik dua terlalu sering muncul di kop. */
 const endsQuestion = (text: string) =>
   /[?]\s*$/.test(text) || /…\.?\s*$/.test(text) || /\.{3,}\s*$/.test(text);
 
 /** Baris kop/instruksi yang bukan soal. */
+// "Perhatikan/Bacalah" sering menjadi pembuka soal, jadi tidak dianggap kop.
 const META_RE =
-  /^(kementerian|kantor|fkk|forum|kelompok|asesmen|penilaian|ulangan|tahun pelajaran|mata pelajaran|hari|tanggal|kelas|waktu|nama|no\.?|petunjuk|pilihlah|jawablah|gunakanlah|gunakan|perhatikan|bacalah)\b/i;
+  /^(kementerian|kantor|fkk|forum|kelompok|asesmen|penilaian|ulangan|tahun pelajaran|mata pelajaran|hari|tanggal|kelas|waktu|nama|no\.?|petunjuk|pilihlah|jawablah|gunakanlah|gunakan)\b/i;
 
 /** .docx lewat mammoth (teks + HTML), .doc lewat word-extractor, RTF/PDF teks saja. */
 export async function extractDocument(
@@ -93,11 +124,22 @@ export async function extractDocument(
   kind: DocumentKind,
 ): Promise<DocumentContent> {
   if (kind === 'docx') {
+    const images: ExtractedImage[] = [];
     const [raw, html] = await Promise.all([
       mammoth.extractRawText({ buffer }),
-      mammoth.convertToHtml({ buffer }, { ignoreEmptyParagraphs: true }),
+      mammoth.convertToHtml(
+        { buffer },
+        {
+          ignoreEmptyParagraphs: true,
+          convertImage: mammoth.images.imgElement(async (image) => {
+            const key = `media-${images.length}`;
+            images.push({ key, mime: image.contentType, buffer: await image.readAsBuffer() });
+            return { src: `__import_media__/${key}` };
+          }),
+        },
+      ),
     ]);
-    return { text: raw.value, html: html.value };
+    return { text: raw.value, html: html.value, images };
   }
   if (kind === 'rtf') {
     return { text: extractRtfText(buffer.toString('latin1')), html: '' };
@@ -196,12 +238,21 @@ export function parseHtmlBlocks(html: string): ParseResult {
   const blocks: { tag: string; text: string }[] = [];
   const regex = /<(p|li)\b[^>]*>([\s\S]*?)<\/\1>/gi;
   for (const match of html.matchAll(regex)) {
-    const text = normalizeText(stripTags(match[2]!));
+    const text = normalizeText(stripTagsKeepImages(match[2]!));
     if (text) blocks.push({ tag: match[1]!.toLowerCase(), text });
   }
 
   for (const block of blocks) {
     const text = block.text;
+
+    // Paragraf berisi gambar saja: tempel ke opsi terakhir, atau ke stem bila
+    // opsi belum ada. Menghindari gambar menjadi opsi baru yang salah.
+    if (IMAGE_ONLY_RE.test(text)) {
+      if (!current) continue;
+      if (current.options.length > 0) current.options.at(-1)!.text.push(text);
+      else current.stem.push(text);
+      continue;
+    }
 
     if (current && applyKey(current, text)) continue;
 

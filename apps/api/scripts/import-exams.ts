@@ -8,11 +8,14 @@ import { appDatabaseUrl, withPlatform, withTenant } from '../src/db.js';
 import {
   extractDocument,
   parseDocument,
+  splitMediaTokens,
   type DocumentKind,
+  type ExtractedImage,
   type ParsedQuestion,
 } from '../src/exams/import-docx.js';
 import { applyAnswerKey, parseAnswerKey } from '../src/exams/answer-key.js';
 import { sanitizeRichText } from '../src/media/sanitize.js';
+import { storeImage, type StoredImage } from '../src/media/store.js';
 
 try {
   process.loadEnvFile(new URL('../../../.env', import.meta.url));
@@ -60,6 +63,7 @@ interface ImportedExam {
   keyed: number;
   missing: number[];
   warnings: string[];
+  images: ExtractedImage[];
   soalFile: string;
   keyFile: string | null;
 }
@@ -107,9 +111,11 @@ async function collectFiles(dir: string, key: boolean): Promise<FileInfo[]> {
   return result;
 }
 
-async function parseFile(file: FileInfo): Promise<ParsedQuestion[]> {
+async function parseFile(
+  file: FileInfo,
+): Promise<{ questions: ParsedQuestion[]; images: ExtractedImage[] }> {
   const content = await extractDocument(await readFile(file.path), file.kind);
-  return parseDocument(content).questions;
+  return { questions: parseDocument(content).questions, images: content.images ?? [] };
 }
 
 async function readKey(file: FileInfo): Promise<Map<number, string>> {
@@ -136,22 +142,30 @@ async function buildExams(): Promise<{ exams: ImportedExam[]; warnings: string[]
         continue;
       }
 
-      // Pilih berkas dengan soal terbanyak; PDF lebih lengkap untuk dokumen
-      // yang kehilangan penomoran di Word (mis. Akidah Akhlak 7).
-      let chosen: FileInfo | null = null;
-      let questions: ParsedQuestion[] = [];
+      // Docx diutamakan bila hasilnya wajar: hanya docx yang membawa gambar
+      // dan strukturnya lebih bersih. PDF dipakai bila docx rusak/kehilangan
+      // penomoran (mis. Akidah Akhlak 7 hanya terbaca 1 soal dari docx).
+      const parsedFiles: {
+        file: FileInfo;
+        questions: ParsedQuestion[];
+        images: ExtractedImage[];
+      }[] = [];
       for (const file of soalFiles) {
-        let parsed: ParsedQuestion[];
         try {
-          parsed = await parseFile(file);
+          const parsed = await parseFile(file);
+          if (parsed.questions.length > 0) parsedFiles.push({ file, ...parsed });
         } catch {
-          continue;
-        }
-        if (parsed.length > questions.length) {
-          chosen = file;
-          questions = parsed;
+          // Coba kandidat berikutnya.
         }
       }
+      const docxBest = parsedFiles
+        .filter((entry) => entry.file.kind === 'docx' && entry.questions.length >= 20)
+        .sort((a, b) => b.questions.length - a.questions.length)[0];
+      const chosenEntry =
+        docxBest ?? parsedFiles.sort((a, b) => b.questions.length - a.questions.length)[0];
+      const chosen = chosenEntry?.file ?? null;
+      const questions = chosenEntry?.questions ?? [];
+      const images = chosenEntry?.images ?? [];
       if (!chosen) {
         warnings.push(`${subject.name} kelas ${grade}: semua file gagal diparse`);
         continue;
@@ -187,6 +201,7 @@ async function buildExams(): Promise<{ exams: ImportedExam[]; warnings: string[]
         keyed: questions.length - unkeyed.length,
         missing: unkeyed,
         warnings: result.applied === 0 && best.size > 0 ? ['kunci tidak cocok dengan opsi'] : [],
+        images,
         soalFile: path.relative(ROOT, chosen.path),
         keyFile: keyFile ? path.relative(ROOT, keyFile) : null,
       });
@@ -203,12 +218,12 @@ function reportMarkdown(exams: ImportedExam[], scanWarnings: string[]): string {
     `Total soal: **${exams.reduce((sum, exam) => sum + exam.questions.length, 0)}**`,
     `Soal berkunci: **${exams.reduce((sum, exam) => sum + exam.keyed, 0)}**`,
     '',
-    '| Mapel | Kelas | Soal | Kunci | Tanpa kunci | File soal | File kunci |',
-    '|---|---|---|---|---|---|---|',
+    '| Mapel | Kelas | Soal | Kunci | Tanpa kunci | Gambar | File soal | File kunci |',
+    '|---|---|---|---|---|---|---|---|',
     ...exams.map(
       (exam) =>
         `| ${exam.subjectName} | ${exam.grade} | ${exam.questions.length} | ${exam.keyed} | ` +
-        `${exam.missing.length} | ${exam.soalFile} | ${exam.keyFile ?? '—'} |`,
+        `${exam.missing.length} | ${exam.images.length} | ${exam.soalFile} | ${exam.keyFile ?? '—'} |`,
     ),
     '',
     '## Peringatan',
@@ -241,14 +256,65 @@ async function apply(exams: ImportedExam[]): Promise<void> {
     });
     if (!school) throw new Error(`Sekolah ${schoolCode} tidak ditemukan`);
 
+    const adminId = await withTenant(pool, school.id, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `select u.id from users u join user_roles r on r.user_id = u.id
+          where r.role = 'school_admin' order by u.created_at limit 1`,
+      );
+      return rows[0]?.id;
+    });
+    if (!adminId) throw new Error('Admin sekolah tidak ditemukan');
+    const mediaRoot = process.env.MEDIA_ROOT ?? '/data/media';
+    const replace = process.argv.includes('--replace');
     const created: string[] = [];
     const skipped: string[] = [];
+    const locked: string[] = [];
+    let imagesStored = 0;
 
     for (const exam of exams) {
       const title = `${exam.subjectName} Kelas ${exam.grade} — ASAS Ganjil 2026/2027`;
       const result = await withTenant(pool, school.id, async (client) => {
-        const dup = await client.query('select 1 from exams where title = $1', [title]);
-        if (dup.rowCount) return 'skip';
+        const dup = await client.query<{ id: string; status: string }>(
+          'select id, status from exams where title = $1',
+          [title],
+        );
+        if (dup.rowCount) {
+          if (!replace) return 'skip';
+          if (dup.rows[0]!.status !== 'draft') return 'locked';
+          const participants = await client.query(
+            'select 1 from exam_participants where exam_id = $1 limit 1',
+            [dup.rows[0]!.id],
+          );
+          if (participants.rowCount) return 'locked';
+          const oldQuestions = await client.query<{ question_id: string }>(
+            'select question_id from exam_questions where exam_id = $1',
+            [dup.rows[0]!.id],
+          );
+          await client.query('delete from exams where id = $1', [dup.rows[0]!.id]);
+          const ids = oldQuestions.rows.map((row) => row.question_id);
+          if (ids.length > 0) {
+            await client.query('delete from question_options where question_id = any($1::uuid[])', [
+              ids,
+            ]);
+            await client.query('delete from questions where id = any($1::uuid[])', [ids]);
+          }
+        }
+
+        const imageMap = new Map<string, StoredImage>();
+        for (const image of exam.images) {
+          const stored = await storeImage(
+            pool,
+            school.id,
+            adminId,
+            mediaRoot,
+            image.buffer,
+            image.mime,
+          );
+          if (stored) {
+            imageMap.set(image.key, stored);
+            imagesStored += 1;
+          }
+        }
 
         const year = await client.query<{ id: string }>(
           'select id from academic_years where is_active',
@@ -288,29 +354,35 @@ async function apply(exams: ImportedExam[]): Promise<void> {
         let position = 0;
         for (const question of exam.questions) {
           position += 1;
+          const stem = splitMediaTokens(question.stem);
+          const stemMedia = stem.keys.map((key) => imageMap.get(key)).find(Boolean) ?? null;
           const { rows: questionRows } = await client.query<{ id: string }>(
             `insert into questions (school_id, subject_id, stem_text, direction,
-                                    option_count, status)
-             values ($1, $2, $3, $4, $5, 'draft') returning id`,
+                                    option_count, status, stem_media_id)
+             values ($1, $2, $3, $4, $5, 'draft', $6) returning id`,
             [
               school.id,
               subjectId,
-              sanitizeRichText(question.stem, question.direction),
+              sanitizeRichText(stem.text || '<p></p>', question.direction),
               question.direction,
               question.options.length,
+              stemMedia?.id ?? null,
             ],
           );
           const questionId = questionRows[0]!.id;
           for (const [index, option] of question.options.entries()) {
+            const content = splitMediaTokens(option.text);
+            const optionMedia = content.keys.map((key) => imageMap.get(key)).find(Boolean) ?? null;
             await client.query(
               `insert into question_options
-                 (school_id, question_id, label, content_text, is_correct, sort_order)
-               values ($1, $2, $3, $4, $5, $6)`,
+                 (school_id, question_id, label, content_text, content_media_id, is_correct, sort_order)
+               values ($1, $2, $3, $4, $5, $6, $7)`,
               [
                 school.id,
                 questionId,
                 option.label,
-                sanitizeRichText(option.text, question.direction),
+                sanitizeRichText(content.text || '<p></p>', question.direction),
+                optionMedia?.id ?? null,
                 option.isCorrect,
                 index + 1,
               ],
@@ -328,14 +400,23 @@ async function apply(exams: ImportedExam[]): Promise<void> {
             where c.academic_year_id = $3 and c.grade_level = $4`,
           [school.id, examId, year.rows[0]!.id, Number(exam.grade)],
         );
-        return 'created';
+        return dup.rowCount ? 'replaced' : 'created';
       });
-      (result === 'created' ? created : skipped).push(title);
+      if (result === 'locked') locked.push(title);
+      else if (result === 'skip') skipped.push(title);
+      else created.push(title);
     }
 
     console.log(
       JSON.stringify(
-        { created: created.length, skipped: skipped.length, skippedTitles: skipped.slice(0, 5) },
+        {
+          created: created.length,
+          skipped: skipped.length,
+          locked: locked.length,
+          imagesStored,
+          lockedTitles: locked.slice(0, 5),
+          skippedTitles: skipped.slice(0, 5),
+        },
         null,
         2,
       ),

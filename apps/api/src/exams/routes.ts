@@ -11,7 +11,13 @@ import type { Can } from '../rbac/can.js';
 import { sanitizeRichText, type Direction } from '../media/sanitize.js';
 import { checksumOf, packageJson, signChecksum, type PackagePayload } from './package.js';
 import { gradeAnswers } from '../participant/scoring.js';
-import { extractDocument, parseDocument, type DocumentKind } from './import-docx.js';
+import {
+  extractDocument,
+  parseDocument,
+  splitMediaTokens,
+  type DocumentKind,
+} from './import-docx.js';
+import { storeImage, type StoredImage } from '../media/store.js';
 import {
   buildResultsPdf,
   buildResultsXlsx,
@@ -169,6 +175,8 @@ export interface ExamDeps {
   pool: Pool;
   secret: string;
   can: Can;
+  /** Direktori media; default env MEDIA_ROOT (dipakai juga oleh unggahan manual). */
+  mediaRoot?: string;
 }
 
 interface ExamRow {
@@ -1176,11 +1184,31 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
 
       let questions;
       let warnings;
+      let content;
       try {
-        const content = await extractDocument(body, kind);
+        content = await extractDocument(body, kind);
         ({ questions, warnings } = parseDocument(content));
       } catch {
         throw new DomainError('PARSE_ERROR', 'Dokumen tidak bisa dibaca', 400);
+      }
+
+      // Gambar docx disimpan ke media tenant lalu token `{{media-N}}` diganti URL.
+      const mediaRoot = deps.mediaRoot ?? process.env.MEDIA_ROOT ?? '/data/media';
+      const imageMap = new Map<string, StoredImage>();
+      for (const image of content.images ?? []) {
+        const stored = await storeImage(
+          deps.pool,
+          request.auth.schoolId,
+          actor.userId,
+          mediaRoot,
+          image.buffer,
+          image.mime,
+        );
+        if (stored) imageMap.set(image.key, stored);
+        else
+          warnings.push(
+            `Gambar ${image.key} (${image.mime}) dilewati: maksimal 2 MB, format PNG/JPEG/WebP`,
+          );
       }
       if (questions.length === 0) {
         throw new DomainError('NO_QUESTIONS', 'Tidak ada soal yang terdeteksi', 400);
@@ -1200,34 +1228,50 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
         const ids: string[] = [];
         let needsKey = 0;
         for (const question of questions) {
+          const stem = splitMediaTokens(question.stem);
+          const stemMedia = stem.keys.map((key) => imageMap.get(key)).find(Boolean) ?? null;
+          if (stem.keys.length > 1) {
+            warnings.push(
+              `Soal "${question.stem.slice(0, 40)}": ${stem.keys.length} gambar, hanya yang pertama dipakai`,
+            );
+          }
           const { rows } = await client.query<{ id: string }>(
             `insert into questions (school_id, subject_id, group_id, stem_text, direction,
-                                    option_count, status, created_by)
-             values ($1, $2, $3, $4, $5, $6, 'draft', $7)
+                                    option_count, status, created_by, stem_media_id)
+             values ($1, $2, $3, $4, $5, $6, 'draft', $7, $8)
              returning id`,
             [
               request.auth.schoolId,
               subjectId,
               groupId ?? null,
-              sanitizeRichText(question.stem, question.direction),
+              sanitizeRichText(stem.text || '<p></p>', question.direction),
               question.direction,
               question.options.length,
               actor.userId,
+              stemMedia?.id ?? null,
             ],
           );
           const id = rows[0]!.id;
           ids.push(id);
           if (!question.options.some((option) => option.isCorrect)) needsKey += 1;
           for (const [index, option] of question.options.entries()) {
+            const content = splitMediaTokens(option.text);
+            const optionMedia = content.keys.map((key) => imageMap.get(key)).find(Boolean) ?? null;
+            if (content.keys.length > 1) {
+              warnings.push(
+                `Opsi ${option.label} soal "${question.stem.slice(0, 40)}": ${content.keys.length} gambar, hanya yang pertama dipakai`,
+              );
+            }
             await client.query(
               `insert into question_options
-                 (school_id, question_id, label, content_text, is_correct, sort_order)
-               values ($1, $2, $3, $4, $5, $6)`,
+                 (school_id, question_id, label, content_text, content_media_id, is_correct, sort_order)
+               values ($1, $2, $3, $4, $5, $6, $7)`,
               [
                 request.auth.schoolId,
                 id,
                 option.label,
-                sanitizeRichText(option.text, question.direction),
+                sanitizeRichText(content.text || '<p></p>', question.direction),
+                optionMedia?.id ?? null,
                 option.isCorrect,
                 index + 1,
               ],

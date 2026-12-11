@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseHtmlBlocks, parseQuestions } from './import-docx.js';
+import {
+  parseHtmlBlocks,
+  parseQuestions,
+  replaceImageTokens,
+  splitMediaTokens,
+} from './import-docx.js';
 
 describe('parseQuestions', () => {
   it('memisahkan soal, opsi, dan kunci', () => {
@@ -97,5 +102,38 @@ describe('parseHtmlBlocks (format Word daftar)', () => {
     const { questions } = parseHtmlBlocks(html);
     expect(questions).toHaveLength(1);
     expect(questions[0]?.options.find((option) => option.isCorrect)?.label).toBe('B');
+  });
+});
+
+describe('gambar impor', () => {
+  it('menjaga token gambar dan menempelkan gambar tanpa teks ke stem/opsi terakhir', () => {
+    const html = [
+      '<p>1. Berapakah hasil penjumlahan ini?</p>',
+      '<p><img src="__import_media__/media-0" alt=""></p>',
+      '<p>A. Opsi satu</p>',
+      '<p><img src="__import_media__/media-1" alt=""></p>',
+      '<p>B. Opsi dua</p>',
+    ].join('');
+
+    const { questions } = parseHtmlBlocks(html);
+    expect(questions).toHaveLength(1);
+    expect(questions[0]?.stem).toContain('{{media-0}}');
+    expect(questions[0]?.options[0]?.text).toContain('{{media-1}}');
+    expect(questions[0]?.options[1]?.text).not.toContain('{{media');
+  });
+
+  it('memisahkan token gambar dari teks untuk kolom media', () => {
+    expect(splitMediaTokens('<p>Lihat {{media-0}} lalu jawab</p>')).toEqual({
+      text: '<p>Lihat lalu jawab</p>',
+      keys: ['media-0'],
+    });
+    expect(splitMediaTokens('<p>{{media-3}}</p>')).toEqual({ text: '', keys: ['media-3'] });
+  });
+
+  it('mengganti token dengan URL media dan membuang token tanpa berkas', () => {
+    const urls = new Map([['media-0', '/media/sekolah/gambar.png']]);
+    expect(replaceImageTokens('<p>{{media-0}}</p><p>{{media-9}}</p>', urls)).toBe(
+      '<p><img src="/media/sekolah/gambar.png" alt=""></p><p></p>',
+    );
   });
 });
