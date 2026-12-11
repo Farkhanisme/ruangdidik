@@ -224,7 +224,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M8 — P2 Absensi Harian IoT (April–Juni)
 
-- [ ] **T8.1** Migrasi `0010_attendance.sql`: devices, settings, events, daily, corrections, consents, enrollments.
+- [x] **T8.1** Migrasi `0018_attendance.sql`: devices, settings, events, daily, corrections, consents, enrollments.
+  - Status: selesai. Enum `attendance_status/source/result`, `device_mode/status`; tabel `attendance_devices` (secret AES-GCM + key_version), `attendance_settings`, `attendance_events`, `attendance_daily`, `attendance_corrections`, `biometric_consents` (calendar_days sudah ada di 0009). RLS + policy tenant di semua tabel; permission `attendance.read/correct/manage` + `device.manage` untuk school_admin (read juga principal/guru). Tes isolasi 2 tenant (baca + tolak tulis lintas tenant). `face_enrollments` ditunda sampai image pgvector (T8.11).
 - [ ] **T8.2** CRUD perangkat + secret hash + rotasi kunci + status.
 - [ ] **T8.3** `POST /iot/attendance/batch`: verifikasi device key (secret terenkripsi), dedupe `event_uuid`, tanggal dari `captured_at`, mapping QR, prioritas manual>qr>system, `ON CONFLICT` upgrade baris `system`.
 - [ ] **T8.4** Kalender sekolah + zona waktu + job `absent` harian.

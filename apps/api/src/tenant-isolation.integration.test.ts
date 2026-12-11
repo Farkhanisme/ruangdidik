@@ -51,6 +51,29 @@ beforeAll(async () => {
     )
   ).rows[0].id;
 
+  const studentA = (
+    await owner.query(
+      "insert into students (school_id, user_id, full_name, qr_token) values ($1, $2, 'Siswa A', $3) returning id",
+      [tenantA, userA, `qr-a-${SUFFIX}`],
+    )
+  ).rows[0].id;
+  const studentB = (
+    await owner.query(
+      "insert into students (school_id, user_id, full_name, qr_token) values ($1, $2, 'Siswa B', $3) returning id",
+      [tenantB, userB, `qr-b-${SUFFIX}`],
+    )
+  ).rows[0].id;
+  await owner.query(
+    `insert into attendance_devices (school_id, serial, name, secret_ciphertext)
+     values ($1, $2, 'Gerbang A', 'x'), ($3, $4, 'Gerbang B', 'y')`,
+    [tenantA, `dev-a-${SUFFIX}`, tenantB, `dev-b-${SUFFIX}`],
+  );
+  await owner.query(
+    `insert into attendance_daily (school_id, student_id, attendance_date, status, source)
+     values ($1, $2, '2027-01-04', 'present', 'qr'), ($3, $4, '2027-01-04', 'present', 'qr')`,
+    [tenantA, studentA, tenantB, studentB],
+  );
+
   await owner.query(
     `insert into sessions (school_id, user_id, refresh_token_hash, expires_at)
      values ($1, $2, $3, ${expiring}), ($4, $5, $6, ${expiring})`,
@@ -83,6 +106,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   const ids = [[tenantA, tenantB]];
+  await owner.query('delete from attendance_corrections where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from attendance_events where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from attendance_daily where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from attendance_devices where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from attendance_settings where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from biometric_consents where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from students where school_id = any($1::uuid[])', ids);
   await owner.query('delete from credential_issuances where school_id = any($1::uuid[])', ids);
   await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
   await owner.query('delete from assignments where school_id = any($1::uuid[])', ids);
@@ -156,6 +186,25 @@ describe('isolasi tenant (RLS)', () => {
         client.query(
           "insert into outbox_events (school_id, type, payload) values ($1, 'x', '{}')",
           [tenantB],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/i);
+  });
+
+  it('absensi hanya terlihat per tenant dan menolak tulis lintas tenant', async () => {
+    const rows = await withTenant(app, tenantA, async (client) => {
+      const devices = await client.query('select name from attendance_devices');
+      const daily = await client.query('select status from attendance_daily');
+      return { devices: devices.rows, daily: daily.rows };
+    });
+    expect(rows.devices).toEqual([{ name: 'Gerbang A' }]);
+    expect(rows.daily).toEqual([{ status: 'present' }]);
+
+    await expect(
+      withTenant(app, tenantA, (client) =>
+        client.query(
+          "insert into attendance_devices (school_id, serial, name, secret_ciphertext) values ($1, $2, 'X', 'z')",
+          [tenantB, `dev-x-${SUFFIX}`],
         ),
       ),
     ).rejects.toThrow(/row-level security/i);
