@@ -308,6 +308,20 @@ export const createStudent = (input: {
   guardians?: { relation: string; fullName: string; phone?: string }[];
 }) => call<CreatedStudent>('/v1/students', { method: 'POST', body: JSON.stringify(input) });
 
+export interface ExportedCredential {
+  studentId: string;
+  fullName: string;
+  nisn: string | null;
+  username: string;
+  temporaryPassword: string;
+}
+
+export const exportStudentCredentials = (classId: string) =>
+  call<{ classId: string; className: string; count: number; rows: ExportedCredential[] }>(
+    '/v1/students/credentials/export',
+    { method: 'POST', body: JSON.stringify({ classId }) },
+  );
+
 /** Kartu QR butuh header Authorization, jadi diunduh sebagai blob. */
 export async function studentQrCard(id: string): Promise<Blob> {
   const res = await sendWithAuth(`/v1/students/${id}/qr-card.pdf`, {});

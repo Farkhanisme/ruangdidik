@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { GraduationCap } from 'lucide-react';
+import { Download, GraduationCap } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -16,6 +25,7 @@ import {
 import {
   ApiError,
   createStudent,
+  exportStudentCredentials,
   importStudents,
   listClasses,
   listStudents,
@@ -25,6 +35,7 @@ import {
   type ImportReport,
   type StudentRow,
 } from './api.js';
+import { downloadCsv } from './lib/csv.js';
 import { selectClass } from './lib/ui.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
@@ -34,6 +45,13 @@ import { toast } from 'sonner';
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
+
+const credentialCsv = (className: string, rows: [string, string, string, string][]) =>
+  downloadCsv(
+    `kredensial-${className.replaceAll(' ', '-')}-${new Date().toISOString().slice(0, 10)}.csv`,
+    ['kelas', 'nama', 'nisn', 'username', 'password'],
+    rows.map(([name, nisn, username, password]) => [className, name, nisn, username, password]),
+  );
 
 const STATUS: Record<string, string> = {
   active: 'Aktif',
@@ -78,9 +96,27 @@ function CredentialList({ student, onClose }: { student: CreatedStudent; onClose
             </p>
           ))}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" onClick={() => navigator.clipboard?.writeText(text)}>
             Salin semua
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              downloadCsv(
+                `kredensial-${student.fullName.replaceAll(' ', '-')}.csv`,
+                ['nama', 'username', 'password'],
+                lines.map((line) => [
+                  line.label,
+                  line.credential.username,
+                  line.credential.temporaryPassword,
+                ]),
+              )
+            }
+          >
+            Unduh CSV
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={onClose}>
             Tutup
@@ -236,8 +272,6 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
   );
 }
 
-const csvCell = (value: string) => `"${value.replaceAll('"', '""')}"`;
-
 function ImportPanel({ onReport }: { onReport: (report: ImportReport) => void }) {
   const [fileName, setFileName] = useState('');
   const [csv, setCsv] = useState('');
@@ -304,25 +338,20 @@ function ImportPanel({ onReport }: { onReport: (report: ImportReport) => void })
 function ImportResult({ report, onClose }: { report: ImportReport; onClose: () => void }) {
   const created = report.rows.filter((row) => row.status === 'ok');
   const download = () => {
-    const lines = ['nama,username,password,username_wali,password_wali'];
-    for (const row of created) {
-      const guardian = row.guardianCredentials?.[0];
-      lines.push(
-        [
-          csvCell(row.name ?? ''),
-          csvCell(row.username ?? ''),
-          csvCell(row.temporaryPassword ?? ''),
-          csvCell(guardian?.username ?? ''),
-          csvCell(guardian?.temporaryPassword ?? ''),
-        ].join(','),
-      );
-    }
-    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'kredensial-import.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      'kredensial-import.csv',
+      ['nama', 'username', 'password', 'username_wali', 'password_wali'],
+      created.map((row) => {
+        const guardian = row.guardianCredentials?.[0];
+        return [
+          row.name ?? '',
+          row.username ?? '',
+          row.temporaryPassword ?? '',
+          guardian?.username ?? '',
+          guardian?.temporaryPassword ?? '',
+        ];
+      }),
+    );
   };
 
   return (
@@ -385,6 +414,10 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
   const [error, setError] = useState('');
   const [created, setCreated] = useState<CreatedStudent | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportClassId, setExportClassId] = useState('');
+  const [exportBusy, setExportBusy] = useState(false);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -400,6 +433,45 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const openExport = async () => {
+    setExportOpen(true);
+    if (classes.length === 0) {
+      try {
+        setClasses(await listClasses());
+      } catch (err) {
+        setError(errorText(err));
+      }
+    }
+  };
+
+  const submitExport = async () => {
+    const target = classes.find((option) => option.id === exportClassId);
+    if (!target) return;
+    setExportBusy(true);
+    setError('');
+    try {
+      const result = await exportStudentCredentials(target.id);
+      credentialCsv(
+        target.name,
+        result.rows.map((row) => [
+          row.fullName,
+          row.nisn ?? '',
+          row.username,
+          row.temporaryPassword,
+        ]),
+      );
+      toast.success(
+        `${result.count} kredensial ${target.name} diunduh; password lama tidak berlaku`,
+      );
+      setExportOpen(false);
+      setExportClassId('');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setExportBusy(false);
+    }
+  };
 
   const openCard = async (row: StudentRow) => {
     try {
@@ -438,6 +510,11 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
               <Button type="button" variant="outline" onClick={() => void load()}>
                 Muat ulang
               </Button>
+              {canManage && (
+                <Button type="button" variant="outline" onClick={() => void openExport()}>
+                  <Download /> Unduh kredensial
+                </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent>
@@ -500,6 +577,47 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
             </Table>
           </CardContent>
         </Card>
+
+        <AlertDialog open={exportOpen} onOpenChange={setExportOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Unduh kredensial kelas?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Password seluruh siswa aktif di kelas ini akan <strong>direset</strong>, semua sesi
+                mereka dicabut, dan CSV hanya bisa diunduh sekali. Siswa yang sedang login harus
+                masuk ulang dengan password baru.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="grid gap-1.5">
+              <label htmlFor="export-class" className="text-xs font-semibold text-muted-foreground">
+                Kelas
+              </label>
+              <select
+                id="export-class"
+                className={selectClass}
+                value={exportClassId}
+                onChange={(event) => setExportClassId(event.target.value)}
+              >
+                <option value="">Pilih kelas</option>
+                {classes.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name} · {option.academic_year_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Batal</AlertDialogCancel>
+              <Button
+                type="button"
+                disabled={!exportClassId || exportBusy}
+                onClick={() => void submitExport()}
+              >
+                {exportBusy ? 'Mereset…' : 'Reset & unduh'}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </section>
       {canManage && (
         <aside className="grid min-w-0 gap-4">

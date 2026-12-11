@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import { downloadCsv } from './lib/csv.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
@@ -159,6 +160,20 @@ function CredentialBanner({
             }
           >
             Salin
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              downloadCsv(
+                `kredensial-${credential.username}.csv`,
+                ['nama', 'username', 'password'],
+                [[title, credential.username, credential.temporaryPassword]],
+              )
+            }
+          >
+            Unduh CSV
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={onClose}>
             Tutup

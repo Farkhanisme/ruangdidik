@@ -39,6 +39,7 @@ import { ExamsPage } from './ExamsPage.js';
 import { QuestionsPage } from './QuestionsPage.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
+import { downloadCsv } from './lib/csv.js';
 import {
   ApiError,
   addSubRole,
@@ -99,6 +100,20 @@ function CredentialCard({ credential, onClose }: { credential: CreatedUser; onCl
         <div className="flex gap-2">
           <Button type="button" size="sm" onClick={copy}>
             Salin
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              downloadCsv(
+                `kredensial-${credential.username}.csv`,
+                ['nama', 'username', 'password'],
+                [[credential.fullName, credential.username, credential.temporaryPassword]],
+              )
+            }
+          >
+            Unduh CSV
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={onClose}>
             Tutup

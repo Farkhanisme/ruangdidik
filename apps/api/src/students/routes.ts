@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { clientIp } from '../app.js';
 import { writeAudit } from '../audit.js';
 import { requireAuth } from '../auth/guard.js';
+import { hashPassword } from '../auth/password.js';
 import { withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
+import { generatePassword } from '../identity/credentials.js';
 import type { Can } from '../rbac/can.js';
 import { parseCsv, rowToSpec } from './csv.js';
 import { buildQrCard } from './qr-card.js';
@@ -16,6 +18,10 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Batas per request: Argon2 per akun + timeout proxy 100 detik. */
 const MAX_IMPORT_ROWS = 200;
+/** Satu kelas normalnya < 40 siswa; batas ini menjaga waktu hash Argon2. */
+const MAX_EXPORT_ROWS = 60;
+
+const exportCredentialsBody = z.object({ classId: z.string().regex(UUID) });
 
 const guardianInput = z
   .object({
@@ -352,5 +358,103 @@ export function registerStudentRoutes(app: FastifyInstance, deps: StudentDeps): 
     });
 
     return reply.send({ data: result });
+  });
+
+  app.post('/v1/students/credentials/export', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'user.reset_password');
+    const body = exportCredentialsBody.safeParse(request.body);
+    if (!body.success) {
+      throw new DomainError('VALIDATION_ERROR', 'classId wajib diisi', 400);
+    }
+    const requestMeta = meta(request);
+
+    const result = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows: classes } = await client.query<{ id: string; name: string }>(
+        'select id, name from classes where id = $1',
+        [body.data.classId],
+      );
+      const targetClass = classes[0];
+      if (!targetClass) {
+        throw new DomainError('CLASS_NOT_FOUND', 'Kelas tidak ditemukan', 404);
+      }
+
+      const { rows: students } = await client.query<{
+        id: string;
+        full_name: string;
+        nisn: string | null;
+        user_id: string;
+        username: string;
+      }>(
+        `select st.id, st.full_name, st.nisn, u.id as user_id, u.username
+             from students st
+             join users u on u.id = st.user_id
+             join student_enrollments e on e.student_id = st.id
+            where e.class_id = $1 and e.status = 'active'
+            order by st.full_name`,
+        [targetClass.id],
+      );
+      if (students.length === 0) {
+        throw new DomainError('CLASS_EMPTY', 'Belum ada siswa aktif di kelas ini', 409);
+      }
+      if (students.length > MAX_EXPORT_ROWS) {
+        throw new DomainError(
+          'TOO_MANY_ROWS',
+          `Maksimal ${MAX_EXPORT_ROWS} siswa per unduhan; pilih kelas lain`,
+          400,
+        );
+      }
+
+      const exported: {
+        studentId: string;
+        fullName: string;
+        nisn: string | null;
+        username: string;
+        temporaryPassword: string;
+      }[] = [];
+
+      for (const student of students) {
+        const temporaryPassword = generatePassword();
+        await client.query(
+          `update users
+                set password_hash = $1, must_change_password = true,
+                    failed_attempts = 0, locked_until = null
+              where id = $2`,
+          [await hashPassword(temporaryPassword), student.user_id],
+        );
+        await client.query(
+          `insert into credential_issuances
+               (school_id, user_id, role, username, issued_by, delivered_via)
+             values ($1, $2, 'student', $3, $4, 'ui_once')`,
+          [request.auth.schoolId, student.user_id, student.username, actor.userId],
+        );
+        exported.push({
+          studentId: student.id,
+          fullName: student.full_name,
+          nisn: student.nisn,
+          username: student.username,
+          temporaryPassword,
+        });
+      }
+
+      await client.query(
+        `update sessions set revoked_at = now()
+            where user_id = any($1::uuid[]) and revoked_at is null`,
+        [students.map((student) => student.user_id)],
+      );
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'student.credentials_exported',
+        entityType: 'class',
+        entityId: targetClass.id,
+        after: { className: targetClass.name, count: exported.length },
+        ...requestMeta,
+      });
+
+      return { classId: targetClass.id, className: targetClass.name, rows: exported };
+    });
+
+    reply.header('Cache-Control', 'no-store');
+    return reply.send({ data: { ...result, count: result.rows.length } });
   });
 }
