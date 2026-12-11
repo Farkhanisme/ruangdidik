@@ -386,7 +386,9 @@ Konfigurasi rclone ada di `/root/.config/rclone/rclone.conf` (mode 600). Kuota g
 
 ## 8. Monitoring minimal
 
-Tidak ada Grafana/Prometheus. Satu timer `simos-health.timer` (15 menit) sudah mencakup: container sehat, disk 85% (peringatan) dan 92% (gagal), SMART HDD, jumlah connector tunnel, `/health` publik, umur backup lokal, keberadaan dump < 26 jam di R2, kegagalan `simos-backup.service`, arsip WAL. Kegagalan juga terlihat di `systemctl --failed` dan `journalctl -u simos-health`.
+Tidak ada Grafana/Prometheus. Satu timer `simos-health.timer` (15 menit) sudah mencakup: container sehat, disk 85% (peringatan) dan 92% (gagal), SMART HDD, jumlah connector tunnel, `/health` publik, umur backup lokal, keberadaan dump < 26 jam di R2, kegagalan `simos-backup.service`, arsip WAL, **error 5xx ≥ 2%** (minimal 50 request/5 menit), **latensi p95 ≥ 2 detik** (peringatan), dan **outbox** (gagal bila > 1.000 baris atau tertua > 30 menit; peringatan > 10 menit). Kegagalan juga terlihat di `systemctl --failed` dan `journalctl -u simos-health`.
+
+Metrik proses dibaca dari `http://127.0.0.1:3000/metrics` (JSON, hanya loopback/jaringan Docker internal; port API tidak terbuka publik, jendela 5 menit: jumlah request, 5xx, p95, rata-rata, total per kelas status). Dashboard admin platform memakai `GET /v1/platform/metrics` (di balik Access): uptime, RSS, request 5xx/p95, sesi aktif, outbox, jumlah sekolah/siswa/pengguna/ujian. Fungsi `platform_metrics()` (migrasi `0017`) menghitung lintas tenant tanpa membuka RLS ke `app_rw`.
 
 Alert yang **belum** tercakup dan masih mengandalkan manusia: suhu CPU, UPS (belum ada), status domain/NS, dan sertifikat apex Jagoan.
 

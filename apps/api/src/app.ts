@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { DomainError } from './errors.js';
 import { registerHealth, type HealthDeps } from './health.js';
+import { isInternal, metrics } from './metrics.js';
 
 /**
  * Cloudflare menimpa `CF-Connecting-IP` di edge, jadi nilainya adalah IP klien asli.
@@ -39,6 +40,21 @@ export function buildApp(deps: HealthDeps): FastifyInstance {
 
   app.addHook('onSend', async (request, reply) => {
     reply.header('x-request-id', request.id);
+  });
+
+  app.addHook('onResponse', async (_request, reply) => {
+    metrics.observe(reply.statusCode, reply.elapsedTime);
+  });
+
+  // Hanya loopback: dibaca timer systemd di host, tidak lewat Caddy/Cloudflare.
+  app.get('/metrics', async (request, reply) => {
+    if (!isInternal(request.ip)) {
+      return reply
+        .status(403)
+        .send({ error: { code: 'FORBIDDEN', message: 'Hanya jaringan internal' } });
+    }
+    reply.header('cache-control', 'no-store');
+    return reply.send(metrics.snapshot());
   });
 
   app.setNotFoundHandler((request, reply) =>

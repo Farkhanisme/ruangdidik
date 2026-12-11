@@ -548,3 +548,36 @@ describe('onboarding admin sekolah', () => {
     expect(unknown.json().error.code).toBe('SCHOOL_NOT_FOUND');
   });
 });
+
+describe('metrik platform', () => {
+  it('menyajikan metrik proses dan basis data hanya untuk admin platform', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/metrics',
+      headers: { ...bearer(await platformToken()), ...accessHeader },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    const data = res.json().data;
+    expect(data.process.requests.total).toBeGreaterThan(0);
+    expect(data.database).toMatchObject({
+      outboxPending: expect.any(Number),
+      activeSessions: expect.any(Number),
+      schools: expect.any(Number),
+    });
+
+    const tenant = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/metrics',
+      headers: { ...bearer(tenantToken), ...accessHeader },
+    });
+    expect(tenant.statusCode).toBe(401);
+
+    const noAccess = await app.inject({
+      method: 'GET',
+      url: '/v1/platform/metrics',
+      headers: bearer(await platformToken()),
+    });
+    expect(noAccess.statusCode).toBe(403);
+  });
+});

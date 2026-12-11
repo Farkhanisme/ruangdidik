@@ -74,6 +74,30 @@ if rclone listremotes 2>/dev/null | grep -qx 'r2:'; then
   [ "${offsite:-0}" -gt 0 ] || fail+=("R2 tidak punya dump < 26 jam")
 fi
 
+# 10. Metrik proses API (loopback): error 5xx dan latensi 5 menit terakhir.
+api_metrics=$(curl -fsS -m 10 http://127.0.0.1:3000/metrics 2>/dev/null || true)
+if [ -n "$api_metrics" ]; then
+  stats=$(printf '%s' "$api_metrics" | python3 -c 'import json,sys; w=json.load(sys.stdin)["window"]; print(w["requests"], w["errors5xx"], int(w["p95Ms"]))' 2>/dev/null || true)
+  read -r m_req m_err m_p95 <<< "$stats"
+  m_req=${m_req:-0}
+  m_err=${m_err:-0}
+  m_p95=${m_p95:-0}
+  if [ "$m_req" -ge 50 ] && [ "$m_err" -gt 0 ] && [ $((m_err * 100 / m_req)) -ge 2 ]; then
+    fail+=("error 5xx $((m_err * 100 / m_req))% ($m_err/$m_req)")
+  fi
+  [ "$m_p95" -ge 2000 ] && warn+=("latensi p95 ${m_p95}ms")
+fi
+
+# 11. Outbox menumpuk: worker belum ada, jadi antrean panjang = ada efek samping tertunda.
+pending=$(psql_q "select count(*) from outbox_events where status = 'pending'")
+oldest=$(psql_q "select coalesce(extract(epoch from now() - min(created_at))::bigint, 0) from outbox_events where status = 'pending'")
+if [ -n "$pending" ] && [ "$pending" -gt 1000 ]; then fail+=("outbox pending $pending"); fi
+if [ -n "$oldest" ] && [ "$oldest" -gt 1800 ]; then
+  fail+=("outbox tertua ${oldest}s")
+elif [ -n "$oldest" ] && [ "$oldest" -gt 600 ]; then
+  warn+=("outbox tertua ${oldest}s")
+fi
+
 if [ ${#fail[@]} -gt 0 ] || [ ${#warn[@]} -gt 0 ]; then
   body=$(printf '%s\n' "${fail[@]:-}" "${warn[@]:-}" | grep -v '^$')
   title="SIMOS: ${#fail[@]} gagal, ${#warn[@]} peringatan"

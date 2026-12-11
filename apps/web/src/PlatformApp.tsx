@@ -43,6 +43,7 @@ import {
   changePlatformPassword,
   createSchool,
   forgetPlatform,
+  getPlatformMetrics,
   hasPlatformSession,
   listSchools,
   platformLogin,
@@ -50,6 +51,7 @@ import {
   platformMe,
   setSchoolStatus,
   type Credential,
+  type PlatformMetrics,
   type PlatformUser,
   type School,
 } from './platformApi.js';
@@ -605,6 +607,85 @@ function ChangePassword({ onDone, onLogout }: { onDone: () => void; onLogout: ()
   );
 }
 
+function SystemHealth() {
+  const [data, setData] = useState<PlatformMetrics | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setBusy(true);
+    try {
+      setData(await getPlatformMetrics());
+      setError('');
+    } catch (err) {
+      setError(
+        err instanceof PlatformError ? `${err.message} (${err.code})` : 'Gagal memuat metrik',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const uptime = data
+    ? `${Math.floor(data.process.uptimeSeconds / 3600)}j ${Math.floor((data.process.uptimeSeconds % 3600) / 60)}m`
+    : '—';
+  const outboxAge = data?.database.outboxOldestSeconds
+    ? `${Math.round(data.database.outboxOldestSeconds / 60)} mnt`
+    : '<1 mnt';
+  const window = data?.process.window;
+
+  return (
+    <Card className="mb-4">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+        <CardTitle className="text-base">Kesehatan sistem</CardTitle>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void load()}
+        >
+          {busy ? 'Memuat…' : 'Muat ulang'}
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {error && (
+          <Alert variant="destructive" className="mb-3">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {data && (
+          <div className="grid gap-2 text-sm sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              ['Uptime', uptime],
+              ['Request 5 mnt', String(window?.requests ?? 0)],
+              ['Error 5xx', `${window?.errorRatePct ?? 0}%`],
+              ['p95', `${window?.p95Ms ?? 0} ms`],
+              ['Outbox', `${data.database.outboxPending ?? 0} · ${outboxAge}`],
+              ['Sesi aktif', String(data.database.activeSessions ?? 0)],
+              ['Sekolah', String(data.database.schools ?? 0)],
+              ['Siswa', String(data.database.students ?? 0)],
+              ['Pengguna', String(data.database.users ?? 0)],
+              ['Ujian', String(data.database.exams ?? 0)],
+              ['RSS', `${data.process.memoryRssMb} MB`],
+              ['Total request', String(data.process.requests.total)],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-lg border border-border p-2">
+                <div className="text-xs text-muted-foreground">{label}</div>
+                <div className="font-semibold">{value}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function PlatformApp() {
   const [user, setUser] = useState<PlatformUser | null>(null);
   const [ready, setReady] = useState(false);
@@ -664,6 +745,7 @@ export function PlatformApp() {
           Keluar
         </Button>
       </header>
+      <SystemHealth />
       <SchoolsPage />
     </div>
   );

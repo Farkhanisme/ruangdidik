@@ -120,6 +120,26 @@ export const changePlatformPassword = (currentPassword: string, newPassword: str
 
 export const listSchools = (query: string) => call<School[]>(`/v1/platform/schools?${query}`);
 
+export interface PlatformMetrics {
+  process: {
+    at: string;
+    uptimeSeconds: number;
+    memoryRssMb: number;
+    requests: { total: number; byClass: Record<string, number> };
+    window: {
+      seconds: number;
+      requests: number;
+      errors5xx: number;
+      errorRatePct: number;
+      p95Ms: number;
+      avgMs: number;
+    };
+  };
+  database: Record<string, number>;
+}
+
+export const getPlatformMetrics = () => call<PlatformMetrics>('/v1/platform/metrics');
+
 export const createSchool = (input: {
   code: string;
   name: string;

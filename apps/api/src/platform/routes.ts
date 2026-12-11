@@ -9,6 +9,7 @@ import { formatUsername, generatePassword, usernamePrefix } from '../identity/cr
 import { initSequences, nextSequence } from '../identity/sequence.js';
 import { withPlatform } from '../db.js';
 import { DomainError } from '../errors.js';
+import { metrics } from '../metrics.js';
 import { requirePlatformAccess, type AccessVerifier } from './access.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -149,6 +150,14 @@ async function createSchoolAdmin(
 export function registerPlatformRoutes(app: FastifyInstance, deps: PlatformDeps): void {
   const guard = requirePlatformAuth({ pool: deps.pool, secret: deps.secret });
   const preHandler = [requirePlatformAccess(deps.access), guard];
+
+  app.get('/v1/platform/metrics', { preHandler }, async (_request, reply) => {
+    const { rows } = await deps.pool.query<{ data: Record<string, number> }>(
+      'select platform_metrics() as data',
+    );
+    reply.header('cache-control', 'no-store');
+    return reply.send({ data: { process: metrics.snapshot(), database: rows[0]?.data ?? {} } });
+  });
 
   app.get('/v1/platform/schools', { preHandler }, async (request, reply) => {
     const parsed = listQuery.safeParse(request.query);
