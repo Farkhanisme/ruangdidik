@@ -195,7 +195,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 ## M7 — Hardening + Ujian Nyata (Minggu 10–12)
 
 - [ ] **T7.1** Load test 500 siswa submit bersamaan (k6); perbaiki bottleneck.
-- [ ] **T7.2** Suite keamanan: IDOR antar-siswa, RLS antar-sekolah, rate limit, token.
+- [x] **T7.2** Suite keamanan: IDOR antar-siswa, RLS antar-sekolah, rate limit, token.
+  - Status: selesai. `security.integration.test.ts`: token kosong/rusak/tanda tangan salah/kedaluwarsa/`alg:none` → 401; IDOR siswa (paket, hasil, dan daftar ujian siswa lain → 404/tidak tampil; token sesi peserta lain ditolak 401); batas tenant lewat API (monitor, results, QR per siswa/kelas, export kredensial, pembuatan siswa, daftar siswa/ujian) → 404 atau tidak memuat data sekolah lain. Rate limit login/refresh, pencabutan sesi, dan token platform sudah dicakup `auth.integration.test.ts` + `platform.integration.test.ts`; RLS level DB di `tenant-isolation.integration.test.ts`.
 - [ ] **T7.3** Observability: log, metrik, alert outbox/error; dashboard dasar.
 - [ ] **T7.4** Backup + uji restore; runbook kejadian (WiFi mati, server down).
 - [ ] **T7.5** Import data nyata: kelas, siswa, akun, kartu QR.
