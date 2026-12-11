@@ -313,6 +313,51 @@ describe('API peserta', () => {
     expect(stored.rows[0].status).toBe('started');
     expect(stored.rows[0].session_token_hash).not.toBe(data.sessionToken);
     expect(stored.rows[0].session_token_hash).toHaveLength(64);
+
+    // Autosave: simpan sebagian jawaban tanpa mengumpulkan ujian.
+    const autosave = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/answers`,
+      headers: bearer(studentToken),
+      payload: {
+        sessionToken: data.sessionToken,
+        answers: [{ questionId, selectedOptionId: correctOptionId, clientRevision: 1 }],
+      },
+    });
+    expect(autosave.statusCode).toBe(200);
+    expect(autosave.json().data).toMatchObject({ accepted: 1, alreadySubmitted: false });
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/answers`,
+      headers: bearer(studentToken),
+      payload: {
+        sessionToken: data.sessionToken,
+        answers: [{ questionId, selectedOptionId: correctOptionId, clientRevision: 1 }],
+      },
+    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().data.accepted).toBe(1);
+
+    const wrongToken = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${publishedExamId}/answers`,
+      headers: bearer(studentToken),
+      payload: {
+        sessionToken: 'token-yang-salah-dan-cukup-panjang',
+        answers: [],
+      },
+    });
+    expect(wrongToken.statusCode).toBe(401);
+
+    const saved = await owner.query(
+      `select selected_option_id, last_seen_at from exam_answers a
+         join exam_participants ep on ep.id = a.participant_id
+        where ep.id = $1`,
+      [participantId],
+    );
+    expect(saved.rows[0].selected_option_id).toBe(correctOptionId);
+    expect(saved.rows[0].last_seen_at).not.toBeNull();
   });
 
   it('menolak non-siswa dan ujian yang sudah dikumpulkan', async () => {

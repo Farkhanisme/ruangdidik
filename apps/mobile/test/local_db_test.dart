@@ -113,4 +113,36 @@ void main() {
     await second.close();
     await dir.delete(recursive: true);
   });
+
+  test(
+    'outbox jawaban bisa diambil dan ack tidak menghapus revisi baru',
+    () async {
+      await db.saveAnswer(
+        examId: 'e1',
+        questionId: 'q1',
+        optionId: 'a',
+        isFlagged: false,
+      );
+      final first = (await db.pendingAnswers('e1')).single;
+      expect(first.revision, 1);
+      expect(first.payload['selectedOptionId'], 'a');
+
+      await db.saveAnswer(
+        examId: 'e1',
+        questionId: 'q1',
+        optionId: 'b',
+        isFlagged: true,
+      );
+      await db.markAnswersSent([first.id]);
+
+      final pending = await db.pendingAnswers('e1');
+      expect(pending, hasLength(1));
+      expect(pending.single.revision, 2);
+      expect(pending.single.payload['selectedOptionId'], 'b');
+
+      await db.markAnswersSent([pending.single.id]);
+      expect(await db.pendingAnswers('e1'), isEmpty);
+      expect(await db.pendingCount('e1'), 0);
+    },
+  );
 }

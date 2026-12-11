@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { withTenant } from '../db.js';
 import { writeAudit } from '../audit.js';
@@ -78,21 +78,24 @@ const eventsBody = z.object({
     .max(50),
 });
 
+const answerSchema = z.object({
+  // Validasi kepemilikan id dilakukan terhadap paket, bukan format UUID.
+  questionId: z.string().min(1).max(64),
+  selectedOptionId: z.string().min(1).max(64).nullable().optional(),
+  isFlagged: z.boolean().default(false),
+  clientRevision: z.number().int().min(1).default(1),
+  clientUpdatedAt: z.string().datetime({ offset: true }).optional(),
+});
+
 const submitBody = z.object({
   sessionToken: z.string().min(20).max(200),
   reason: z.enum(['manual', 'timeout', 'forced']).default('manual'),
-  answers: z
-    .array(
-      z.object({
-        // Validasi kepemilikan id dilakukan terhadap paket, bukan format UUID.
-        questionId: z.string().min(1).max(64),
-        selectedOptionId: z.string().min(1).max(64).nullable().optional(),
-        isFlagged: z.boolean().default(false),
-        clientRevision: z.number().int().min(1).default(1),
-        clientUpdatedAt: z.string().datetime({ offset: true }).optional(),
-      }),
-    )
-    .max(500),
+  answers: z.array(answerSchema).max(500),
+});
+
+const autosaveBody = z.object({
+  sessionToken: z.string().min(20).max(200),
+  answers: z.array(answerSchema).max(500),
 });
 
 const BASE_SELECT = `
@@ -106,6 +109,68 @@ const BASE_SELECT = `
     join subjects s on s.id = e.subject_id
     left join exam_package_versions v on v.id = ep.package_version_id
    where ep.student_id = $1`;
+
+type AnswerInput = z.infer<typeof answerSchema>;
+
+/** Buang jawaban duplikat per soal dan pastikan opsi memang milik soal itu. */
+function validateAnswers(
+  payload: PackagePayload,
+  answers: AnswerInput[],
+): Map<string, AnswerInput> {
+  const questions = new Map(payload.questions.map((question) => [question.id, question]));
+  const latest = new Map<string, AnswerInput>();
+  for (const answer of answers) {
+    const question = questions.get(answer.questionId);
+    if (!question) {
+      throw new DomainError('UNKNOWN_QUESTION', 'Soal tidak ada di paket ujian', 400);
+    }
+    if (
+      answer.selectedOptionId &&
+      !question.options.some((option) => option.id === answer.selectedOptionId)
+    ) {
+      throw new DomainError('INVALID_OPTION', 'Opsi bukan milik soal tersebut', 400);
+    }
+    latest.set(answer.questionId, answer);
+  }
+  return latest;
+}
+
+async function saveAnswers(
+  client: PoolClient,
+  schoolId: string,
+  participantId: string,
+  latest: Map<string, AnswerInput>,
+  late: boolean,
+): Promise<void> {
+  if (latest.size === 0) return;
+  const answers = [...latest.values()];
+  await client.query(
+    `insert into exam_answers
+         (school_id, participant_id, question_id, selected_option_id, client_revision,
+          is_flagged, client_updated_at, is_late)
+       select $1, $2, x.question_id, x.selected_option_id, x.client_revision,
+              x.is_flagged, x.client_updated_at, $3
+         from unnest($4::uuid[], $5::uuid[], $6::int[], $7::boolean[], $8::timestamptz[])
+           as x(question_id, selected_option_id, client_revision, is_flagged, client_updated_at)
+       on conflict (school_id, participant_id, question_id) do update
+         set selected_option_id = excluded.selected_option_id,
+             client_revision = greatest(exam_answers.client_revision, excluded.client_revision),
+             is_flagged = excluded.is_flagged,
+             client_updated_at = excluded.client_updated_at,
+             server_received_at = now(),
+             is_late = exam_answers.is_late or excluded.is_late`,
+    [
+      schoolId,
+      participantId,
+      late,
+      answers.map((answer) => answer.questionId),
+      answers.map((answer) => answer.selectedOptionId ?? null),
+      answers.map((answer) => answer.clientRevision),
+      answers.map((answer) => answer.isFlagged),
+      answers.map((answer) => answer.clientUpdatedAt ?? null),
+    ],
+  );
+}
 
 export function registerParticipantRoutes(app: FastifyInstance, deps: ParticipantDeps): void {
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
@@ -387,6 +452,73 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
     return reply.status(201).send({ data: result });
   });
 
+  app.post('/v1/participant/exams/:id/answers', { preHandler: guard }, async (request, reply) => {
+    const params = request.params as { id?: string };
+    if (!params.id || !UUID.test(params.id)) {
+      throw new DomainError('VALIDATION_ERROR', 'Id ujian tidak valid', 400);
+    }
+    const parsed = autosaveBody.safeParse(request.body);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Data jawaban tidak valid', 400);
+    }
+    const studentId = await studentIdOf(deps.pool, request.auth.schoolId, request.auth.userId);
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query<{
+        id: string;
+        status: string;
+        server_deadline_at: string | null;
+        session_token_hash: string | null;
+        scheduled_end_at: string;
+        answer_key: PackagePayload | null;
+      }>(
+        `select ep.id, ep.status, ep.server_deadline_at, ep.session_token_hash,
+                e.scheduled_end_at, v.answer_key
+           from exam_participants ep
+           join exams e on e.id = ep.exam_id
+           left join exam_package_versions v on v.id = ep.package_version_id
+          where ep.exam_id = $1 and ep.student_id = $2`,
+        [params.id, studentId],
+      );
+      const participant = rows[0];
+      if (!participant) {
+        throw new DomainError('PARTICIPANT_NOT_FOUND', 'Ujian tidak ditemukan untuk akun ini', 404);
+      }
+      if (participant.status === 'submitted') {
+        return { accepted: 0, alreadySubmitted: true, late: false };
+      }
+      if (participant.status === 'void' || participant.status === 'expired') {
+        throw new DomainError(
+          'PARTICIPANT_INACTIVE',
+          'Status peserta tidak mengizinkan simpan',
+          409,
+        );
+      }
+      if (
+        !participant.session_token_hash ||
+        participant.session_token_hash !== sha256(parsed.data.sessionToken)
+      ) {
+        throw new DomainError('INVALID_SESSION', 'Token sesi ujian tidak valid', 401);
+      }
+      if (!participant.answer_key) {
+        throw new DomainError('PACKAGE_MISSING', 'Paket ujian tidak tersedia', 409);
+      }
+
+      const latest = validateAnswers(participant.answer_key, parsed.data.answers);
+      const deadline = participant.server_deadline_at
+        ? new Date(participant.server_deadline_at)
+        : new Date(participant.scheduled_end_at);
+      const late = new Date() > deadline;
+      await saveAnswers(client, request.auth.schoolId, participant.id, latest, late);
+      await client.query('update exam_participants set last_seen_at = now() where id = $1', [
+        participant.id,
+      ]);
+      return { accepted: latest.size, alreadySubmitted: false, late };
+    });
+
+    return reply.send({ data: { ...data, serverNow: new Date().toISOString() } });
+  });
+
   app.post('/v1/participant/exams/:id/submit', { preHandler: guard }, async (request, reply) => {
     const params = request.params as { id?: string };
     if (!params.id || !UUID.test(params.id)) {
@@ -457,21 +589,7 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
       }
 
       const payload = participant.answer_key;
-      const questions = new Map(payload.questions.map((question) => [question.id, question]));
-      const latest = new Map<string, (typeof parsed.data.answers)[number]>();
-      for (const answer of parsed.data.answers) {
-        const question = questions.get(answer.questionId);
-        if (!question) {
-          throw new DomainError('UNKNOWN_QUESTION', 'Soal tidak ada di paket ujian', 400);
-        }
-        if (
-          answer.selectedOptionId &&
-          !question.options.some((option) => option.id === answer.selectedOptionId)
-        ) {
-          throw new DomainError('INVALID_OPTION', 'Opsi bukan milik soal tersebut', 400);
-        }
-        latest.set(answer.questionId, answer);
-      }
+      const latest = validateAnswers(payload, parsed.data.answers);
 
       const now = new Date();
       const deadline = participant.server_deadline_at
@@ -479,37 +597,7 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
         : new Date(participant.scheduled_end_at);
       const late = now > deadline;
 
-      // Satu upsert untuk semua jawaban: 50 soal × 500 siswa membuat round-trip
-      // per baris menjadi bottleneck saat submit serentak.
-      if (latest.size > 0) {
-        const answersToSave = [...latest.values()];
-        await client.query(
-          `insert into exam_answers
-               (school_id, participant_id, question_id, selected_option_id, client_revision,
-                is_flagged, client_updated_at, is_late)
-             select $1, $2, x.question_id, x.selected_option_id, x.client_revision,
-                    x.is_flagged, x.client_updated_at, $3
-               from unnest($4::uuid[], $5::uuid[], $6::int[], $7::boolean[], $8::timestamptz[])
-                 as x(question_id, selected_option_id, client_revision, is_flagged, client_updated_at)
-             on conflict (school_id, participant_id, question_id) do update
-               set selected_option_id = excluded.selected_option_id,
-                   client_revision = greatest(exam_answers.client_revision, excluded.client_revision),
-                   is_flagged = excluded.is_flagged,
-                   client_updated_at = excluded.client_updated_at,
-                   server_received_at = now(),
-                   is_late = exam_answers.is_late or excluded.is_late`,
-          [
-            request.auth.schoolId,
-            participant.id,
-            late,
-            answersToSave.map((answer) => answer.questionId),
-            answersToSave.map((answer) => answer.selectedOptionId ?? null),
-            answersToSave.map((answer) => answer.clientRevision),
-            answersToSave.map((answer) => answer.isFlagged),
-            answersToSave.map((answer) => answer.clientUpdatedAt ?? null),
-          ],
-        );
-      }
+      await saveAnswers(client, request.auth.schoolId, participant.id, latest, late);
 
       const released = isResultReleased({
         policy: participant.result_release,

@@ -239,6 +239,7 @@ describe('monitor ujian', () => {
       flagged: 1,
       integrityFlags: 2,
       status: 'started',
+      lastSeenAt: null,
     });
   });
 

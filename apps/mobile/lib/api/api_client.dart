@@ -179,6 +179,20 @@ class ApiClient {
     );
   }
 
+  /// Autosave sebagian jawaban tanpa mengumpulkan ujian.
+  Future<int> saveAnswers({
+    required String examId,
+    required String sessionToken,
+    required List<Map<String, dynamic>> answers,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/v1/participant/exams/$examId/answers',
+      body: {'sessionToken': sessionToken, 'answers': answers},
+    );
+    return (data['accepted'] as num?)?.toInt() ?? 0;
+  }
+
   Future<SubmitResult> submitExam({
     required String examId,
     required String sessionToken,

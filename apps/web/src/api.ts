@@ -582,6 +582,7 @@ export interface MonitorParticipant {
   startedAt: string | null;
   submittedAt: string | null;
   serverDeadlineAt: string | null;
+  lastSeenAt: string | null;
   score: number | null;
   answered: number;
   flagged: number;

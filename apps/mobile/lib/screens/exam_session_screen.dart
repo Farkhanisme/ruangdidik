@@ -42,6 +42,8 @@ class ExamSessionScreen extends StatefulWidget {
 class _ExamSessionScreenState extends State<ExamSessionScreen>
     with WidgetsBindingObserver {
   late final Timer _ticker;
+  Timer? _syncTimer;
+  bool _syncing = false;
   late final DateTime _deadline;
   Duration _remaining = Duration.zero;
   bool _submitting = false;
@@ -67,6 +69,10 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
     _baselineServer = serverNowAt(DateTime.now(), widget.clockOffset);
     _tick();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+    _syncTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => unawaited(_flushAnswers()),
+    );
     _loadPackage();
     _integrityChannel.setMethodCallHandler((call) async {
       if (call.method == 'screenshot') {
@@ -142,6 +148,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
+      unawaited(_flushAnswers());
       unawaited(_queueEvent('app_background'));
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_queueEvent('app_foreground'));
@@ -229,6 +236,40 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
     }
   }
 
+  /// Kirim outbox jawaban tiap 10 detik agar monitor pengawas bergerak dan
+  /// jawaban tidak hilang bila perangkat rusak. Offline: biarkan di antrean.
+  Future<void> _flushAnswers() async {
+    if (_syncing || _submitting || _expired) return;
+    final pending = await localDb.pendingAnswers(widget.exam.examId);
+    if (pending.isEmpty) return;
+    _syncing = true;
+    try {
+      await widget.api.saveAnswers(
+        examId: widget.exam.examId,
+        sessionToken: widget.session.sessionToken,
+        answers: pending
+            .map(
+              (row) => <String, dynamic>{
+                'questionId': row.questionId,
+                'selectedOptionId': row.payload['selectedOptionId'],
+                'isFlagged': row.payload['isFlagged'] == true,
+                'clientRevision': row.revision,
+                if (row.payload['clientUpdatedAt'] != null)
+                  'clientUpdatedAt': row.payload['clientUpdatedAt'],
+              },
+            )
+            .toList(growable: false),
+      );
+      await localDb.markAnswersSent(pending.map((row) => row.id).toList());
+      final count = await localDb.pendingCount(widget.exam.examId);
+      if (mounted) setState(() => _pending = count);
+    } on ApiException {
+      // Offline atau sesi belum siap: outbox tetap, coba lagi pada timer berikut.
+    } finally {
+      _syncing = false;
+    }
+  }
+
   Future<void> _queueEvent(String type, [Map<String, dynamic>? meta]) async {
     final uuid = uuidV4();
     final occurredAt = DateTime.now().toUtc().toIso8601String();
@@ -296,6 +337,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
   @override
   void dispose() {
     _ticker.cancel();
+    _syncTimer?.cancel();
     _monotonic.stop();
     WidgetsBinding.instance.removeObserver(this);
     _integrityChannel.setMethodCallHandler(null);

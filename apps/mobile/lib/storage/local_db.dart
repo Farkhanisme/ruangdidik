@@ -39,6 +39,21 @@ class LocalAnswer {
   final String updatedAt;
 }
 
+/// Satu baris outbox jawaban; `id` dipakai agar ack tidak menghapus revisi baru.
+class LocalPendingAnswer {
+  const LocalPendingAnswer({
+    required this.id,
+    required this.questionId,
+    required this.revision,
+    required this.payload,
+  });
+
+  final int id;
+  final String questionId;
+  final int revision;
+  final Map<String, dynamic> payload;
+}
+
 /// Jawaban lokal + outbox. Satu baris outbox per soal (status terbaru),
 /// sehingga autosave berulang tidak menumpuk antrean.
 class LocalDb {
@@ -189,6 +204,40 @@ class LocalDb {
       [examId],
     );
     return (result.first['total'] as int?) ?? 0;
+  }
+
+  Future<List<LocalPendingAnswer>> pendingAnswers(
+    String examId, {
+    int limit = 50,
+  }) async {
+    final db = await _db;
+    final rows = await db.query(
+      'outbox',
+      where: 'exam_id = ?',
+      whereArgs: [examId],
+      orderBy: 'id',
+      limit: limit,
+    );
+    return rows
+        .map((row) {
+          final payload =
+              jsonDecode(row['payload'] as String) as Map<String, dynamic>;
+          return LocalPendingAnswer(
+            id: row['id'] as int,
+            questionId: row['question_id'] as String,
+            revision: (payload['revision'] as num?)?.toInt() ?? 1,
+            payload: payload,
+          );
+        })
+        .toList(growable: false);
+  }
+
+  /// Hapus hanya baris yang dikirim; revisi yang lebih baru punya id lain.
+  Future<void> markAnswersSent(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final db = await _db;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    await db.delete('outbox', where: 'id in ($placeholders)', whereArgs: ids);
   }
 
   Future<bool> queueEvent({

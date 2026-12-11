@@ -111,6 +111,12 @@ export function ExamResultsDialog({
     else void loadMonitor();
   }, [tab, loadResults, loadMonitor]);
 
+  useEffect(() => {
+    if (tab !== 'monitor') return;
+    const timer = setInterval(() => void loadMonitor(), 10_000);
+    return () => clearInterval(timer);
+  }, [tab, loadMonitor]);
+
   const release = async () => {
     setBusy(true);
     try {
@@ -298,7 +304,7 @@ export function ExamResultsDialog({
               ))}
               {results.rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-muted-foreground">
+                  <TableCell colSpan={8} className="text-muted-foreground">
                     Belum ada peserta.
                   </TableCell>
                 </TableRow>
@@ -316,7 +322,7 @@ export function ExamResultsDialog({
             <StatusBadge tone="success">Selesai {monitor.summary.submitted}</StatusBadge>
             <StatusBadge tone="danger">Flag {monitor.summary.flags}</StatusBadge>
             <span className="text-xs text-muted-foreground">
-              Server: {formatDate(monitor.serverNow)}
+              Server: {formatDate(monitor.serverNow)} · diperbarui otomatis tiap 10 dtk
             </span>
           </div>
 
@@ -328,6 +334,7 @@ export function ExamResultsDialog({
                 <TableHead>Progress</TableHead>
                 <TableHead>Ragu</TableHead>
                 <TableHead>Flag</TableHead>
+                <TableHead>Terakhir terlihat</TableHead>
                 <TableHead>Batas waktu</TableHead>
                 <TableHead />
               </TableRow>
@@ -349,6 +356,7 @@ export function ExamResultsDialog({
                   <TableCell>{row.answered} soal</TableCell>
                   <TableCell>{row.flagged}</TableCell>
                   <TableCell>{row.integrityFlags}</TableCell>
+                  <TableCell className="text-xs">{formatDate(row.lastSeenAt)}</TableCell>
                   <TableCell className="text-xs">{formatDate(row.serverDeadlineAt)}</TableCell>
                   <TableCell>
                     {canManage && row.status === 'started' && (
@@ -379,7 +387,7 @@ export function ExamResultsDialog({
               ))}
               {monitor.participants.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-muted-foreground">
+                  <TableCell colSpan={8} className="text-muted-foreground">
                     Belum ada peserta.
                   </TableCell>
                 </TableRow>

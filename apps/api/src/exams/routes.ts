@@ -1419,13 +1419,14 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
         started_at: string | null;
         submitted_at: string | null;
         server_deadline_at: string | null;
+        last_seen_at: string | null;
         score: string | null;
         answered: number;
         flagged: number;
         flags: number;
       }>(
         `select ep.id, s.full_name, s.nisn, ep.status, ep.started_at, ep.submitted_at,
-                ep.server_deadline_at, ep.score,
+                ep.server_deadline_at, ep.last_seen_at, ep.score,
                 (select count(*)::int from exam_answers a where a.participant_id = ep.id) as answered,
                 (select count(*)::int from exam_answers a
                   where a.participant_id = ep.id and a.is_flagged) as flagged,
@@ -1472,6 +1473,7 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
           startedAt: row.started_at,
           submittedAt: row.submitted_at,
           serverDeadlineAt: row.server_deadline_at,
+          lastSeenAt: row.last_seen_at,
           score: row.score === null ? null : Number(row.score),
           answered: row.answered,
           flagged: row.flagged,
