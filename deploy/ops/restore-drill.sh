@@ -29,11 +29,28 @@ count_sql="select count(*) from information_schema.tables where table_schema='pu
 live=$(in_pg "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tAc \"$count_sql\"" | tr -d '[:space:]')
 restored=$(in_pg "psql -U \"\$POSTGRES_USER\" -d $scratch -tAc \"$count_sql\"" | tr -d '[:space:]')
 
-# shortcut: hanya jumlah tabel; tambah cek jumlah baris begitu ada tabel inti (siswa, jurnal, soal).
 if [ "$live" != "$restored" ]; then
   notify "SIMOS restore GAGAL" "tabel live=$live restore=$restored dump=$newest" urgent rotating_light
-  echo "GAGAL: live=$live restore=$restored (lihat /tmp/restore-drill.log)"
+  echo "GAGAL: live=$live restore=$restored dump=$newest"
   exit 1
 fi
 
-echo "$(date -u +%FT%TZ) restore ok: $newest ($restored tabel)"
+# Tabel inti yang tidak berubah saat server menganggur. Tabel volatile
+# (sessions/audit_logs/outbox_events) sengaja dilewati karena terus bertambah.
+tables="schools users students student_enrollments classes academic_years subjects questions question_options exams exam_package_versions exam_participants exam_answers"
+table_count=$(echo $tables | wc -w | tr -d " ")
+mismatch=""
+for table in $tables; do
+  sql="select count(*) from $table"
+  live_rows=$(in_pg "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tAc \"$sql\"" | tr -d '[:space:]')
+  restored_rows=$(in_pg "psql -U \"\$POSTGRES_USER\" -d $scratch -tAc \"$sql\"" | tr -d '[:space:]')
+  [ "$live_rows" = "$restored_rows" ] || mismatch="$mismatch $table(live=$live_rows,restore=$restored_rows)"
+done
+
+if [ -n "$mismatch" ]; then
+  notify "SIMOS restore GAGAL" "jumlah baris beda:$mismatch dump=$newest" urgent rotating_light
+  echo "GAGAL: jumlah baris beda:$mismatch"
+  exit 1
+fi
+
+echo "$(date -u +%FT%TZ) restore ok: $newest ($restored tabel, $table_count tabel inti cocok)"

@@ -443,6 +443,41 @@ Genset menutup pemadaman panjang, tetapi transfer switch butuh 10–30 detik —
 | Server hang | Reboot; siswa melanjutkan dari jawaban lokal; jangan `rescore` massal |
 | Disk penuh | Hentikan upload media, hapus file sementara di `/data/tmp`, bukan backup |
 
+
+## 10A. Insiden infrastruktur (runbook singkat)
+
+**Server tidak merespons / reboot**
+1. Cek listrik, UPS, dan indikator server; nyalakan ulang bila mati.
+2. `docker compose ps` lalu `curl http://127.0.0.1:3000/health`. Container `restart: unless-stopped` biasanya pulih sendiri.
+3. Jika layanan jalan tetapi data mencurigakan, lanjut ke prosedur restore — jangan menulis data baru dulu.
+
+**Data hilang/korup — restore dari dump**
+```bash
+docker compose stop api                         # hentikan tulis
+sudo bash deploy/ops/backup.sh                  # simpan kondisi sekarang untuk forensik (walau rusak)
+sudo bash deploy/set-app-role.sh                # WAJIB sebelum restore; buat role app_rw
+docker compose exec -T postgres pg_restore -U simos -d simos \
+  --clean --if-exists /backup/db/simos-YYYYMMDD-HHMMSS.dump
+docker compose start api
+curl -fsS http://127.0.0.1:3000/health
+```
+- Pilih dump **sebelum** kejadian; cek dulu dengan `restore-drill.sh` (memulihkan ke `simos_restore`, tidak menyentuh produksi).
+- `--clean` menghapus objek di database live. Setelah restore, login 1 admin + 1 siswa dan cocokkan jumlah siswa/ujian.
+- Jangan memulihkan hanya sebagian tabel kecuali paham dependensinya.
+
+**WiFi sekolah mati (server tetap hidup)**
+1. Siswa **tetap lanjut**; aplikasi menyimpan jawaban lokal dan mengantre submit.
+2. Pengawas mencatat waktu kejadian; jangan mengubah deadline atau `force-submit` massal.
+3. Setelah WiFi pulih, siswa membuka aplikasi (resume) lalu submit; pantau monitor sampai status selesai.
+4. Jika mati sampai jendela ujian habis, perpanjang waktu lewat monitor (alasan wajib) sesuai kebijakan sekolah.
+
+**Internet/ISP mati (tunnel putus)**
+1. Siswa di WiFi lokal tetap bisa lanjut karena paket sudah terunduh.
+2. Pengawas beralih ke tethering 4G untuk memantau; jangan restart ujian.
+3. Setelah pulih, verifikasi `/health` dan monitor; submit menyusul otomatis dari perangkat.
+
+**Kontak**: admin sekolah + operator server (nomor di ruang server). Catat setiap insiden di log ujian.
+
 ## 11. Fallback LAN (belum diputuskan)
 
 Saat internet mati, siswa di WiFi sekolah tetap bisa ujian jika ada jalur lokal. Rencana yang disiapkan (belum dikerjakan):
