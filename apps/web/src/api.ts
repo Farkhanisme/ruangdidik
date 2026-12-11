@@ -489,6 +489,16 @@ export interface PublishResult {
 
 export const listExams = (query: string) => call<ExamRow[]>(`/v1/exams?${query}`);
 
+export const rescheduleDraftExams = (input: {
+  scheduledStartAt: string;
+  durationMinutes: number;
+  examIds?: string[];
+}) =>
+  call<{ updated: number; scheduledStartAt: string; scheduledEndAt: string }>(
+    '/v1/exams/reschedule',
+    { method: 'POST', body: JSON.stringify(input) },
+  );
+
 export const getExam = (id: string) => call<ExamDetail>(`/v1/exams/${id}`);
 
 export const createExam = (input: {

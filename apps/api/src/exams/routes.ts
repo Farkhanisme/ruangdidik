@@ -151,6 +151,12 @@ const participantParams = idParams.extend({ pid: z.string().regex(UUID) });
 
 const bulkStartBody = z.object({ classId: z.string().regex(UUID).optional() });
 
+const rescheduleBody = z.object({
+  scheduledStartAt: z.string().datetime({ offset: true }),
+  durationMinutes: z.number().int().min(5).max(240).default(90),
+  examIds: z.array(z.string().regex(UUID)).max(200).optional(),
+});
+
 const resultsQuery = z.object({
   format: z.enum(['json', 'xlsx', 'pdf']).default('json'),
 });
@@ -716,6 +722,54 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
     });
 
     return reply.status(201).send({ data });
+  });
+
+  app.post('/v1/exams/reschedule', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.manage');
+    const parsed = rescheduleBody.safeParse(request.body);
+    if (!parsed.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Jadwal massal tidak valid', 400);
+    }
+    const start = new Date(parsed.data.scheduledStartAt);
+    const end = new Date(start.getTime() + parsed.data.durationMinutes * 60_000);
+
+    const updated = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `update exams
+            set scheduled_start_at = $1, scheduled_end_at = $2, duration_minutes = $3
+          where status = 'draft'
+            and ($4::uuid[] is null or id = any($4::uuid[]))
+          returning id`,
+        [
+          start.toISOString(),
+          end.toISOString(),
+          parsed.data.durationMinutes,
+          parsed.data.examIds ?? null,
+        ],
+      );
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.rescheduled',
+        entityType: 'exam',
+        after: {
+          count: rows.length,
+          scheduledStartAt: start.toISOString(),
+          durationMinutes: parsed.data.durationMinutes,
+          examIds: parsed.data.examIds ?? null,
+        },
+        ...meta(request),
+      });
+      return rows.length;
+    });
+
+    return reply.send({
+      data: {
+        updated,
+        scheduledStartAt: start.toISOString(),
+        scheduledEndAt: end.toISOString(),
+      },
+    });
   });
 
   app.patch('/v1/exams/:id', { preHandler: guard }, async (request, reply) => {

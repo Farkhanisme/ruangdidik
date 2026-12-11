@@ -566,6 +566,69 @@ describe('builder ujian', () => {
   });
 });
 
+it('menjadwalkan ulang ujian draft secara massal', async () => {
+  const create = async (title: string) => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/exams',
+      headers: bearer(adminToken),
+      payload: {
+        academicYearId: yearId,
+        termId,
+        subjectId,
+        title,
+        durationMinutes: 90,
+        scheduledStartAt: '2026-10-05T08:00:00+07:00',
+        scheduledEndAt: '2026-10-05T10:00:00+07:00',
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    return res.json().data.id as string;
+  };
+  const target = await create('Reschedule Target');
+  const other = await create('Reschedule Lain');
+
+  const forbidden = await app.inject({
+    method: 'POST',
+    url: '/v1/exams/reschedule',
+    headers: bearer(teacherToken),
+    payload: { scheduledStartAt: '2027-03-01T01:00:00+00:00', durationMinutes: 90 },
+  });
+  expect(forbidden.statusCode).toBe(403);
+
+  const res = await app.inject({
+    method: 'POST',
+    url: '/v1/exams/reschedule',
+    headers: bearer(adminToken),
+    payload: {
+      scheduledStartAt: '2027-03-01T01:00:00+00:00',
+      durationMinutes: 90,
+      examIds: [target],
+    },
+  });
+  expect(res.statusCode).toBe(200);
+  expect(res.json().data).toMatchObject({ updated: 1, scheduledEndAt: '2027-03-01T02:30:00.000Z' });
+
+  const detail = await app.inject({
+    method: 'GET',
+    url: `/v1/exams/${target}`,
+    headers: bearer(adminToken),
+  });
+  expect(detail.json().data).toMatchObject({
+    duration_minutes: 90,
+    scheduled_start_at: '2027-03-01T01:00:00.000Z',
+    scheduled_end_at: '2027-03-01T02:30:00.000Z',
+  });
+
+  const untouched = await app.inject({
+    method: 'GET',
+    url: `/v1/exams/${other}`,
+    headers: bearer(adminToken),
+  });
+  expect(untouched.json().data.scheduled_start_at).not.toBe('2027-03-01T01:00:00.000Z');
+  await owner.query('delete from exams where id = any($1::uuid[])', [[target, other]]);
+});
+
 describe('publish ujian', () => {
   it('menerbitkan paket, membuat peserta, dan idempoten', async () => {
     const list = await app.inject({

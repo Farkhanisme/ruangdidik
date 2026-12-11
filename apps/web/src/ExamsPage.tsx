@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ClipboardList, Plus } from 'lucide-react';
+import { CalendarClock, ClipboardList, Plus } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -42,6 +42,7 @@ import {
   listSubjects,
   listTerms,
   publishExam,
+  rescheduleDraftExams,
   setExamClasses,
   setExamQuestions,
   type AcademicYear,
@@ -611,6 +612,10 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
   const [createOpen, setCreateOpen] = useState(false);
   const [manageId, setManageId] = useState<string | null>(null);
   const [resultsTarget, setResultsTarget] = useState<ExamRow | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleStart, setScheduleStart] = useState('');
+  const [scheduleDuration, setScheduleDuration] = useState('90');
+  const [scheduleBusy, setScheduleBusy] = useState(false);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -638,6 +643,24 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
       .catch(() => undefined);
   }, []);
 
+  const submitSchedule = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setScheduleBusy(true);
+    try {
+      const result = await rescheduleDraftExams({
+        scheduledStartAt: new Date(scheduleStart).toISOString(),
+        durationMinutes: Number(scheduleDuration),
+      });
+      toast.success(`${result.updated} ujian draft dijadwalkan ulang`);
+      setScheduleOpen(false);
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setScheduleBusy(false);
+    }
+  };
+
   return (
     <div className="grid gap-4">
       <PageHeader
@@ -645,9 +668,14 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
         description="Susun ujian dari bank soal, pilih kelas, lalu terbitkan."
       >
         {canManage && (
-          <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
-            <Plus /> Ujian baru
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setScheduleOpen(true)}>
+              <CalendarClock /> Jadwal massal
+            </Button>
+            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+              <Plus /> Ujian baru
+            </Button>
+          </div>
         )}
       </PageHeader>
 
@@ -753,6 +781,59 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog open={scheduleOpen} onOpenChange={setScheduleOpen}>
+        <DialogContent>
+          <form onSubmit={submitSchedule} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Jadwal massal ujian draft</DialogTitle>
+              <DialogDescription>
+                Semua ujian berstatus draft akan memakai waktu mulai dan durasi yang sama. Ujian
+                yang sudah terbit tidak diubah.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <label htmlFor="bulk-start" className="text-xs font-semibold text-muted-foreground">
+                  Mulai (waktu lokal)
+                </label>
+                <Input
+                  id="bulk-start"
+                  type="datetime-local"
+                  value={scheduleStart}
+                  onChange={(event) => setScheduleStart(event.target.value)}
+                  required
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label
+                  htmlFor="bulk-duration"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Durasi (menit)
+                </label>
+                <Input
+                  id="bulk-duration"
+                  type="number"
+                  min={5}
+                  max={240}
+                  value={scheduleDuration}
+                  onChange={(event) => setScheduleDuration(event.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setScheduleOpen(false)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={scheduleBusy}>
+                {scheduleBusy ? 'Menyimpan…' : 'Terapkan'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         {createOpen && (
