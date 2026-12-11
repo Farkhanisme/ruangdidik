@@ -745,7 +745,16 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
                     </div>
                   </TableCell>
                   <TableCell className="text-xs">{scheduleText(row.scheduled_start_at)}</TableCell>
-                  <TableCell>{row.question_count}</TableCell>
+                  <TableCell>
+                    <div className="grid gap-0.5">
+                      <span>{row.question_count} soal</span>
+                      {row.unkeyed_count > 0 && (
+                        <span className="text-xs text-destructive">
+                          {row.unkeyed_count} tanpa kunci
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
                   <TableCell>{row.class_count}</TableCell>
                   <TableCell>
                     <StatusBadge tone={STATUS_TONE[row.status] ?? 'outline'}>

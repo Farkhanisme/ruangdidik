@@ -642,6 +642,11 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
                 s.code as subject_code, s.name as subject_name,
                 y.name as academic_year_name, t.name as term_name,
                 (select count(*)::int from exam_questions eq where eq.exam_id = e.id) as question_count,
+                (select count(*)::int from exam_questions eq
+                   join questions q on q.id = eq.question_id
+                  where eq.exam_id = e.id
+                    and not exists (select 1 from question_options o
+                                     where o.question_id = q.id and o.is_correct)) as unkeyed_count,
                 (select count(*)::int from exam_classes ec where ec.exam_id = e.id) as class_count
            from exams e
            join subjects s on s.id = e.subject_id

@@ -449,6 +449,7 @@ export interface ExamRow {
   academic_year_name: string;
   term_name: string;
   question_count: number;
+  unkeyed_count: number;
   class_count: number;
 }
 
