@@ -317,8 +317,17 @@ export function registerParticipantRoutes(app: FastifyInstance, deps: Participan
         throw new DomainError('EXAM_NOT_STARTED', 'Ujian belum dimulai', 409);
       }
 
+      // Bulk-start sudah menetapkan deadline kelas; jangan diperpanjang saat
+      // siswa telat membuka aplikasi.
+      const existingDeadline =
+        row.status === 'started' && row.server_deadline_at
+          ? new Date(row.server_deadline_at)
+          : null;
+      if (existingDeadline && now >= existingDeadline) {
+        throw new DomainError('EXAM_CLOSED', 'Waktu ujian sudah berakhir', 409);
+      }
       const byDuration = new Date(now.getTime() + row.duration_minutes * 60_000);
-      const deadline = byDuration < end ? byDuration : end;
+      const deadline = existingDeadline ?? (byDuration < end ? byDuration : end);
 
       // Token baru setiap kali sesi dimulai ulang; hash disimpan, token hanya
       // dikembalikan sekali ke perangkat.

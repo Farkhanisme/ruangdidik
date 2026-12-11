@@ -430,7 +430,7 @@ Genset menutup pemadaman panjang, tetapi transfer switch butuh 10–30 detik —
 **H-0 (30 menit sebelum)**
 
 - [ ] Buka dashboard: jumlah siswa online, paket terunduh
-- [ ] `bulk-start` per kelas (bukan serentak) — pantau error rate
+- [ ] **Mulai kelas** dari tab Monitor (bukan semua kelas serentak) — pantau error rate. Deadline kelas sama; siswa yang telat masuk tidak diperpanjang.
 - [ ] Satu pengawas memegang laptop dengan tethering 4G sebagai kanal cadangan
 
 **Cabang kegagalan**

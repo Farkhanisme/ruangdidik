@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/table.js';
 import {
   ApiError,
+  bulkStartExam,
   downloadExamResults,
   extendExamParticipant,
   forceSubmitParticipant,
@@ -87,6 +88,9 @@ export function ExamResultsDialog({
   const [extraMinutes, setExtraMinutes] = useState('10');
   const [reason, setReason] = useState('');
   const [forceTarget, setForceTarget] = useState<MonitorParticipant | null>(null);
+  const [bulkClassId, setBulkClassId] = useState('');
+  const [bulkTarget, setBulkTarget] = useState<{ id: string; name: string } | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const loadResults = useCallback(async () => {
     try {
@@ -145,6 +149,25 @@ export function ExamResultsDialog({
       setError(errorText(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const bulkStart = async () => {
+    const target = bulkTarget;
+    if (!target) return;
+    setBulkTarget(null);
+    setBulkBusy(true);
+    try {
+      const result = await bulkStartExam(examId, target.id);
+      toast.success(
+        `${target.name}: ${result.started} mulai, ${result.alreadyStarted} sudah berjalan`,
+      );
+      setBulkClassId('');
+      await loadMonitor();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -324,6 +347,34 @@ export function ExamResultsDialog({
             <span className="text-xs text-muted-foreground">
               Server: {formatDate(monitor.serverNow)} · diperbarui otomatis tiap 10 dtk
             </span>
+            {canManage && monitor.classes.length > 0 && (
+              <span className="flex items-center gap-1">
+                <select
+                  className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
+                  aria-label="Kelas untuk mulai serentak"
+                  value={bulkClassId}
+                  onChange={(event) => setBulkClassId(event.target.value)}
+                >
+                  <option value="">Pilih kelas</option>
+                  {monitor.classes.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!bulkClassId || bulkBusy}
+                  onClick={() => {
+                    const target = monitor.classes.find((row) => row.id === bulkClassId);
+                    if (target) setBulkTarget(target);
+                  }}
+                >
+                  Mulai kelas
+                </Button>
+              </span>
+            )}
           </div>
 
           <Table>
@@ -457,6 +508,27 @@ export function ExamResultsDialog({
               </Button>
             </AlertDialogFooter>
           </form>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={Boolean(bulkTarget)}
+        onOpenChange={(open) => {
+          if (!open) setBulkTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Mulai ujian kelas {bulkTarget?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Semua peserta yang belum mulai akan berjalan dengan batas waktu yang sama. Peserta
+              yang sudah mulai tidak diperpanjang. Gunakan hanya saat ujian akan dimulai.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void bulkStart()}>Mulai</AlertDialogAction>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 

@@ -143,6 +143,8 @@ const extendBody = z.object({
 
 const participantParams = idParams.extend({ pid: z.string().regex(UUID) });
 
+const bulkStartBody = z.object({ classId: z.string().regex(UUID).optional() });
+
 const resultsQuery = z.object({
   format: z.enum(['json', 'xlsx', 'pdf']).default('json'),
 });
@@ -1403,6 +1405,84 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
       .send(Buffer.from(pdf));
   });
 
+  app.post('/v1/exams/:id/bulk-start', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'exam.manage');
+    const params = idParams.safeParse(request.params);
+    const body = bulkStartBody.safeParse(request.body ?? {});
+    if (!params.success || !body.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Data mulai kelas tidak valid', 400);
+    }
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const exam = await findExam(client, params.data.id);
+      if (exam.status !== 'published') {
+        throw new DomainError('EXAM_NOT_PUBLISHED', 'Ujian belum diterbitkan', 409);
+      }
+      const now = new Date();
+      if (now < new Date(exam.scheduled_start_at)) {
+        throw new DomainError('EXAM_NOT_STARTED', 'Ujian belum dimulai', 409);
+      }
+      if (now >= new Date(exam.scheduled_end_at)) {
+        throw new DomainError('EXAM_CLOSED', 'Waktu ujian sudah berakhir', 409);
+      }
+      if (body.data.classId) {
+        const { rowCount } = await client.query('select 1 from classes where id = $1', [
+          body.data.classId,
+        ]);
+        if (!rowCount) throw new DomainError('CLASS_NOT_FOUND', 'Kelas tidak ditemukan', 404);
+      }
+
+      // Deadline sama untuk satu kelas; jangan memperpanjang peserta yang sudah mulai.
+      const byDuration = new Date(now.getTime() + exam.duration_minutes * 60_000);
+      const deadline =
+        byDuration < new Date(exam.scheduled_end_at) ? byDuration : new Date(exam.scheduled_end_at);
+      const target = body.data.classId
+        ? `and exists (select 1 from student_enrollments en
+                        where en.student_id = ep.student_id and en.class_id = $2
+                          and en.status = 'active')`
+        : '';
+      const { rows } = await client.query<{ previous: string }>(
+        `with target as (
+           select ep.id, ep.status as previous
+             from exam_participants ep
+            where ep.exam_id = $1 and ep.status in ('invited', 'started') ${target}
+         )
+         update exam_participants ep
+            set status = 'started',
+                started_at = coalesce(ep.started_at, now()),
+                server_deadline_at = coalesce(ep.server_deadline_at, $${body.data.classId ? 3 : 2})
+           from target t
+          where ep.id = t.id
+          returning t.previous`,
+        body.data.classId
+          ? [exam.id, body.data.classId, deadline.toISOString()]
+          : [exam.id, deadline.toISOString()],
+      );
+      const started = rows.filter((row) => row.previous === 'invited').length;
+      const alreadyStarted = rows.length - started;
+
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'exam.bulk_started',
+        entityType: 'exam',
+        entityId: exam.id,
+        after: { classId: body.data.classId ?? null, started, alreadyStarted },
+        ...meta(request),
+      });
+
+      return {
+        started,
+        alreadyStarted,
+        serverDeadlineAt: deadline.toISOString(),
+        scheduledEndAt: exam.scheduled_end_at,
+        serverNow: now.toISOString(),
+      };
+    });
+
+    return reply.send({ data });
+  });
+
   app.get('/v1/exams/:id/monitor', { preHandler: guard }, async (request, reply) => {
     await authorize(deps.can, request, 'exam.read');
     const params = idParams.safeParse(request.params);
@@ -1445,6 +1525,13 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
         [exam.id, exam.academic_year_id],
       );
 
+      const { rows: classes } = await client.query<{ id: string; name: string }>(
+        `select c.id, c.name from exam_classes ec
+           join classes c on c.id = ec.class_id
+          where ec.exam_id = $1 order by c.name`,
+        [exam.id],
+      );
+
       const summary = {
         total: rows.length,
         invited: rows.filter((row) => row.status === 'invited').length,
@@ -1463,6 +1550,7 @@ export function registerExamRoutes(app: FastifyInstance, deps: ExamDeps): void {
           durationMinutes: exam.duration_minutes,
         },
         summary,
+        classes,
         serverNow: new Date().toISOString(),
         participants: rows.map((row) => ({
           participantId: row.id,

@@ -599,6 +599,7 @@ export interface ExamMonitor {
     durationMinutes: number;
   };
   summary: { total: number; invited: number; started: number; submitted: number; flags: number };
+  classes: { id: string; name: string }[];
   serverNow: string;
   participants: MonitorParticipant[];
 }
@@ -614,6 +615,12 @@ export const extendExamParticipant = (
   call<{ participantId: string; serverDeadlineAt: string }>(
     `/v1/exams/${examId}/participants/${participantId}/extend`,
     { method: 'POST', body: JSON.stringify({ extraMinutes, reason }) },
+  );
+
+export const bulkStartExam = (examId: string, classId: string) =>
+  call<{ started: number; alreadyStarted: number; serverDeadlineAt: string }>(
+    `/v1/exams/${examId}/bulk-start`,
+    { method: 'POST', body: JSON.stringify({ classId }) },
   );
 
 export const forceSubmitParticipant = (examId: string, participantId: string) =>

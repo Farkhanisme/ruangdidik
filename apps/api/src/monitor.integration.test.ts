@@ -7,6 +7,7 @@ import { hashPassword } from './auth/password.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { appDatabaseUrl } from './db.js';
 import { registerExamRoutes } from './exams/routes.js';
+import { registerParticipantRoutes } from './participant/routes.js';
 import { createCan } from './rbac/can.js';
 
 try {
@@ -41,6 +42,7 @@ registerAuthRoutes(app, {
   limits: { login: 1000, loginIp: 1000 },
 });
 registerExamRoutes(app, { pool: db, secret: SECRET, can: createCan({ pool: db, ttlSeconds: 0 }) });
+registerParticipantRoutes(app, { pool: db, secret: SECRET });
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -49,6 +51,7 @@ let examId: string;
 let participantId: string;
 let adminToken: string;
 let teacherToken: string;
+let studentToken: string;
 
 const answerKey = {
   exam: { id: 'exam', title: 'Monitor' },
@@ -196,6 +199,7 @@ beforeAll(async () => {
 
   adminToken = await login(`mon_admin_${id}`);
   teacherToken = await login(`mon_guru_${id}`);
+  studentToken = await login(`mon_siswa_${id}`);
 });
 
 afterAll(async () => {
@@ -241,6 +245,61 @@ describe('monitor ujian', () => {
       status: 'started',
       lastSeenAt: null,
     });
+  });
+
+  it('bulk-start menetapkan satu deadline kelas dan sesi menghormatinya', async () => {
+    await owner.query(
+      "update exam_participants set status = 'invited', started_at = null, server_deadline_at = null where id = $1",
+      [participantId],
+    );
+
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/bulk-start`,
+      headers: bearer(teacherToken),
+      payload: {},
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const started = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/bulk-start`,
+      headers: bearer(adminToken),
+      payload: {},
+    });
+    expect(started.statusCode).toBe(200);
+    expect(started.json().data).toMatchObject({ started: 1, alreadyStarted: 0 });
+
+    const stored = await owner.query(
+      'select status, server_deadline_at from exam_participants where id = $1',
+      [participantId],
+    );
+    expect(stored.rows[0].status).toBe('started');
+    const bulkDeadline = new Date(stored.rows[0].server_deadline_at);
+
+    // Siswa yang membuka aplikasi belakangan memakai deadline yang sama.
+    const session = await app.inject({
+      method: 'POST',
+      url: `/v1/participant/exams/${examId}/session`,
+      headers: bearer(studentToken),
+    });
+    expect(session.statusCode).toBe(200);
+    const sessionDeadline = new Date(session.json().data.serverDeadlineAt);
+    expect(Math.abs(sessionDeadline.getTime() - bulkDeadline.getTime())).toBeLessThan(2_000);
+
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/exams/${examId}/bulk-start`,
+      headers: bearer(adminToken),
+      payload: {},
+    });
+    expect(again.json().data).toMatchObject({ started: 0, alreadyStarted: 1 });
+
+    const audit = await owner.query(
+      "select count(*)::int as n from audit_logs where school_id = $1 and action = 'exam.bulk_started'",
+      [schoolId],
+    );
+    expect(audit.rows[0].n).toBe(2);
   });
 
   it('memperpanjang waktu peserta dan mencatat audit', async () => {
