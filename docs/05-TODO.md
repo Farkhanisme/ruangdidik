@@ -205,16 +205,20 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T7.5** Import data nyata: kelas, siswa, akun, kartu QR.
   - Status: sebagian. Script ops `apps/api/scripts/import-students.ts` membaca ROMBEL (kelas), VALID dan NISN/TTL (data pribadi), mencetak laporan dry-run, lalu `--apply` membuat kelas `7A/7B/8A/8B/9` + 130 siswa + akun di MTSTIENG (rerun aman, kredensial ke file mode 600 di luar repo). 103 siswa ber-NISN, 27 tanpa NISN di sumber. Script `scripts/import-exams.ts` mengimpor 48 ujian draft ASAS (16 mapel × kelas 7/8/9, 2.086 soal, 2.030 berkunci) dengan jadwal placeholder 23 Nov 2026 10:00, kelas sesuai tingkat. Web: tombol **Unduh kredensial** per kelas (`POST /v1/students/credentials/export`, izin `user.reset_password`) mereset password seluruh siswa aktif di kelas, mencabut sesi, mencatat audit, dan mengunduh CSV sekali; kartu kredensial satu pengguna dan admin sekolah platform juga punya unduh CSV. Kartu QR massal per kelas tersedia (satu PDF A4, 8 kartu/halaman) dan belum dicetak.
 - [ ] **T7.6** **Dry run** ujian penuh di sekolah (50 soal, 90 menit, perangkat nyata).
+  - Persiapan selesai: checklist + skenario + kriteria lolos + log ada di `docs/09-RUNBOOK-UJIAN.md` §1. Eksekusi menunggu pengguna (perangkat, guru, siswa).
 - [ ] **T7.7** Perbaikan temuan dry run; *freeze* kode 2 hari sebelum ujian.
   - Sebagian (preventif, sebelum dry run): autosave jawaban ke server tiap 10 detik (`POST /v1/participant/exams/:id/answers`, token sesi, idempoten, `last_seen_at`), outbox mobile di-ack per baris, monitor pengawas auto-refresh 10 detik + kolom **terakhir terlihat**. **Bulk-start** per kelas (`POST /v1/exams/:id/bulk-start`) menetapkan satu deadline untuk semua peserta; sesi siswa yang telat membuka aplikasi memakai deadline itu, bukan diperpanjang. Tombol **Mulai kelas** ada di tab Monitor. Sisa temuan menunggu dry run.
 - [ ] **T7.8** Ujian nyata + tim siaga.
+  - Runbook H-1/H-0 dan cabang kegagalan ada di `docs/08-DEPLOYMENT.md` §10; checklist dry run di `docs/09-RUNBOOK-UJIAN.md`.
 - [ ] **T7.9** **Drill failover** (`08-DEPLOYMENT.md` §10): matikan tunnel, putus kabel ISP → tethering, simulasi listrik putus; catat waktu pemulihan.
+  - Persiapan selesai: `deploy/ops/failover-drill.sh` (mode `check` sudah dijalankan: 2 connector, health, DNS, metrik OK; mode `tunnel --yes` mengukur downtime otomatis; `isp`/`power` mencetak langkah manual) + tabel pencatatan di `docs/09-RUNBOOK-UJIAN.md` §2. Eksekusi fisik menunggu pengguna.
 
 **GATE G1 (wajib sebelum P2):**
 - [ ] 100% peserta submit; 0 jawaban hilang.
 - [ ] Skor cocok dengan kunci (sampel 30 siswa).
 - [ ] Tidak ada soal bocor sebelum ujian (audit akses).
 - [ ] Retrospektif ditulis; temuan masuk backlog.
+  - Template retrospektif + tabel bukti G1 ada di `docs/09-RUNBOOK-UJIAN.md` §3.
 
 ---
 

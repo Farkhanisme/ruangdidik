@@ -419,6 +419,8 @@ Genset menutup pemadaman panjang, tetapi transfer switch butuh 10–30 detik —
 
 ## 10. Runbook hari ujian
 
+> Checklist dry run, drill failover, dan template retrospektif G1 ada di `docs/09-RUNBOOK-UJIAN.md`.
+
 **H-1**
 
 - [ ] `systemctl status simos-tunnel@a simos-tunnel@b` → 2 connector aktif; `curl https://ruangdidik.…/health`
