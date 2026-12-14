@@ -58,6 +58,39 @@ const periodBody = z.object({
   periodEnd: z.string().regex(DATE),
 });
 
+const PERIOD_KEY = /^(\d{4}-\d{2}|\d{4}\/\d{4}-(Ganjil|Genap))$/;
+
+const scheduleBody = z.object({
+  fundComponentId: z.string().regex(UUID),
+  academicYearId: z.string().regex(UUID),
+  termId: z.string().regex(UUID).optional(),
+  classId: z.string().regex(UUID).optional(),
+  gradeLevel: z.number().int().min(1).max(12).optional(),
+  amount: z.number().int().positive(),
+  dueDay: z.number().int().min(1).max(28),
+  recurrence: z.enum(['once', 'monthly']).default('monthly'),
+});
+
+const schedulePatch = z.object({
+  amount: z.number().int().positive().optional(),
+  dueDay: z.number().int().min(1).max(28).optional(),
+  isActive: z.boolean().optional(),
+});
+
+const generateBody = z.object({
+  scheduleId: z.string().regex(UUID),
+  periodKey: z.string().regex(PERIOD_KEY),
+  dueDate: z.string().regex(DATE),
+});
+
+const invoiceQuery = z.object({
+  status: z.enum(['open', 'partial', 'paid', 'void', 'overdue']).optional(),
+  classId: z.string().regex(UUID).optional(),
+  q: z.string().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 const idParams = z.object({ id: z.string().regex(UUID) });
 
 export interface FinanceDeps {
@@ -437,6 +470,287 @@ export function registerFinanceRoutes(app: FastifyInstance, deps: FinanceDeps): 
       return { ok: true };
     });
     return reply.send({ data });
+  });
+
+  app.get('/v1/finance/invoice-schedules', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'finance.read');
+    const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query(
+        `select s.id, s.fund_component_id, f.code as fund_code, f.name as fund_name,
+                s.academic_year_id, s.term_id, s.class_id, c.name as class_name,
+                s.grade_level, s.amount, s.due_day, s.recurrence, s.is_active
+           from invoice_schedules s
+           join fund_components f on f.id = s.fund_component_id
+           left join classes c on c.id = s.class_id
+          order by f.code, s.grade_level nulls last, s.class_id nulls last`,
+      );
+      return rows;
+    });
+    return reply.send({ data: rows });
+  });
+
+  app.post('/v1/finance/invoice-schedules', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'finance.manage');
+    const body = scheduleBody.safeParse(request.body);
+    if (!body.success) throw new DomainError('VALIDATION_ERROR', 'Skema tagihan tidak valid', 400);
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const fund = await client.query('select 1 from fund_components where id = $1', [
+        body.data.fundComponentId,
+      ]);
+      if (!fund.rowCount) throw new DomainError('FUND_NOT_FOUND', 'Komponen dana tidak ada', 404);
+      const year = await client.query('select 1 from academic_years where id = $1', [
+        body.data.academicYearId,
+      ]);
+      if (!year.rowCount) throw new DomainError('YEAR_NOT_FOUND', 'Tahun ajaran tidak ada', 404);
+      if (body.data.termId) {
+        const term = await client.query(
+          'select 1 from terms where id = $1 and academic_year_id = $2',
+          [body.data.termId, body.data.academicYearId],
+        );
+        if (!term.rowCount) {
+          throw new DomainError('TERM_MISMATCH', 'Semester bukan milik tahun ajaran', 400);
+        }
+      }
+      if (body.data.classId) {
+        const klass = await client.query(
+          'select 1 from classes where id = $1 and academic_year_id = $2',
+          [body.data.classId, body.data.academicYearId],
+        );
+        if (!klass.rowCount) throw new DomainError('CLASS_NOT_FOUND', 'Kelas tidak ada', 404);
+      }
+
+      const { rows } = await client.query<{ id: string }>(
+        `insert into invoice_schedules
+           (school_id, fund_component_id, academic_year_id, term_id, class_id,
+            grade_level, amount, due_day, recurrence)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+        [
+          request.auth.schoolId,
+          body.data.fundComponentId,
+          body.data.academicYearId,
+          body.data.termId ?? null,
+          body.data.classId ?? null,
+          body.data.gradeLevel ?? null,
+          body.data.amount,
+          body.data.dueDay,
+          body.data.recurrence,
+        ],
+      );
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'finance.invoice_schedule.created',
+        entityType: 'invoice_schedule',
+        entityId: rows[0]!.id,
+        after: body.data,
+        ...meta(request),
+      });
+      return rows[0]!;
+    });
+    return reply.status(201).send({ data });
+  });
+
+  app.patch('/v1/finance/invoice-schedules/:id', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'finance.manage');
+    const params = idParams.safeParse(request.params);
+    const body = schedulePatch.safeParse(request.body);
+    if (!params.success || !body.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Skema tagihan tidak valid', 400);
+    }
+    await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rowCount } = await client.query(
+        `update invoice_schedules
+            set amount = coalesce($2, amount),
+                due_day = coalesce($3, due_day),
+                is_active = coalesce($4, is_active)
+          where id = $1`,
+        [
+          params.data.id,
+          body.data.amount ?? null,
+          body.data.dueDay ?? null,
+          body.data.isActive ?? null,
+        ],
+      );
+      if (!rowCount) throw new DomainError('SCHEDULE_NOT_FOUND', 'Skema tidak ditemukan', 404);
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'finance.invoice_schedule.updated',
+        entityType: 'invoice_schedule',
+        entityId: params.data.id,
+        after: body.data,
+        ...meta(request),
+      });
+    });
+    return reply.send({ data: { id: params.data.id } });
+  });
+
+  app.post('/v1/finance/invoices/generate', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'finance.manage');
+    const body = generateBody.safeParse(request.body);
+    if (!body.success) throw new DomainError('VALIDATION_ERROR', 'Data generate tidak valid', 400);
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows: schedules } = await client.query<{
+        fund_component_id: string;
+        academic_year_id: string;
+        term_id: string | null;
+        class_id: string | null;
+        grade_level: number | null;
+        amount: string;
+        recurrence: string;
+        is_active: boolean;
+      }>(
+        `select fund_component_id, academic_year_id, term_id, class_id, grade_level,
+                amount, recurrence, is_active
+           from invoice_schedules where id = $1`,
+        [body.data.scheduleId],
+      );
+      const schedule = schedules[0];
+      if (!schedule) throw new DomainError('SCHEDULE_NOT_FOUND', 'Skema tidak ditemukan', 404);
+      if (!schedule.is_active) throw new DomainError('SCHEDULE_INACTIVE', 'Skema nonaktif', 409);
+
+      const { rowCount: created } = await client.query(
+        `insert into invoices
+           (school_id, student_id, fund_component_id, academic_year_id, term_id,
+            period_key, amount, discount_amount, due_date, status)
+         select $1, st.id, $2, $3, $4, $5, $6, 0, $7, 'open'
+           from students st
+           join student_enrollments en on en.student_id = st.id and en.status = 'active'
+           join classes c on c.id = en.class_id
+          where en.academic_year_id = $3
+            and ($8::uuid is null or c.id = $8)
+            and ($9::int is null or c.grade_level = $9)
+          group by st.id
+         on conflict (student_id, fund_component_id, period_key) do nothing`,
+        [
+          request.auth.schoolId,
+          schedule.fund_component_id,
+          schedule.academic_year_id,
+          schedule.term_id,
+          body.data.periodKey,
+          schedule.amount,
+          body.data.dueDate,
+          schedule.class_id,
+          schedule.grade_level,
+        ],
+      );
+
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'finance.invoices.generated',
+        entityType: 'invoice_schedule',
+        entityId: body.data.scheduleId,
+        after: { periodKey: body.data.periodKey, created },
+        ...meta(request),
+      });
+      return { created: created ?? 0, periodKey: body.data.periodKey };
+    });
+    return reply.send({ data });
+  });
+
+  app.get('/v1/finance/invoices', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'finance.read');
+    const parsed = invoiceQuery.safeParse(request.query);
+    if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Filter tidak valid', 400);
+    const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query(
+        `select i.id, i.student_id, st.full_name, st.nisn, i.fund_component_id,
+                f.code as fund_code, f.name as fund_name, i.period_key, i.amount,
+                i.discount_amount, i.due_date, i.status, i.created_at,
+                c.id as class_id, c.name as class_name,
+                coalesce(pa.paid, 0) as paid_amount,
+                (i.amount - i.discount_amount - coalesce(pa.paid, 0)) as outstanding
+           from invoices i
+           join students st on st.id = i.student_id
+           join fund_components f on f.id = i.fund_component_id
+           left join lateral (
+             select c.id, c.name from student_enrollments en
+               join classes c on c.id = en.class_id
+              where en.student_id = i.student_id and en.status = 'active'
+              order by en.enrolled_at desc limit 1
+           ) c on true
+           left join lateral (
+             select sum(amount) as paid from payment_allocations pa where pa.invoice_id = i.id
+           ) pa on true
+          where ($1::text is null or i.status::text = $1)
+            and ($2::uuid is null or c.id = $2)
+            and ($3::text is null or st.full_name ilike '%' || $3 || '%' or st.nisn ilike '%' || $3 || '%')
+          order by i.due_date, st.full_name
+          limit $4 offset $5`,
+        [
+          parsed.data.status ?? null,
+          parsed.data.classId ?? null,
+          parsed.data.q ?? null,
+          parsed.data.limit,
+          parsed.data.offset,
+        ],
+      );
+      return rows;
+    });
+    return reply.send({
+      data: rows,
+      meta: { limit: parsed.data.limit, offset: parsed.data.offset },
+    });
+  });
+
+  app.get('/v1/finance/students/:id/statement', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'finance.read');
+    const params = idParams.safeParse(request.params);
+    if (!params.success) throw new DomainError('VALIDATION_ERROR', 'Id siswa tidak valid', 400);
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const student = await client.query('select id, full_name, nisn from students where id = $1', [
+        params.data.id,
+      ]);
+      if (!student.rows[0]) throw new DomainError('STUDENT_NOT_FOUND', 'Siswa tidak ada', 404);
+      const invoices = await client.query(
+        `select i.id, f.code as fund_code, i.period_key, i.amount, i.discount_amount,
+                i.due_date, i.status,
+                coalesce(pa.paid, 0) as paid_amount,
+                (i.amount - i.discount_amount - coalesce(pa.paid, 0)) as outstanding
+           from invoices i
+           join fund_components f on f.id = i.fund_component_id
+           left join lateral (
+             select sum(amount) as paid from payment_allocations pa where pa.invoice_id = i.id
+           ) pa on true
+          where i.student_id = $1
+          order by i.due_date desc`,
+        [params.data.id],
+      );
+      const credits = await client.query(
+        `select coalesce(sum(remaining), 0) as remaining from student_credits
+          where student_id = $1 and status = 'open'`,
+        [params.data.id],
+      );
+      return {
+        student: student.rows[0],
+        invoices: invoices.rows,
+        creditRemaining: Number(credits.rows[0]?.remaining ?? 0),
+      };
+    });
+    return reply.send({ data });
+  });
+
+  app.post('/v1/finance/invoices/mark-overdue', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'finance.manage');
+    const updated = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rowCount } = await client.query(
+        `update invoices set status = 'overdue'
+          where status in ('open', 'partial') and due_date < current_date`,
+      );
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'finance.invoices.overdue',
+        entityType: 'invoice',
+        after: { updated: rowCount ?? 0 },
+        ...meta(request),
+      });
+      return rowCount ?? 0;
+    });
+    return reply.send({ data: { updated } });
   });
 
   app.get('/v1/finance/periods', { preHandler: guard }, async (request, reply) => {

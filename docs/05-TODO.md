@@ -252,7 +252,8 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: selesai. Trigger balance deferred (`JOURNAL_NOT_BALANCED`), entri/baris posted immutable, dimensi dana wajib untuk revenue/expense/equity dan terlarang untuk asset/liability, posting ditolak di periode tertutup, `next_document_no` atomik. Tes integrasi 6 (balance, immutability, dimensi, periode, nomor, RLS 2 tenant).
 - [x] **T9.3** Bagan akun standar saat onboarding + CRUD (tanpa hapus akun bersaldo).
   - Status: selesai (API). `POST /v1/finance/setup` idempoten membuat 9 akun standar (kas TU, bank, pendapatan, ekuitas, kredit siswa, 4 beban), 4 komponen dana (`INFAQ/PENGEMBANGAN/DIKTAT/KESISWAAN`), pengaturan default, dan periode bulan berjalan. CRUD akun/komponen + pengaturan (ambang principal) + periode; hapus akun sistem/akun bertransaksi ditolak. MTSTIENG sudah di-setup (periode Des 2026). UI menyusul T9.11. Tes integrasi 5.
-- [ ] **T9.4** Skema tagihan + generator idempoten + status + job overdue.
+- [x] **T9.4** Skema tagihan + generator idempoten + status + job overdue.
+  - Status: selesai (API). CRUD `invoice_schedules` (komponen, tahun/semester, kelas/tingkat, nominal, jatuh tempo, bulanan/sekali). `POST /v1/finance/invoices/generate` idempoten per `(student, komponen, period_key)`; target siswa aktif per kelas/tingkat. Daftar tagihan dengan paid/outstanding + filter status/kelas/pencarian; statement siswa (termasuk saldo kredit); `POST /invoices/mark-overdue` memperbarui tagihan lewat jatuh tempo. Tes integrasi 5.
 - [ ] **T9.5** Pembayaran + alokasi + kuitansi PDF + void (jurnal balik) + Idempotency-Key.
 - [ ] **T9.6** Serah-terima kas + saldo kustodian.
 - [ ] **T9.7** Pengeluaran: draft→submit→approve→paid + otorisasi assignment.
