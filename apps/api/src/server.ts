@@ -11,6 +11,7 @@ import { registerRbacRoutes } from './rbac/routes.js';
 import { cloudflareAccess } from './platform/access.js';
 import { registerPlatformRoutes } from './platform/routes.js';
 import { registerExamRoutes } from './exams/routes.js';
+import { registerFinanceRoutes } from './finance/routes.js';
 import { registerMediaRoutes } from './media/routes.js';
 import { registerParticipantRoutes } from './participant/routes.js';
 import { registerStudentRoutes } from './students/routes.js';
@@ -58,6 +59,7 @@ registerMediaRoutes(app, {
 });
 registerExamRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerParticipantRoutes(app, { pool: db, secret: env.AUTH_SECRET });
+registerFinanceRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
