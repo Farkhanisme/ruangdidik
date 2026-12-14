@@ -39,7 +39,7 @@
 |---|---|---|---|
 | D1 | Multi-tenant ketat: `school_id` di semua entitas domain + RLS + konteks transaksi aplikasi | Satu query lupa filter = kebocoran antar-sekolah | Semua akses DB lewat satu helper `withTenant()` |
 | D2 | Keuangan **double-entry append-only** (jurnal + saldo turunan), pinjaman = perpindahan saldo dana + kontrak pinjaman | Salah catat uang tidak bisa di-*undo* | Tidak ada `UPDATE`/`DELETE` pada jurnal terposting; koreksi = jurnal balik |
-| D3 | Urutan fitur: **Ujian → Absensi → Keuangan → Dashboard**, dengan **dashboard diiris per fitur** | Ujian punya tenggat Maret; hardware sudah ada; dashboard adalah agregator | Gate keras antar-fase; dashboard tidak dibangun monolitik di akhir |
+| D3 | Urutan fitur: **Ujian → Keuangan → Absensi → Dashboard**, dengan **dashboard diiris per fitur** (direvisi 14 Des 2026 atas persetujuan pemilik: hardware absensi belum dirakit) | Ujian punya tenggat Maret; keuangan tidak bergantung hardware; dashboard adalah agregator | Gate keras antar-fase; dashboard tidak dibangun monolitik di akhir |
 | D4 | Inti akademik **minimal** (opsi A): tahun ajaran, semester, kelas, mapel, enrollment, penugasan guru | Cukup untuk ujian; rapor/jadwal menyusul | Tidak ada modul rapor/jadwal di P1 |
 | D5 | Ujian **hanya pilihan ganda**, mendukung stimulus bersama, gambar, dan RTL Arab | Sesuai 4 file soal yang diberikan | Tidak ada esai/uraian di Maret; skoring otomatis |
 | D6 | Siswa **BYOD**, integritas bersifat **deteksi**, bukan pencegahan | Realistis untuk sekolah pilot | `FLAG_SECURE`, event lifecycle, sesi tunggal, flag untuk pengawas |

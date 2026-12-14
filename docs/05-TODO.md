@@ -246,9 +246,10 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 
 ## M9 — P3 Keuangan (Juli–September)
 
-- [ ] **T9.1** Migrasi `0011_finance.sql`: funds, accounts, periods, sequences, journal, invoices, payments, student_credits, custody, expenses, loans, `idempotency_keys`; semua kolom nominal `numeric(18,2)` + CHECK nilai bulat (`value = trunc(value)`).
-- [ ] **T9.2** Trigger: balance deferred, one-side line, immutability, period-open, `next_document_no`.
-  - Verifikasi: tes memaksa jurnal tidak balance → ditolak.
+- [x] **T9.1** Migrasi `0011_finance.sql`: funds, accounts, periods, sequences, journal, invoices, payments, student_credits, custody, expenses, loans, `idempotency_keys`; semua kolom nominal `numeric(18,2)` + CHECK nilai bulat (`value = trunc(value)`).
+  - Status: selesai sebagai `0019_finance.sql`. Enum akun/jurnal/tagihan/pembayaran/periode; tabel komponen dana, akun, periode fiskal, sequence dokumen, jurnal+baris, tagihan+skema, pembayaran+alokasi, kredit siswa, kustodian, pengeluaran, pinjaman+angsuran, pengaturan (ambang principal Rp 1.000.000), idempotency. RLS + policy tenant di semua tabel; permission finance.*. Nominal `numeric(18,2)` + CHECK sisi debit/kredit.
+- [x] **T9.2** Trigger: balance deferred, one-side line, immutability, period-open, `next_document_no`.
+  - Status: selesai. Trigger balance deferred (`JOURNAL_NOT_BALANCED`), entri/baris posted immutable, dimensi dana wajib untuk revenue/expense/equity dan terlarang untuk asset/liability, posting ditolak di periode tertutup, `next_document_no` atomik. Tes integrasi 6 (balance, immutability, dimensi, periode, nomor, RLS 2 tenant).
 - [ ] **T9.3** Bagan akun standar saat onboarding + CRUD (tanpa hapus akun bersaldo).
 - [ ] **T9.4** Skema tagihan + generator idempoten + status + job overdue.
 - [ ] **T9.5** Pembayaran + alokasi + kuitansi PDF + void (jurnal balik) + Idempotency-Key.
