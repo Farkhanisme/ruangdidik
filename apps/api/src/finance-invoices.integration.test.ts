@@ -7,6 +7,7 @@ import { hashPassword } from './auth/password.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { appDatabaseUrl } from './db.js';
 import { registerFinanceRoutes } from './finance/routes.js';
+import { registerPaymentRoutes } from './finance/payments.js';
 import { createCan } from './rbac/can.js';
 
 try {
@@ -39,6 +40,7 @@ registerAuthRoutes(app, {
   limits: { login: 1000, loginIp: 1000 },
 });
 registerFinanceRoutes(app, { pool: db, secret: SECRET, can });
+registerPaymentRoutes(app, { pool: db, secret: SECRET, can });
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -134,14 +136,24 @@ beforeAll(async () => {
     headers: bearer(adminToken),
   });
   expect(setup.statusCode).toBe(200);
+
+  const period = await app.inject({
+    method: 'POST',
+    url: '/v1/finance/periods',
+    headers: bearer(adminToken),
+    payload: { periodStart: '2027-01-01', periodEnd: '2027-01-31' },
+  });
+  expect(period.statusCode).toBe(201);
 });
 
 afterAll(async () => {
   const ids = [[schoolId]];
+  const client = await owner.connect();
+  await client.query('set session_replication_role = replica');
   for (const table of [
     'payment_allocations',
-    'payments',
     'student_credits',
+    'payments',
     'invoices',
     'invoice_schedules',
     'journal_lines',
@@ -158,15 +170,17 @@ afterAll(async () => {
     'terms',
     'academic_years',
   ]) {
-    await owner.query(`delete from ${table} where school_id = any($1::uuid[])`, ids);
+    await client.query(`delete from ${table} where school_id = any($1::uuid[])`, ids);
   }
-  await owner.query('delete from credential_issuances where school_id = any($1::uuid[])', ids);
+  await client.query('delete from credential_issuances where school_id = any($1::uuid[])', ids);
   await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
   await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
-  await owner.query('delete from users where school_id = any($1::uuid[])', ids);
-  await owner.query('delete from schools where id = any($1::uuid[])', ids);
+  await client.query('delete from users where school_id = any($1::uuid[])', ids);
+  await client.query('delete from schools where id = any($1::uuid[])', ids);
+  await client.query('set session_replication_role = origin');
+  client.release();
   await app.close();
   await owner.end();
   await db.end();
@@ -334,5 +348,149 @@ describe('tagihan siswa', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe('TERM_MISMATCH');
     await owner.query('delete from academic_years where id = $1', [otherYear]);
+  });
+});
+
+describe('pembayaran', () => {
+  const pay = (payload: Record<string, unknown>, key: string | null = randomUUID()) =>
+    app.inject({
+      method: 'POST',
+      url: '/v1/finance/payments',
+      headers: {
+        ...bearer(adminToken),
+        ...(key ? { 'idempotency-key': key } : {}),
+      },
+      payload,
+    });
+
+  const context = async () => {
+    const accounts = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/accounts',
+      headers: bearer(adminToken),
+    });
+    const cash = (accounts.json().data as { id: string; code: string }[]).find(
+      (row) => row.code === 'KAS_TU',
+    )!.id;
+    const invoices = await app.inject({
+      method: 'GET',
+      url: `/v1/finance/invoices?status=open&q=Siswa%20A1`,
+      headers: bearer(adminToken),
+    });
+    const invoice = (invoices.json().data as { id: string; outstanding: string }[])[0]!;
+    return { cash, invoice };
+  };
+
+  it('mewajibkan Idempotency-Key dan menolak guru', async () => {
+    const { cash, invoice } = await context();
+    const noKey = await pay(
+      {
+        studentId: studentA1,
+        paidAt: '2027-01-05T08:00:00+07:00',
+        method: 'cash',
+        cashAccountId: cash,
+        amount: 1000,
+        allocations: [{ invoiceId: invoice.id, amount: 1000 }],
+      },
+      null,
+    );
+    expect(noKey.statusCode).toBe(400);
+    expect(noKey.json().error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+
+    const forbidden = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/payments',
+      headers: { ...bearer(teacherToken), 'idempotency-key': randomUUID() },
+      payload: {},
+    });
+    expect(forbidden.statusCode).toBe(403);
+  });
+
+  it('mencatat pembayaran, alokasi, kuitansi, dan idempoten', async () => {
+    const { cash, invoice } = await context();
+    const key = randomUUID();
+    const payload = {
+      studentId: studentA1,
+      paidAt: '2027-01-05T08:00:00+07:00',
+      method: 'cash',
+      cashAccountId: cash,
+      amount: 100000,
+      allocations: [{ invoiceId: invoice.id, amount: 100000 }],
+    };
+
+    const first = await pay(payload, key);
+    expect(first.statusCode).toBe(201);
+    const payment = first.json().data;
+    expect(payment.receiptNo).toMatch(/^KWT\/2027-01\/\d{6}$/);
+
+    const replay = await pay(payload, key);
+    expect(replay.statusCode).toBe(201);
+    expect(replay.json().data.receiptNo).toBe(payment.receiptNo);
+
+    const conflict = await pay({ ...payload, amount: 90000 }, key);
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json().error.code).toBe('IDEMPOTENCY_CONFLICT');
+
+    const receipt = await app.inject({
+      method: 'GET',
+      url: `/v1/finance/payments/${payment.id}/receipt.pdf`,
+      headers: bearer(adminToken),
+    });
+    expect(receipt.statusCode).toBe(200);
+    expect(receipt.headers['content-type']).toContain('application/pdf');
+    expect(receipt.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+
+    const invoices = await app.inject({
+      method: 'GET',
+      url: `/v1/finance/invoices?q=Siswa%20A1`,
+      headers: bearer(adminToken),
+    });
+    const row = (
+      invoices.json().data as { id: string; status: string; outstanding: string }[]
+    ).find((item) => item.id === invoice.id)!;
+    expect(row.status).toBe('partial');
+    expect(Number(row.outstanding)).toBe(Number(invoice.outstanding) - 100000);
+
+    // Void: jurnal balik, tagihan kembali terbuka.
+    const voided = await app.inject({
+      method: 'POST',
+      url: `/v1/finance/payments/${payment.id}/void`,
+      headers: bearer(adminToken),
+      payload: { reason: 'Salah input' },
+    });
+    expect(voided.statusCode).toBe(200);
+    expect(voided.json().data.reversalEntryId).toBeTruthy();
+
+    const afterVoid = await app.inject({
+      method: 'GET',
+      url: `/v1/finance/invoices?q=Siswa%20A1`,
+      headers: bearer(adminToken),
+    });
+    const restored = (
+      afterVoid.json().data as { id: string; status: string; outstanding: string }[]
+    ).find((item) => item.id === invoice.id)!;
+    expect(restored.status).toBe('open');
+    expect(Number(restored.outstanding)).toBe(Number(invoice.outstanding));
+  });
+
+  it('kelebihan bayar menjadi kredit siswa', async () => {
+    const { cash } = await context();
+    const res = await pay({
+      studentId: studentA1,
+      paidAt: '2027-01-06T08:00:00+07:00',
+      method: 'transfer',
+      cashAccountId: cash,
+      amount: 200000,
+      allocations: [],
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().data.credit).toBe(200000);
+
+    const statement = await app.inject({
+      method: 'GET',
+      url: `/v1/finance/students/${studentA1}/statement`,
+      headers: bearer(adminToken),
+    });
+    expect(statement.json().data.creditRemaining).toBe(200000);
   });
 });
