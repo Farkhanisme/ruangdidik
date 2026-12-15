@@ -15,6 +15,8 @@ import { registerFinanceRoutes } from './finance/routes.js';
 import { registerPaymentRoutes } from './finance/payments.js';
 import { registerReportRoutes } from './finance/reports.js';
 import { registerExpenseRoutes } from './finance/expenses.js';
+import { registerCustodyRoutes } from './finance/custody.js';
+import { registerLoanRoutes } from './finance/loans.js';
 import { registerMediaRoutes } from './media/routes.js';
 import { registerParticipantRoutes } from './participant/routes.js';
 import { registerStudentRoutes } from './students/routes.js';
@@ -66,6 +68,8 @@ registerFinanceRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerPaymentRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerReportRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerExpenseRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+registerCustodyRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+registerLoanRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
