@@ -806,6 +806,7 @@ function TenantApp() {
         <FinancePage
           canManage={user.permissions.includes('finance.manage')}
           canRecord={user.permissions.includes('finance.payment.record')}
+          canApprove={user.permissions.includes('finance.expense.approve')}
           canReport={user.permissions.includes('finance.report.read')}
         />
       ) : current === 'students' ? (

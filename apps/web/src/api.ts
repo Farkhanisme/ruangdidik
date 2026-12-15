@@ -869,3 +869,62 @@ export const setupFinance = () =>
   call<{ accounts: number; funds: number; periodId: string }>('/v1/finance/setup', {
     method: 'POST',
   });
+
+export interface FinanceExpense {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string;
+  amount: string;
+  expense_date: string;
+  status: string;
+  fund_component_id: string;
+  fund_code: string;
+  fund_name: string;
+  cash_account_name: string | null;
+  requested_by_name: string;
+  approved_at: string | null;
+  paid_at: string | null;
+}
+
+export const listFinanceExpenses = (status?: string) =>
+  call<FinanceExpense[]>(
+    `/v1/finance/expenses${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+  );
+
+export const createFinanceExpense = (input: {
+  fundComponentId: string;
+  title: string;
+  description?: string;
+  category: 'operasional' | 'kegiatan' | 'konsumsi' | 'lain';
+  amount: number;
+  expenseDate: string;
+}) =>
+  call<{ id: string }>('/v1/finance/expenses', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const submitFinanceExpense = (id: string) =>
+  call<{ id: string }>(`/v1/finance/expenses/${id}/submit`, { method: 'POST' });
+
+export const approveFinanceExpense = (id: string) =>
+  call<{ id: string }>(`/v1/finance/expenses/${id}/approve`, { method: 'POST' });
+
+export const rejectFinanceExpense = (id: string, reason: string) =>
+  call<{ id: string }>(`/v1/finance/expenses/${id}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+
+export const payFinanceExpense = (id: string, cashAccountId: string) =>
+  call<{ id: string }>(`/v1/finance/expenses/${id}/pay`, {
+    method: 'POST',
+    body: JSON.stringify({ cashAccountId }),
+  });
+
+export const voidFinanceExpense = (id: string, reason: string) =>
+  call<{ id: string }>(`/v1/finance/expenses/${id}/void`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });

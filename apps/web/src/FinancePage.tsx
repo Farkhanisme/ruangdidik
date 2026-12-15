@@ -25,6 +25,8 @@ import { StatusBadge } from './components/common/status-badge.js';
 import { selectClass } from './lib/ui.js';
 import {
   ApiError,
+  approveFinanceExpense,
+  createFinanceExpense,
   createInvoiceSchedule,
   downloadFinanceReceipt,
   generateInvoices,
@@ -36,19 +38,25 @@ import {
   listAcademicYears,
   listClasses,
   listFinanceAccounts,
+  listFinanceExpenses,
   listFinanceInvoices,
   listFinancePayments,
   listFundComponents,
   listInvoiceSchedules,
   listStudents,
   listTerms,
+  payFinanceExpense,
   recordFinancePayment,
+  rejectFinanceExpense,
   setupFinance,
+  submitFinanceExpense,
   updateFinanceSettings,
+  voidFinanceExpense,
   type AcademicYear,
   type CashBook,
   type ClassOption,
   type FinanceAccount,
+  type FinanceExpense,
   type FinancePaymentRow,
   type FinanceSettings,
   type FinanceSummary,
@@ -73,15 +81,17 @@ const monthRange = (month: string): [string, string] => {
   return [`${month}-01`, `${month}-${String(last).padStart(2, '0')}`];
 };
 
-type Tab = 'summary' | 'invoices' | 'payments' | 'reports';
+type Tab = 'summary' | 'invoices' | 'payments' | 'expenses' | 'reports';
 
 export function FinancePage({
   canManage,
   canRecord,
+  canApprove,
   canReport,
 }: {
   canManage: boolean;
   canRecord: boolean;
+  canApprove: boolean;
   canReport: boolean;
 }) {
   const [tab, setTab] = useState<Tab>('summary');
@@ -113,6 +123,22 @@ export function FinancePage({
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<InvoiceRow | null>(null);
+  const [expenses, setExpenses] = useState<FinanceExpense[]>([]);
+  const [expenseStatus, setExpenseStatus] = useState('');
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [expensePay, setExpensePay] = useState<FinanceExpense | null>(null);
+  const [expensePayAccount, setExpensePayAccount] = useState('');
+  const [expenseVoid, setExpenseVoid] = useState<FinanceExpense | null>(null);
+  const [expenseReject, setExpenseReject] = useState<FinanceExpense | null>(null);
+  const [reason, setReason] = useState('');
+  const [expenseForm, setExpenseForm] = useState({
+    fundComponentId: '',
+    title: '',
+    description: '',
+    category: 'operasional' as 'operasional' | 'kegiatan' | 'konsumsi' | 'lain',
+    amount: '',
+    expenseDate: today(),
+  });
   const [busy, setBusy] = useState(false);
 
   const [scheduleForm, setScheduleForm] = useState({
@@ -136,6 +162,14 @@ export function FinancePage({
     cashAccountId: '',
     note: '',
   });
+
+  const loadExpenses = useCallback(async () => {
+    try {
+      setExpenses(await listFinanceExpenses(expenseStatus ? expenseStatus : undefined));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, [expenseStatus]);
 
   const loadBase = useCallback(async () => {
     try {
@@ -198,6 +232,7 @@ export function FinancePage({
   }, [loadBase, loadHelpers, loadInvoices]);
 
   useEffect(() => {
+    if (tab === 'expenses') void loadExpenses();
     if (tab === 'invoices') void loadInvoices();
     if (tab === 'payments')
       void listFinancePayments({})
@@ -213,7 +248,7 @@ export function FinancePage({
         })
         .catch((err: unknown) => setError(errorText(err)));
     }
-  }, [tab, month, canReport, loadInvoices]);
+  }, [tab, month, canReport, loadInvoices, loadExpenses]);
 
   const runSetup = async () => {
     setBusy(true);
@@ -234,6 +269,92 @@ export function FinancePage({
       await updateFinanceSettings({ principalApprovalThreshold: Number(threshold) });
       toast.success('Ambang persetujuan diperbarui');
       await loadBase();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitExpense = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await createFinanceExpense({
+        fundComponentId: expenseForm.fundComponentId,
+        title: expenseForm.title,
+        ...(expenseForm.description ? { description: expenseForm.description } : {}),
+        category: expenseForm.category,
+        amount: Number(expenseForm.amount),
+        expenseDate: expenseForm.expenseDate,
+      });
+      toast.success('Draft pengeluaran dibuat');
+      setExpenseOpen(false);
+      setExpenseForm({ ...expenseForm, title: '', description: '', amount: '' });
+      await loadExpenses();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const expenseAction = async (action: () => Promise<unknown>, success: string) => {
+    setBusy(true);
+    try {
+      await action();
+      toast.success(success);
+      await loadExpenses();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitPayExpense = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!expensePay) return;
+    setBusy(true);
+    try {
+      await payFinanceExpense(expensePay.id, expensePayAccount);
+      toast.success('Pengeluaran dibayar');
+      setExpensePay(null);
+      await Promise.all([loadExpenses(), loadBase()]);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitVoidExpense = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!expenseVoid) return;
+    setBusy(true);
+    try {
+      await voidFinanceExpense(expenseVoid.id, reason);
+      toast.success('Pengeluaran dibatalkan (jurnal balik)');
+      setExpenseVoid(null);
+      setReason('');
+      await Promise.all([loadExpenses(), loadBase()]);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitRejectExpense = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!expenseReject) return;
+    setBusy(true);
+    try {
+      await rejectFinanceExpense(expenseReject.id, reason);
+      toast.success('Pengeluaran ditolak');
+      setExpenseReject(null);
+      setReason('');
+      await loadExpenses();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -373,6 +494,7 @@ export function FinancePage({
             ['summary', 'Ringkasan'],
             ['invoices', 'Tagihan'],
             ['payments', 'Pembayaran'],
+            ...(canRecord || canApprove ? ([['expenses', 'Pengeluaran']] as [Tab, string][]) : []),
             ['reports', 'Laporan'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -695,6 +817,180 @@ export function FinancePage({
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {tab === 'expenses' && (
+        <Card>
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <CardTitle className="text-base">Pengeluaran</CardTitle>
+            <div className="flex flex-wrap gap-2">
+              <select
+                className={selectClass}
+                aria-label="Status pengeluaran"
+                value={expenseStatus}
+                onChange={(event) => setExpenseStatus(event.target.value)}
+              >
+                <option value="">Semua status</option>
+                <option value="draft">Draft</option>
+                <option value="submitted">Diajukan</option>
+                <option value="approved">Disetujui</option>
+                <option value="rejected">Ditolak</option>
+                <option value="paid">Dibayar</option>
+                <option value="void">Batal</option>
+              </select>
+              {canRecord && (
+                <Button type="button" size="sm" onClick={() => setExpenseOpen(true)}>
+                  <Plus /> Pengeluaran baru
+                </Button>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>Judul</TableHead>
+                  <TableHead>Dana</TableHead>
+                  <TableHead>Kategori</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Nominal</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {expenses.map((expense) => {
+                  const above =
+                    Number(expense.amount) > Number(settings?.principal_approval_threshold ?? 0);
+                  return (
+                    <TableRow key={expense.id}>
+                      <TableCell className="text-xs">
+                        {String(expense.expense_date).slice(0, 10)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="grid gap-0.5">
+                          <span>{expense.title}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {expense.requested_by_name}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell>{expense.fund_code}</TableCell>
+                      <TableCell>{expense.category}</TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          tone={
+                            expense.status === 'paid'
+                              ? 'success'
+                              : expense.status === 'rejected' || expense.status === 'void'
+                                ? 'danger'
+                                : expense.status === 'approved'
+                                  ? 'success'
+                                  : 'warning'
+                          }
+                        >
+                          {expense.status}
+                        </StatusBadge>
+                      </TableCell>
+                      <TableCell className="text-right">{rupiah(expense.amount)}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {expense.status === 'draft' && canRecord && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() =>
+                                void expenseAction(
+                                  () => submitFinanceExpense(expense.id),
+                                  'Pengeluaran diajukan',
+                                )
+                              }
+                            >
+                              Ajukan
+                            </Button>
+                          )}
+                          {expense.status === 'submitted' && canApprove && (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() =>
+                                  void expenseAction(
+                                    () => approveFinanceExpense(expense.id),
+                                    'Pengeluaran disetujui',
+                                  )
+                                }
+                              >
+                                Setujui
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() => {
+                                  setExpenseReject(expense);
+                                  setReason('');
+                                }}
+                              >
+                                Tolak
+                              </Button>
+                            </>
+                          )}
+                          {(expense.status === 'approved' ||
+                            (expense.status === 'submitted' && !above)) &&
+                            canRecord && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() => {
+                                  setExpensePay(expense);
+                                  setExpensePayAccount(
+                                    settings?.default_cash_account_id ??
+                                      accounts.find((row) => row.is_cash)?.id ??
+                                      '',
+                                  );
+                                }}
+                              >
+                                Bayar
+                              </Button>
+                            )}
+                          {expense.status === 'paid' && canRecord && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => {
+                                setExpenseVoid(expense);
+                                setReason('');
+                              }}
+                            >
+                              Batalkan
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {expenses.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-muted-foreground">
+                      Belum ada pengeluaran.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
 
       {tab === 'reports' && canReport && (
@@ -1088,6 +1384,193 @@ export function FinancePage({
               </Button>
               <Button type="submit" disabled={busy || !payForm.cashAccountId}>
                 Simpan pembayaran
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={expenseOpen} onOpenChange={setExpenseOpen}>
+        <DialogContent>
+          <form onSubmit={submitExpense} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Pengeluaran baru</DialogTitle>
+              <DialogDescription>Draft dulu; ajukan lalu setujui/bayar.</DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Komponen dana
+              <select
+                className={selectClass}
+                value={expenseForm.fundComponentId}
+                onChange={(event) =>
+                  setExpenseForm({ ...expenseForm, fundComponentId: event.target.value })
+                }
+                required
+              >
+                <option value="">Pilih komponen</option>
+                {funds.map((fund) => (
+                  <option key={fund.id} value={fund.id}>
+                    {fund.code} · {fund.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs">
+              Judul
+              <Input
+                value={expenseForm.title}
+                onChange={(event) => setExpenseForm({ ...expenseForm, title: event.target.value })}
+                required
+              />
+            </label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs">
+                Kategori
+                <select
+                  className={selectClass}
+                  value={expenseForm.category}
+                  onChange={(event) =>
+                    setExpenseForm({
+                      ...expenseForm,
+                      category: event.target.value as typeof expenseForm.category,
+                    })
+                  }
+                >
+                  <option value="operasional">Operasional</option>
+                  <option value="kegiatan">Kegiatan</option>
+                  <option value="konsumsi">Konsumsi</option>
+                  <option value="lain">Lain</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Tanggal
+                <Input
+                  type="date"
+                  value={expenseForm.expenseDate}
+                  onChange={(event) =>
+                    setExpenseForm({ ...expenseForm, expenseDate: event.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label className="grid gap-1 text-xs">
+                Nominal
+                <Input
+                  type="number"
+                  min={1}
+                  value={expenseForm.amount}
+                  onChange={(event) =>
+                    setExpenseForm({ ...expenseForm, amount: event.target.value })
+                  }
+                  required
+                />
+              </label>
+            </div>
+            <Input
+              placeholder="Keterangan (opsional)"
+              value={expenseForm.description}
+              onChange={(event) =>
+                setExpenseForm({ ...expenseForm, description: event.target.value })
+              }
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setExpenseOpen(false)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy || !expenseForm.fundComponentId}>
+                Simpan draft
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(expensePay)} onOpenChange={(open) => !open && setExpensePay(null)}>
+        <DialogContent>
+          <form onSubmit={submitPayExpense} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Bayar {expensePay?.title}</DialogTitle>
+              <DialogDescription>
+                {expensePay ? rupiah(expensePay.amount) : ''} dari {expensePay?.fund_code}
+              </DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Akun kas/bank
+              <select
+                className={selectClass}
+                value={expensePayAccount}
+                onChange={(event) => setExpensePayAccount(event.target.value)}
+                required
+              >
+                <option value="">Pilih akun</option>
+                {accounts
+                  .filter((account) => account.is_cash)
+                  .map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.code} · {account.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setExpensePay(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy || !expensePayAccount}>
+                Bayar
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(expenseVoid)} onOpenChange={(open) => !open && setExpenseVoid(null)}>
+        <DialogContent>
+          <form onSubmit={submitVoidExpense} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Batalkan {expenseVoid?.title}?</DialogTitle>
+              <DialogDescription>Jurnal balik akan dibuat; alasan wajib.</DialogDescription>
+            </DialogHeader>
+            <Input
+              placeholder="Alasan pembatalan"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              required
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setExpenseVoid(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Batalkan
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(expenseReject)}
+        onOpenChange={(open) => !open && setExpenseReject(null)}
+      >
+        <DialogContent>
+          <form onSubmit={submitRejectExpense} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Tolak {expenseReject?.title}?</DialogTitle>
+              <DialogDescription>Alasan penolakan dicatat.</DialogDescription>
+            </DialogHeader>
+            <Input
+              placeholder="Alasan penolakan"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              required
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setExpenseReject(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Tolak
               </Button>
             </DialogFooter>
           </form>
