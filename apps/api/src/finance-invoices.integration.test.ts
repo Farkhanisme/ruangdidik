@@ -8,6 +8,7 @@ import { registerAuthRoutes } from './auth/routes.js';
 import { appDatabaseUrl } from './db.js';
 import { registerFinanceRoutes } from './finance/routes.js';
 import { registerPaymentRoutes } from './finance/payments.js';
+import { registerReportRoutes } from './finance/reports.js';
 import { createCan } from './rbac/can.js';
 
 try {
@@ -41,6 +42,7 @@ registerAuthRoutes(app, {
 });
 registerFinanceRoutes(app, { pool: db, secret: SECRET, can });
 registerPaymentRoutes(app, { pool: db, secret: SECRET, can });
+registerReportRoutes(app, { pool: db, secret: SECRET, can });
 
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 
@@ -492,5 +494,61 @@ describe('pembayaran', () => {
       headers: bearer(adminToken),
     });
     expect(statement.json().data.creditRemaining).toBe(200000);
+  });
+});
+
+describe('laporan keuangan', () => {
+  it('buku kas memuat saldo berjalan dari pembayaran posted', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/reports/cash-book?from=2026-12-01&to=2027-01-31',
+      headers: bearer(adminToken),
+    });
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    const kas = (data.accounts as { code: string; balance: number }[]).find(
+      (row) => row.code === 'KAS_TU',
+    )!;
+    expect(kas.balance).toBe(200000);
+    const last = (data.rows as { balance: number }[]).at(-1)!;
+    expect(last.balance).toBe(200000);
+  });
+
+  it('saldo dana, tunggakan, dan rekap pembayaran konsisten', async () => {
+    const funds = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/reports/fund-balances?asOf=2027-01-31',
+      headers: bearer(adminToken),
+    });
+    expect(funds.statusCode).toBe(200);
+    expect(
+      (funds.json().data as { balance: string }[]).every((row) => Number(row.balance) === 0),
+    ).toBe(true);
+
+    const outstanding = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/reports/outstanding',
+      headers: bearer(adminToken),
+    });
+    expect(outstanding.statusCode).toBe(200);
+    expect(outstanding.json().data.total).toBeGreaterThan(0);
+    expect(outstanding.json().data.byFund.length).toBeGreaterThan(0);
+
+    const payments = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/reports/payments?from=2026-12-01&to=2027-01-31',
+      headers: bearer(adminToken),
+    });
+    expect(payments.statusCode).toBe(200);
+    expect(payments.json().data).toMatchObject({ count: 1, total: 200000 });
+  });
+
+  it('menolak laporan untuk peran tanpa izin', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/reports/cash-book',
+      headers: bearer(teacherToken),
+    });
+    expect(res.statusCode).toBe(403);
   });
 });

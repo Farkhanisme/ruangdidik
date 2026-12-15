@@ -98,11 +98,27 @@ elif [ -n "$oldest" ] && [ "$oldest" -gt 600 ]; then
   warn+=("outbox tertua ${oldest}s")
 fi
 
+# Notifikasi yang sama tidak diulang tiap 15 menit; kirim ulang tiap 6 jam.
+state_file=${SIMOS_HEALTH_STATE:-/run/simos-health-alert}
 if [ ${#fail[@]} -gt 0 ] || [ ${#warn[@]} -gt 0 ]; then
   body=$(printf '%s\n' "${fail[@]:-}" "${warn[@]:-}" | grep -v '^$')
   title="SIMOS: ${#fail[@]} gagal, ${#warn[@]} peringatan"
-  [ ${#fail[@]} -gt 0 ] && notify "$title" "$body" urgent rotating_light || notify "$title" "$body" default warning
+  now=$(date +%s)
+  hash=$(printf '%s\n%s' "$title" "$body" | sha256sum | cut -d' ' -f1)
+  send=1
+  if [ -r "$state_file" ]; then
+    read -r last_at last_hash < "$state_file" || true
+    if [ "${last_hash:-}" = "$hash" ] && [ $((now - ${last_at:-0})) -lt 21600 ]; then
+      send=0
+    fi
+  fi
+  if [ "$send" -eq 1 ]; then
+    [ ${#fail[@]} -gt 0 ] && notify "$title" "$body" urgent rotating_light || notify "$title" "$body" default warning
+    printf '%s %s\n' "$now" "$hash" > "$state_file" 2>/dev/null || true
+  fi
   printf 'GAGAL:\n%s\nPERINGATAN:\n%s\n' "$(printf '%s\n' "${fail[@]:-}")" "$(printf '%s\n' "${warn[@]:-}")"
+else
+  rm -f "$state_file" 2>/dev/null || true
 fi
 
 [ ${#fail[@]} -eq 0 ] || exit 1

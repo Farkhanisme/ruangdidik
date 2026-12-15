@@ -15,6 +15,17 @@ file="$dir/simos-$stamp.dump"
 cleanup() { rm -f "$file"; }
 trap cleanup ERR
 
+# Timer catch-up setelah boot bisa mendahului Postgres siap.
+ready=0
+for _ in $(seq 1 30); do
+  if docker compose exec -T postgres sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' 2>/dev/null; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+[ "$ready" -eq 1 ] || { echo "postgres tidak siap setelah 60 detik"; exit 1; }
+
 # Nama user/db diambil dari environment container, bukan dari host.
 docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$file"
 

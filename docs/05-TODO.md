@@ -260,6 +260,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
 - [ ] **T9.7** Pengeluaran: draft→submit→approve→paid + otorisasi assignment.
 - [ ] **T9.8** Pinjaman: propose→approve→disburse→repay + rekonsiliasi outstanding.
 - [ ] **T9.9** Laporan: buku kas, saldo dana, rekap, tunggakan, pinjaman, neraca sederhana, audit trail.
+  - Status: sebagian (sesuai cakupan A). `GET /v1/finance/reports/cash-book` (baris jurnal kas + saldo berjalan + saldo per akun), `fund-balances` (saldo per komponen dana s.d. tanggal), `outstanding` (tunggakan per siswa + rekap per dana), `payments` (rekap harian per metode). Tes integrasi 3. Belum: laporan pinjaman, neraca sederhana, tampilan audit trail (menunggu T9.8/T9.10) dan ekspor XLSX.
 - [ ] **T9.10** Tutup buku + buka kembali (beralasan) + penyesuaian kas.
 - [ ] **T9.11** Web: dashboard TU, pembayaran, pengeluaran, pinjaman, laporan.
 - [ ] **T9.12** Uji rekonsiliasi 1 bulan data sintetis (Python).

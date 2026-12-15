@@ -348,6 +348,8 @@ systemctl list-timers | grep simos
 
 Semua skrip di `deploy/ops/`. Kegagalan mengirim notifikasi ke **ntfy.sh** dengan topik acak di `/etc/simos/alert.env` (mode 600); berlangganan lewat aplikasi ntfy. Tidak ada kredensial, tidak ada data siswa yang dikirim — hanya ringkasan kegagalan.
 
+`backup.sh` dan `restore-drill.sh` menunggu `pg_isready` (maks 60 dtk) sebelum bekerja, karena timer `Persistent=true` bisa menjalankan catch-up saat boot sebelum Postgres siap. `healthcheck.sh` tidak mengulang notifikasi dengan isi sama tiap 15 menit — notifikasi yang sama dikirim ulang maksimal tiap 6 jam sampai masalahnya hilang; status kembali bersih menghapus penanda di `/run/simos-health-alert`.
+
 **Restore manual** (kalau drill otomatis perlu ditelusuri):
 
 > **Urutan DR yang benar:** jalankan `sudo bash deploy/set-app-role.sh` **sebelum** `pg_restore`. `pg_dump` tidak menyertakan role (katalog `pg_authid` bersifat level cluster), padahal dump memuat `GRANT ... TO app_rw` yang gagal bila role belum ada. Drill otomatis memulihkan ke cluster yang sama, tempat role sudah ada, jadi drill **tidak** menguji langkah ini. Hal yang sama berlaku untuk `.env` yang dipulihkan dari backup: password `app_rw` diselaraskan ulang oleh skrip itu.

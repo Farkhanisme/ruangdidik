@@ -9,6 +9,12 @@ scratch=simos_restore
 newest=$(find /data/backups/db -name 'simos-*.dump' -printf '%f\n' 2>/dev/null | sort | tail -1)
 [ -n "$newest" ] || { echo "tidak ada dump"; exit 1; }
 
+# Timer catch-up setelah boot bisa mendahului Postgres siap.
+for _ in $(seq 1 30); do
+  docker compose exec -T postgres sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' 2>/dev/null && break
+  sleep 2
+done
+
 in_pg() { docker compose exec -T postgres sh -c "$1"; }
 drop_scratch() { in_pg "dropdb -U \"\$POSTGRES_USER\" --if-exists --force $scratch" > /dev/null 2>&1 || true; }
 
