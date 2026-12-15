@@ -34,7 +34,7 @@ export interface PaymentDeps {
   can: Can;
 }
 
-interface JournalLine {
+export interface JournalLine {
   accountId: string;
   fundComponentId: string | null;
   debit: number;
@@ -42,7 +42,7 @@ interface JournalLine {
   memo?: string;
 }
 
-function meta(request: FastifyRequest) {
+export function meta(request: FastifyRequest) {
   const agent = request.headers['user-agent'];
   return {
     ip: clientIp(request),
@@ -50,7 +50,7 @@ function meta(request: FastifyRequest) {
   };
 }
 
-async function authorize(can: Can, request: FastifyRequest, permission: string) {
+export async function authorize(can: Can, request: FastifyRequest, permission: string) {
   const actor = { schoolId: request.auth.schoolId, userId: request.auth.userId };
   if (!(await can(actor, permission))) {
     throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
@@ -58,7 +58,7 @@ async function authorize(can: Can, request: FastifyRequest, permission: string) 
   return actor;
 }
 
-async function periodOf(client: PoolClient, schoolId: string, at: string) {
+export async function periodOf(client: PoolClient, schoolId: string, at: string) {
   const { rows } = await client.query<{ entry_date: string; period_key: string }>(
     `select (($2::timestamptz) at time zone coalesce(s.timezone, 'Asia/Jakarta'))::date::text as entry_date,
             to_char(($2::timestamptz) at time zone coalesce(s.timezone, 'Asia/Jakarta'), 'YYYY-MM') as period_key
@@ -69,7 +69,7 @@ async function periodOf(client: PoolClient, schoolId: string, at: string) {
   return rows[0];
 }
 
-async function createPostedEntry(
+export async function createPostedEntry(
   client: PoolClient,
   schoolId: string,
   actorUserId: string,
