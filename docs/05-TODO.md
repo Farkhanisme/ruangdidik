@@ -263,6 +263,7 @@ Format commit: `feat(exam): publish exam package` / `fix(finance): balance trigg
   - Status: sebagian (sesuai cakupan A). `GET /v1/finance/reports/cash-book` (baris jurnal kas + saldo berjalan + saldo per akun), `fund-balances` (saldo per komponen dana s.d. tanggal), `outstanding` (tunggakan per siswa + rekap per dana), `payments` (rekap harian per metode). Tes integrasi 3. Belum: laporan pinjaman, neraca sederhana, tampilan audit trail (menunggu T9.8/T9.10) dan ekspor XLSX.
 - [ ] **T9.10** Tutup buku + buka kembali (beralasan) + penyesuaian kas.
 - [ ] **T9.11** Web: dashboard TU, pembayaran, pengeluaran, pinjaman, laporan.
+  - Status: sebagian (cakupan A). Menu **Keuangan**: Ringkasan (kas, tunggakan, pembayaran bulan ini, saldo per dana, ambang principal), Tagihan (filter, skema tagihan, generate per periode), Pembayaran (pilih siswa → tagihan terbuka → catat bayar → kuitansi; riwayat pembayaran), Laporan (buku kas per bulan, tunggakan, rekap pembayaran). Siapkan keuangan untuk sekolah baru. Belum: pengeluaran/pinjaman/tutup buku UI.
 - [ ] **T9.12** Uji rekonsiliasi 1 bulan data sintetis (Python).
 - [ ] **T9.13** Saldo awal cutover (`source_type='opening'`) + validasi balance + uji restore.
 

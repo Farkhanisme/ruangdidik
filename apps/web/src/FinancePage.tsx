@@ -1,0 +1,1098 @@
+import { useCallback, useEffect, useState } from 'react';
+import { FileText, Plus, Receipt, RefreshCw } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert.js';
+import { Button } from '@/components/ui/button.js';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
+import { Input } from '@/components/ui/input.js';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table.js';
+import { PageHeader } from './components/common/page-header.js';
+import { StatusBadge } from './components/common/status-badge.js';
+import { selectClass } from './lib/ui.js';
+import {
+  ApiError,
+  createInvoiceSchedule,
+  downloadFinanceReceipt,
+  generateInvoices,
+  getCashBook,
+  getFinanceSettings,
+  getFinanceSummary,
+  getOutstandingReport,
+  getPaymentRecap,
+  listAcademicYears,
+  listClasses,
+  listFinanceAccounts,
+  listFinanceInvoices,
+  listFinancePayments,
+  listFundComponents,
+  listInvoiceSchedules,
+  listStudents,
+  listTerms,
+  recordFinancePayment,
+  setupFinance,
+  updateFinanceSettings,
+  type AcademicYear,
+  type CashBook,
+  type ClassOption,
+  type FinanceAccount,
+  type FinancePaymentRow,
+  type FinanceSettings,
+  type FinanceSummary,
+  type FundComponent,
+  type InvoiceRow,
+  type InvoiceSchedule,
+  type OutstandingReport,
+  type StudentRow,
+  type Term,
+} from './api.js';
+import { toast } from 'sonner';
+
+const rupiah = (value: number | string) =>
+  `Rp ${Number(value).toLocaleString('id-ID', { maximumFractionDigits: 0 })}`;
+const errorText = (error: unknown) =>
+  error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
+const today = () => new Date().toISOString().slice(0, 10);
+const currentMonth = () => today().slice(0, 7);
+const monthRange = (month: string): [string, string] => {
+  const [year, index] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(year!, index!, 0)).getUTCDate();
+  return [`${month}-01`, `${month}-${String(last).padStart(2, '0')}`];
+};
+
+type Tab = 'summary' | 'invoices' | 'payments' | 'reports';
+
+export function FinancePage({
+  canManage,
+  canRecord,
+  canReport,
+}: {
+  canManage: boolean;
+  canRecord: boolean;
+  canReport: boolean;
+}) {
+  const [tab, setTab] = useState<Tab>('summary');
+  const [error, setError] = useState('');
+  const [summary, setSummary] = useState<FinanceSummary | null>(null);
+  const [funds, setFunds] = useState<FundComponent[]>([]);
+  const [accounts, setAccounts] = useState<FinanceAccount[]>([]);
+  const [settings, setSettings] = useState<FinanceSettings | null>(null);
+  const [threshold, setThreshold] = useState('');
+  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [schedules, setSchedules] = useState<InvoiceSchedule[]>([]);
+  const [students, setStudents] = useState<StudentRow[]>([]);
+  const [years, setYears] = useState<AcademicYear[]>([]);
+  const [terms, setTerms] = useState<Term[]>([]);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
+  const [payments, setPayments] = useState<FinancePaymentRow[]>([]);
+  const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
+  const [studentId, setStudentId] = useState('');
+  const [studentInvoices, setStudentInvoices] = useState<InvoiceRow[]>([]);
+  const [month, setMonth] = useState(currentMonth());
+  const [cashBook, setCashBook] = useState<CashBook | null>(null);
+  const [outstanding, setOutstanding] = useState<OutstandingReport | null>(null);
+  const [recap, setRecap] = useState<{
+    total: number;
+    count: number;
+    rows: { day: string; method: string; count: number; total: string }[];
+  } | null>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [generateOpen, setGenerateOpen] = useState(false);
+  const [payTarget, setPayTarget] = useState<InvoiceRow | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [scheduleForm, setScheduleForm] = useState({
+    fundComponentId: '',
+    academicYearId: '',
+    termId: '',
+    classId: '',
+    gradeLevel: '',
+    amount: '150000',
+    dueDay: '10',
+    recurrence: 'monthly' as 'monthly' | 'once',
+  });
+  const [generateForm, setGenerateForm] = useState({
+    scheduleId: '',
+    periodKey: currentMonth(),
+    dueDate: `${currentMonth()}-10`,
+  });
+  const [payForm, setPayForm] = useState({
+    amount: '',
+    method: 'cash' as 'cash' | 'transfer' | 'other',
+    cashAccountId: '',
+    note: '',
+  });
+
+  const loadBase = useCallback(async () => {
+    try {
+      const [summaryData, fundRows, accountRows, settingsData] = await Promise.all([
+        getFinanceSummary(),
+        listFundComponents(),
+        listFinanceAccounts(),
+        getFinanceSettings(),
+      ]);
+      setSummary(summaryData);
+      setFunds(fundRows);
+      setAccounts(accountRows);
+      setSettings(settingsData);
+      setThreshold(String(Number(settingsData.principal_approval_threshold)));
+      setError('');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, []);
+
+  const loadInvoices = useCallback(async () => {
+    try {
+      setInvoices(
+        await listFinanceInvoices({
+          ...(status ? { status } : {}),
+          ...(search ? { q: search } : {}),
+        }),
+      );
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, [status, search]);
+
+  const loadHelpers = useCallback(async () => {
+    try {
+      const [scheduleRows, studentRows, yearRows, termRows, classRows, paymentRows] =
+        await Promise.all([
+          listInvoiceSchedules(),
+          listStudents('limit=100'),
+          listAcademicYears(),
+          listTerms(),
+          listClasses(),
+          listFinancePayments({}),
+        ]);
+      setSchedules(scheduleRows);
+      setStudents(studentRows);
+      setYears(yearRows);
+      setTerms(termRows);
+      setClasses(classRows);
+      setPayments(paymentRows);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBase();
+    void loadHelpers();
+    void loadInvoices();
+  }, [loadBase, loadHelpers, loadInvoices]);
+
+  useEffect(() => {
+    if (tab === 'invoices') void loadInvoices();
+    if (tab === 'payments')
+      void listFinancePayments({})
+        .then(setPayments)
+        .catch(() => undefined);
+    if (tab === 'reports' && canReport) {
+      const [from, to] = monthRange(month);
+      void Promise.all([getCashBook(from, to), getOutstandingReport(), getPaymentRecap(from, to)])
+        .then(([cash, arrears, paymentRecap]) => {
+          setCashBook(cash);
+          setOutstanding(arrears);
+          setRecap(paymentRecap);
+        })
+        .catch((err: unknown) => setError(errorText(err)));
+    }
+  }, [tab, month, canReport, loadInvoices]);
+
+  const runSetup = async () => {
+    setBusy(true);
+    try {
+      await setupFinance();
+      toast.success('Keuangan disiapkan');
+      await loadBase();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveThreshold = async () => {
+    setBusy(true);
+    try {
+      await updateFinanceSettings({ principalApprovalThreshold: Number(threshold) });
+      toast.success('Ambang persetujuan diperbarui');
+      await loadBase();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitSchedule = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await createInvoiceSchedule({
+        fundComponentId: scheduleForm.fundComponentId,
+        academicYearId: scheduleForm.academicYearId,
+        ...(scheduleForm.termId ? { termId: scheduleForm.termId } : {}),
+        ...(scheduleForm.classId ? { classId: scheduleForm.classId } : {}),
+        ...(scheduleForm.gradeLevel ? { gradeLevel: Number(scheduleForm.gradeLevel) } : {}),
+        amount: Number(scheduleForm.amount),
+        dueDay: Number(scheduleForm.dueDay),
+        recurrence: scheduleForm.recurrence,
+      });
+      toast.success('Skema tagihan dibuat');
+      setScheduleOpen(false);
+      setSchedules(await listInvoiceSchedules());
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitGenerate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await generateInvoices(generateForm);
+      toast.success(`${result.created} tagihan dibuat untuk ${result.periodKey}`);
+      setGenerateOpen(false);
+      await loadInvoices();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPay = (invoice: InvoiceRow) => {
+    setPayTarget(invoice);
+    setPayForm({
+      amount: String(Number(invoice.outstanding)),
+      method: 'cash',
+      cashAccountId:
+        settings?.default_cash_account_id ?? accounts.find((row) => row.is_cash)?.id ?? '',
+      note: '',
+    });
+  };
+
+  const submitPayment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!payTarget) return;
+    setBusy(true);
+    try {
+      const result = await recordFinancePayment({
+        studentId: payTarget.student_id,
+        paidAt: new Date().toISOString(),
+        method: payForm.method,
+        cashAccountId: payForm.cashAccountId,
+        amount: Number(payForm.amount),
+        allocations: [{ invoiceId: payTarget.id, amount: Number(payForm.amount) }],
+        ...(payForm.note ? { note: payForm.note } : {}),
+      });
+      toast.success(`Pembayaran ${result.receiptNo} tercatat`);
+      setPayTarget(null);
+      await Promise.all([
+        loadInvoices(),
+        listFinancePayments({}).then(setPayments),
+        studentId ? listFinanceInvoices({ studentId }).then(setStudentInvoices) : Promise.resolve(),
+      ]);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const selectStudent = async (id: string) => {
+    setStudentId(id);
+    if (!id) {
+      setStudentInvoices([]);
+      return;
+    }
+    try {
+      setStudentInvoices(await listFinanceInvoices({ studentId: id }));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const openReceipt = async (paymentId: string) => {
+    try {
+      const blob = await downloadFinanceReceipt(paymentId);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  return (
+    <div className="grid gap-4">
+      <PageHeader
+        title="Keuangan"
+        description="Tagihan, pembayaran, dan laporan dana sekolah (double-entry)."
+      >
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => void loadBase()}>
+            <RefreshCw /> Muat ulang
+          </Button>
+          {canManage && funds.length === 0 && (
+            <Button type="button" size="sm" disabled={busy} onClick={() => void runSetup()}>
+              Siapkan keuangan
+            </Button>
+          )}
+        </div>
+      </PageHeader>
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ['summary', 'Ringkasan'],
+            ['invoices', 'Tagihan'],
+            ['payments', 'Pembayaran'],
+            ['reports', 'Laporan'],
+          ] as [Tab, string][]
+        ).map(([id, label]) => (
+          <Button
+            key={id}
+            type="button"
+            size="sm"
+            variant={tab === id ? 'default' : 'outline'}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+
+      {tab === 'summary' && summary && (
+        <div className="grid gap-4">
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ['Kas & bank', rupiah(summary.cash)],
+              [
+                'Tunggakan',
+                `${rupiah(summary.outstanding.total)} · ${summary.outstanding.count} tagihan`,
+              ],
+              [
+                'Pembayaran bulan ini',
+                `${rupiah(summary.paymentsMonth.total)} · ${summary.paymentsMonth.count} transaksi`,
+              ],
+              [
+                'Ambang persetujuan',
+                settings ? rupiah(settings.principal_approval_threshold) : '—',
+              ],
+            ].map(([label, value]) => (
+              <Card key={label}>
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-xs font-medium text-muted-foreground">
+                    {label}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="text-lg font-semibold">{value}</div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Saldo per komponen dana</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Kode</TableHead>
+                    <TableHead>Komponen</TableHead>
+                    <TableHead className="text-right">Saldo</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {summary.funds.map((fund) => (
+                    <TableRow key={fund.code}>
+                      <TableCell>{fund.code}</TableCell>
+                      <TableCell>{fund.name}</TableCell>
+                      <TableCell className="text-right">{rupiah(fund.balance)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          {canManage && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Ambang persetujuan principal</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap items-end gap-2">
+                <Input
+                  className="max-w-[200px]"
+                  type="number"
+                  min={0}
+                  step={100000}
+                  value={threshold}
+                  onChange={(event) => setThreshold(event.target.value)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void saveThreshold()}
+                >
+                  Simpan
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  Pengeluaran di atas angka ini butuh persetujuan principal.
+                </span>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {tab === 'invoices' && (
+        <Card>
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <FileText className="size-4" /> Tagihan siswa
+            </CardTitle>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                className="h-8 max-w-[200px]"
+                placeholder="Cari siswa/NISN"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              <select
+                className={selectClass}
+                aria-label="Status tagihan"
+                value={status}
+                onChange={(event) => setStatus(event.target.value)}
+              >
+                <option value="">Semua status</option>
+                <option value="open">Open</option>
+                <option value="partial">Partial</option>
+                <option value="overdue">Overdue</option>
+                <option value="paid">Paid</option>
+              </select>
+              {canManage && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setScheduleOpen(true)}
+                  >
+                    Skema
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => setGenerateOpen(true)}>
+                    <Plus /> Generate
+                  </Button>
+                </>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Siswa</TableHead>
+                  <TableHead>Dana</TableHead>
+                  <TableHead>Periode</TableHead>
+                  <TableHead>Jatuh tempo</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Nominal</TableHead>
+                  <TableHead className="text-right">Sisa</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {invoices.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell>
+                      <div className="grid gap-0.5">
+                        <span>{row.full_name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {row.class_name ?? '—'} · {row.nisn ?? 'tanpa NISN'}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>{row.fund_code}</TableCell>
+                    <TableCell>{row.period_key}</TableCell>
+                    <TableCell className="text-xs">{row.due_date}</TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        tone={
+                          row.status === 'paid'
+                            ? 'success'
+                            : row.status === 'overdue'
+                              ? 'danger'
+                              : 'warning'
+                        }
+                      >
+                        {row.status}
+                      </StatusBadge>
+                    </TableCell>
+                    <TableCell className="text-right">{rupiah(row.amount)}</TableCell>
+                    <TableCell className="text-right">{rupiah(row.outstanding)}</TableCell>
+                  </TableRow>
+                ))}
+                {invoices.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-muted-foreground">
+                      Belum ada tagihan.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === 'payments' && (
+        <div className="grid gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Receipt className="size-4" /> Catat pembayaran
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              <div className="grid gap-1.5">
+                <label
+                  htmlFor="pay-student"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Siswa
+                </label>
+                <select
+                  id="pay-student"
+                  className={selectClass}
+                  value={studentId}
+                  onChange={(event) => void selectStudent(event.target.value)}
+                >
+                  <option value="">Pilih siswa</option>
+                  {students.map((student) => (
+                    <option key={student.id} value={student.id}>
+                      {student.full_name} · {student.class_name ?? 'tanpa kelas'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {studentId && (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Dana</TableHead>
+                      <TableHead>Periode</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Sisa</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {studentInvoices
+                      .filter((row) => Number(row.outstanding) > 0 && row.status !== 'void')
+                      .map((row) => (
+                        <TableRow key={row.id}>
+                          <TableCell>{row.fund_code}</TableCell>
+                          <TableCell>{row.period_key}</TableCell>
+                          <TableCell>{row.status}</TableCell>
+                          <TableCell className="text-right">{rupiah(row.outstanding)}</TableCell>
+                          <TableCell className="text-right">
+                            {canRecord && (
+                              <Button type="button" size="sm" onClick={() => openPay(row)}>
+                                Bayar
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    {studentInvoices.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={5} className="text-muted-foreground">
+                          Tidak ada tagihan terbuka.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Pembayaran terakhir</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Kuitansi</TableHead>
+                    <TableHead>Siswa</TableHead>
+                    <TableHead>Metode</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Nominal</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {payments.map((payment) => (
+                    <TableRow key={payment.id}>
+                      <TableCell className="text-xs">{payment.receipt_no}</TableCell>
+                      <TableCell>{payment.full_name}</TableCell>
+                      <TableCell>{payment.method}</TableCell>
+                      <TableCell>{payment.status}</TableCell>
+                      <TableCell className="text-right">{rupiah(payment.amount)}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void openReceipt(payment.id)}
+                        >
+                          Kuitansi
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {payments.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-muted-foreground">
+                        Belum ada pembayaran.
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {tab === 'reports' && canReport && (
+        <div className="grid gap-4">
+          <Card>
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+              <CardTitle className="text-base">Buku kas</CardTitle>
+              <Input
+                className="h-8 w-[150px]"
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value)}
+              />
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              <div className="grid gap-2 text-sm sm:grid-cols-2">
+                {(cashBook?.accounts ?? []).map((account) => (
+                  <div key={account.code} className="rounded-lg border border-border p-2">
+                    <div className="text-xs text-muted-foreground">{account.name}</div>
+                    <div className="font-semibold">{rupiah(account.balance)}</div>
+                  </div>
+                ))}
+              </div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Tanggal</TableHead>
+                    <TableHead>Nomor</TableHead>
+                    <TableHead>Keterangan</TableHead>
+                    <TableHead>Akun</TableHead>
+                    <TableHead className="text-right">Debit</TableHead>
+                    <TableHead className="text-right">Kredit</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(cashBook?.rows ?? []).map((row, index) => (
+                    <TableRow key={`${row.entry_no}-${index}`}>
+                      <TableCell className="text-xs">{row.entry_date}</TableCell>
+                      <TableCell className="text-xs">{row.entry_no}</TableCell>
+                      <TableCell className="text-xs">{row.description}</TableCell>
+                      <TableCell className="text-xs">{row.account_name}</TableCell>
+                      <TableCell className="text-right text-xs">{rupiah(row.debit)}</TableCell>
+                      <TableCell className="text-right text-xs">{rupiah(row.credit)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Tunggakan {outstanding ? `· ${rupiah(outstanding.total)}` : ''}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Siswa</TableHead>
+                    <TableHead>Dana</TableHead>
+                    <TableHead>Periode</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Sisa</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(outstanding?.rows ?? []).slice(0, 50).map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>{row.full_name}</TableCell>
+                      <TableCell>{row.fund_code}</TableCell>
+                      <TableCell>{row.period_key}</TableCell>
+                      <TableCell>{row.status}</TableCell>
+                      <TableCell className="text-right">{rupiah(row.outstanding)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Rekap pembayaran</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {recap && (
+                <p className="mb-2 text-sm">
+                  {recap.count} transaksi · {rupiah(recap.total)}
+                </p>
+              )}
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Tanggal</TableHead>
+                    <TableHead>Metode</TableHead>
+                    <TableHead className="text-right">Jumlah</TableHead>
+                    <TableHead className="text-right">Total</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(recap?.rows ?? []).map((row) => (
+                    <TableRow key={`${row.day}-${row.method}`}>
+                      <TableCell>{row.day}</TableCell>
+                      <TableCell>{row.method}</TableCell>
+                      <TableCell className="text-right">{row.count}</TableCell>
+                      <TableCell className="text-right">{rupiah(row.total)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <Dialog open={scheduleOpen} onOpenChange={setScheduleOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+          <form onSubmit={submitSchedule} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Skema tagihan</DialogTitle>
+              <DialogDescription>
+                Tagihan bulanan (infaq) atau sekali per semester. Nominal dalam rupiah bulat.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs">
+                Komponen dana
+                <select
+                  className={selectClass}
+                  value={scheduleForm.fundComponentId}
+                  onChange={(event) =>
+                    setScheduleForm({ ...scheduleForm, fundComponentId: event.target.value })
+                  }
+                  required
+                >
+                  <option value="">Pilih komponen</option>
+                  {funds.map((fund) => (
+                    <option key={fund.id} value={fund.id}>
+                      {fund.code} · {fund.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Tahun ajaran
+                <select
+                  className={selectClass}
+                  value={scheduleForm.academicYearId}
+                  onChange={(event) =>
+                    setScheduleForm({ ...scheduleForm, academicYearId: event.target.value })
+                  }
+                  required
+                >
+                  <option value="">Pilih tahun</option>
+                  {years.map((year) => (
+                    <option key={year.id} value={year.id}>
+                      {year.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Semester (opsional)
+                <select
+                  className={selectClass}
+                  value={scheduleForm.termId}
+                  onChange={(event) =>
+                    setScheduleForm({ ...scheduleForm, termId: event.target.value })
+                  }
+                >
+                  <option value="">—</option>
+                  {terms.map((term) => (
+                    <option key={term.id} value={term.id}>
+                      {term.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Kelas (opsional)
+                <select
+                  className={selectClass}
+                  value={scheduleForm.classId}
+                  onChange={(event) =>
+                    setScheduleForm({ ...scheduleForm, classId: event.target.value })
+                  }
+                >
+                  <option value="">Semua tingkat</option>
+                  {classes.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Nominal
+                <Input
+                  type="number"
+                  min={1}
+                  value={scheduleForm.amount}
+                  onChange={(event) =>
+                    setScheduleForm({ ...scheduleForm, amount: event.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label className="grid gap-1 text-xs">
+                Jatuh tempo (tanggal)
+                <Input
+                  type="number"
+                  min={1}
+                  max={28}
+                  value={scheduleForm.dueDay}
+                  onChange={(event) =>
+                    setScheduleForm({ ...scheduleForm, dueDay: event.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label className="grid gap-1 text-xs">
+                Pola
+                <select
+                  className={selectClass}
+                  value={scheduleForm.recurrence}
+                  onChange={(event) =>
+                    setScheduleForm({
+                      ...scheduleForm,
+                      recurrence: event.target.value as 'monthly' | 'once',
+                    })
+                  }
+                >
+                  <option value="monthly">Bulanan</option>
+                  <option value="once">Sekali per semester</option>
+                </select>
+              </label>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setScheduleOpen(false)}>
+                Tutup
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Simpan skema
+              </Button>
+            </DialogFooter>
+          </form>
+          <div className="border-t border-border pt-2">
+            <p className="mb-1 text-xs text-muted-foreground">Skema tersimpan</p>
+            <ul className="grid gap-1 text-xs">
+              {schedules.map((schedule) => (
+                <li key={schedule.id}>
+                  {schedule.fund_code} ·{' '}
+                  {schedule.recurrence === 'monthly' ? 'bulanan' : 'semester'} ·{' '}
+                  {schedule.grade_level
+                    ? `kelas ${schedule.grade_level}`
+                    : (schedule.class_name ?? 'semua')}{' '}
+                  · {rupiah(schedule.amount)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={generateOpen} onOpenChange={setGenerateOpen}>
+        <DialogContent>
+          <form onSubmit={submitGenerate} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Generate tagihan</DialogTitle>
+              <DialogDescription>
+                Periode bulanan <code>2027-01</code> atau semester <code>2026/2027-Ganjil</code>.
+              </DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Skema
+              <select
+                className={selectClass}
+                value={generateForm.scheduleId}
+                onChange={(event) =>
+                  setGenerateForm({ ...generateForm, scheduleId: event.target.value })
+                }
+                required
+              >
+                <option value="">Pilih skema</option>
+                {schedules.map((schedule) => (
+                  <option key={schedule.id} value={schedule.id}>
+                    {schedule.fund_code} · {schedule.grade_level ?? schedule.class_name ?? 'semua'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs">
+              Periode
+              <Input
+                value={generateForm.periodKey}
+                onChange={(event) =>
+                  setGenerateForm({ ...generateForm, periodKey: event.target.value })
+                }
+                required
+              />
+            </label>
+            <label className="grid gap-1 text-xs">
+              Jatuh tempo
+              <Input
+                type="date"
+                value={generateForm.dueDate}
+                onChange={(event) =>
+                  setGenerateForm({ ...generateForm, dueDate: event.target.value })
+                }
+                required
+              />
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setGenerateOpen(false)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Generate
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(payTarget)} onOpenChange={(open) => !open && setPayTarget(null)}>
+        <DialogContent>
+          <form onSubmit={submitPayment} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Pembayaran {payTarget?.full_name}</DialogTitle>
+              <DialogDescription>
+                Sisa tagihan {payTarget ? rupiah(payTarget.outstanding) : '—'} ·{' '}
+                {payTarget?.fund_code} {payTarget?.period_key}
+              </DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Nominal
+              <Input
+                type="number"
+                min={1}
+                max={payTarget ? Number(payTarget.outstanding) : undefined}
+                value={payForm.amount}
+                onChange={(event) => setPayForm({ ...payForm, amount: event.target.value })}
+                required
+              />
+            </label>
+            <label className="grid gap-1 text-xs">
+              Metode
+              <select
+                className={selectClass}
+                value={payForm.method}
+                onChange={(event) =>
+                  setPayForm({
+                    ...payForm,
+                    method: event.target.value as 'cash' | 'transfer' | 'other',
+                  })
+                }
+              >
+                <option value="cash">Tunai</option>
+                <option value="transfer">Transfer</option>
+                <option value="other">Lain</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs">
+              Akun kas/bank
+              <select
+                className={selectClass}
+                value={payForm.cashAccountId}
+                onChange={(event) => setPayForm({ ...payForm, cashAccountId: event.target.value })}
+                required
+              >
+                <option value="">Pilih akun</option>
+                {accounts
+                  .filter((account) => account.is_cash)
+                  .map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.code} · {account.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <Input
+              placeholder="Catatan (opsional)"
+              value={payForm.note}
+              onChange={(event) => setPayForm({ ...payForm, note: event.target.value })}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setPayTarget(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy || !payForm.cashAccountId}>
+                Simpan pembayaran
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

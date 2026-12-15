@@ -389,6 +389,46 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: PaymentDeps): 
     return reply.status(201).send(result.response);
   });
 
+  app.get('/v1/finance/payments', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'finance.read');
+    const query = z
+      .object({
+        from: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+        to: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+        studentId: z.string().regex(UUID).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(100),
+      })
+      .safeParse(request.query);
+    if (!query.success) throw new DomainError('VALIDATION_ERROR', 'Filter tidak valid', 400);
+
+    const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query(
+        `select p.id, p.receipt_no, p.paid_at, p.method, p.amount, p.status, p.note,
+                st.full_name, st.nisn
+           from payments p join students st on st.id = p.student_id
+          where (($1::date is null) or p.paid_at >= $1::date)
+            and (($2::date is null) or p.paid_at < ($2::date + interval '1 day'))
+            and ($3::uuid is null or p.student_id = $3)
+          order by p.paid_at desc
+          limit $4`,
+        [
+          query.data.from ?? null,
+          query.data.to ?? null,
+          query.data.studentId ?? null,
+          query.data.limit,
+        ],
+      );
+      return rows;
+    });
+    return reply.send({ data: rows });
+  });
+
   app.get('/v1/finance/payments/:id/receipt.pdf', { preHandler: guard }, async (request, reply) => {
     await authorize(deps.can, request, 'finance.read');
     const params = idParams.safeParse(request.params);

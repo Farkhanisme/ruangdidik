@@ -543,6 +543,41 @@ describe('laporan keuangan', () => {
     expect(payments.json().data).toMatchObject({ count: 1, total: 200000 });
   });
 
+  it('ringkasan, daftar pembayaran, dan filter tagihan per siswa', async () => {
+    const summary = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/reports/summary',
+      headers: bearer(adminToken),
+    });
+    expect(summary.statusCode).toBe(200);
+    expect(summary.json().data.cash).toBe(200000);
+    expect(summary.json().data.outstanding.total).toBeGreaterThan(0);
+    expect(summary.json().data.paymentsMonth.count).toBe(0);
+
+    const payments = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/payments',
+      headers: bearer(adminToken),
+    });
+    expect(payments.statusCode).toBe(200);
+    expect(payments.json().data).toHaveLength(2);
+    expect(
+      (payments.json().data as { status: string; amount: string }[]).find(
+        (row) => row.status === 'posted',
+      ),
+    ).toMatchObject({ status: 'posted', amount: '200000.00' });
+
+    const own = await app.inject({
+      method: 'GET',
+      url: `/v1/finance/invoices?studentId=${studentA1}`,
+      headers: bearer(adminToken),
+    });
+    expect(own.statusCode).toBe(200);
+    expect(
+      (own.json().data as { student_id: string }[]).every((row) => row.student_id === studentA1),
+    ).toBe(true);
+  });
+
   it('menolak laporan untuk peran tanpa izin', async () => {
     const res = await app.inject({
       method: 'GET',

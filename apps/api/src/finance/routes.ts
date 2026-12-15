@@ -87,6 +87,7 @@ const invoiceQuery = z.object({
   status: z.enum(['open', 'partial', 'paid', 'void', 'overdue']).optional(),
   classId: z.string().regex(UUID).optional(),
   q: z.string().min(1).max(100).optional(),
+  studentId: z.string().regex(UUID).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -678,12 +679,14 @@ export function registerFinanceRoutes(app: FastifyInstance, deps: FinanceDeps): 
           where ($1::text is null or i.status::text = $1)
             and ($2::uuid is null or c.id = $2)
             and ($3::text is null or st.full_name ilike '%' || $3 || '%' or st.nisn ilike '%' || $3 || '%')
+            and ($4::uuid is null or i.student_id = $4)
           order by i.due_date, st.full_name
-          limit $4 offset $5`,
+          limit $5 offset $6`,
         [
           parsed.data.status ?? null,
           parsed.data.classId ?? null,
           parsed.data.q ?? null,
+          parsed.data.studentId ?? null,
           parsed.data.limit,
           parsed.data.offset,
         ],

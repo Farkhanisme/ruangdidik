@@ -42,6 +42,59 @@ async function authorize(can: Can, request: FastifyRequest, permission: string) 
 export function registerReportRoutes(app: FastifyInstance, deps: ReportDeps): void {
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
 
+  app.get('/v1/finance/reports/summary', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'finance.report.read');
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const cash = await client.query<{ balance: string }>(
+        `select coalesce(sum(l.debit - l.credit), 0) as balance
+           from journal_lines l
+           join journal_entries e on e.id = l.entry_id and e.status = 'posted'
+           join accounts a on a.id = l.account_id
+          where a.is_cash`,
+      );
+      const funds = await client.query(
+        `select f.code, f.name,
+                coalesce(sum(case when e.id is not null then l.credit - l.debit else 0 end), 0) as balance
+           from fund_components f
+           left join journal_lines l on l.fund_component_id = f.id
+           left join journal_entries e on e.id = l.entry_id and e.status = 'posted'
+          where f.is_active
+          group by f.code, f.name
+          order by f.code`,
+      );
+      const outstanding = await client.query<{ total: string; count: string }>(
+        `select coalesce(sum(i.amount - i.discount_amount - coalesce(pa.paid, 0)), 0) as total,
+                count(*)::text as count
+           from invoices i
+           left join lateral (
+             select sum(amount) as paid from payment_allocations pa where pa.invoice_id = i.id
+           ) pa on true
+          where i.status in ('open', 'partial', 'overdue')
+            and (i.amount - i.discount_amount - coalesce(pa.paid, 0)) > 0`,
+      );
+      const monthPayments = await client.query<{ total: string; count: string }>(
+        `select coalesce(sum(p.amount), 0) as total, count(*)::text as count
+           from payments p join schools s on s.id = p.school_id
+          where p.status = 'posted'
+            and p.paid_at >= date_trunc('month', now() at time zone s.timezone)
+            and p.paid_at < date_trunc('month', now() at time zone s.timezone) + interval '1 month'`,
+      );
+      return {
+        cash: Number(cash.rows[0]?.balance ?? 0),
+        funds: funds.rows.map((row) => ({ ...row, balance: Number(row.balance) })),
+        outstanding: {
+          total: Number(outstanding.rows[0]?.total ?? 0),
+          count: Number(outstanding.rows[0]?.count ?? 0),
+        },
+        paymentsMonth: {
+          total: Number(monthPayments.rows[0]?.total ?? 0),
+          count: Number(monthPayments.rows[0]?.count ?? 0),
+        },
+      };
+    });
+    return reply.send({ data });
+  });
+
   app.get('/v1/finance/reports/cash-book', { preHandler: guard }, async (request, reply) => {
     await authorize(deps.can, request, 'finance.report.read');
     const parsed = rangeQuery.safeParse(request.query);

@@ -639,3 +639,233 @@ export const forceSubmitParticipant = (examId: string, participantId: string) =>
     `/v1/exams/${examId}/participants/${participantId}/force-submit`,
     { method: 'POST' },
   );
+
+// ── Keuangan ────────────────────────────────────────────────────────────────
+
+export interface FinanceAccount {
+  id: string;
+  code: string;
+  name: string;
+  type: string;
+  normal_balance: string;
+  is_cash: boolean;
+  custodian_user_id: string | null;
+  is_system: boolean;
+  is_active: boolean;
+}
+
+export const listFinanceAccounts = () => call<FinanceAccount[]>('/v1/finance/accounts');
+
+export interface FundComponent {
+  id: string;
+  code: string;
+  name: string;
+  kind: string;
+  is_restricted: boolean;
+  is_active: boolean;
+}
+
+export const listFundComponents = () => call<FundComponent[]>('/v1/finance/funds');
+
+export interface FinanceSummary {
+  cash: number;
+  funds: { code: string; name: string; balance: number }[];
+  outstanding: { total: number; count: number };
+  paymentsMonth: { total: number; count: number };
+}
+
+export const getFinanceSummary = () => call<FinanceSummary>('/v1/finance/reports/summary');
+
+export interface InvoiceSchedule {
+  id: string;
+  fund_component_id: string;
+  fund_code: string;
+  fund_name: string;
+  academic_year_id: string;
+  term_id: string | null;
+  class_id: string | null;
+  class_name: string | null;
+  grade_level: number | null;
+  amount: string;
+  due_day: number;
+  recurrence: 'once' | 'monthly';
+  is_active: boolean;
+}
+
+export const listInvoiceSchedules = () => call<InvoiceSchedule[]>('/v1/finance/invoice-schedules');
+
+export const createInvoiceSchedule = (input: {
+  fundComponentId: string;
+  academicYearId: string;
+  termId?: string;
+  classId?: string;
+  gradeLevel?: number;
+  amount: number;
+  dueDay: number;
+  recurrence: 'once' | 'monthly';
+}) =>
+  call<{ id: string }>('/v1/finance/invoice-schedules', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export interface InvoiceRow {
+  id: string;
+  student_id: string;
+  full_name: string;
+  nisn: string | null;
+  fund_code: string;
+  fund_name: string;
+  period_key: string;
+  amount: string;
+  discount_amount: string;
+  due_date: string;
+  status: string;
+  class_id: string | null;
+  class_name: string | null;
+  paid_amount: string;
+  outstanding: string;
+}
+
+export const listFinanceInvoices = (params: {
+  status?: string;
+  classId?: string;
+  q?: string;
+  studentId?: string;
+  limit?: number;
+}) => {
+  const query = new URLSearchParams();
+  if (params.status) query.set('status', params.status);
+  if (params.classId) query.set('classId', params.classId);
+  if (params.q) query.set('q', params.q);
+  if (params.studentId) query.set('studentId', params.studentId);
+  query.set('limit', String(params.limit ?? 100));
+  return call<InvoiceRow[]>(`/v1/finance/invoices?${query.toString()}`);
+};
+
+export const generateInvoices = (input: {
+  scheduleId: string;
+  periodKey: string;
+  dueDate: string;
+}) =>
+  call<{ created: number; periodKey: string }>('/v1/finance/invoices/generate', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export interface FinancePaymentRow {
+  id: string;
+  receipt_no: string;
+  paid_at: string;
+  method: string;
+  amount: string;
+  status: string;
+  note: string | null;
+  full_name: string;
+  nisn: string | null;
+}
+
+export const listFinancePayments = (params: { from?: string; to?: string; studentId?: string }) => {
+  const query = new URLSearchParams();
+  if (params.from) query.set('from', params.from);
+  if (params.to) query.set('to', params.to);
+  if (params.studentId) query.set('studentId', params.studentId);
+  return call<FinancePaymentRow[]>(`/v1/finance/payments?${query.toString()}`);
+};
+
+export const recordFinancePayment = (input: {
+  studentId: string;
+  paidAt: string;
+  method: 'cash' | 'transfer' | 'other';
+  cashAccountId: string;
+  amount: number;
+  allocations: { invoiceId: string; amount: number }[];
+  note?: string;
+}) =>
+  call<{ id: string; receiptNo: string; amount: number; credit: number }>('/v1/finance/payments', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(input),
+  });
+
+export async function downloadFinanceReceipt(paymentId: string): Promise<Blob> {
+  const res = await sendWithAuth(`/v1/finance/payments/${paymentId}/receipt.pdf`, {});
+  if (!res.ok) throw new ApiError('ERROR', 'Gagal mengunduh kuitansi', res.status);
+  return res.blob();
+}
+
+export interface CashBook {
+  accounts: {
+    code: string;
+    name: string;
+    opening: string;
+    debit: string;
+    credit: string;
+    balance: number;
+  }[];
+  rows: {
+    entry_date: string;
+    entry_no: string;
+    description: string;
+    account_name: string;
+    debit: string;
+    credit: string;
+    balance: number;
+  }[];
+}
+
+export const getCashBook = (from: string, to: string) =>
+  call<CashBook>(`/v1/finance/reports/cash-book?from=${from}&to=${to}`);
+
+export const getFundBalances = (asOf: string) =>
+  call<{ code: string; name: string; balance: string }[]>(
+    `/v1/finance/reports/fund-balances?asOf=${asOf}`,
+  );
+
+export interface OutstandingReport {
+  total: number;
+  byFund: { code: string; name: string; invoices: number; outstanding: string }[];
+  rows: {
+    id: string;
+    full_name: string;
+    class_name: string | null;
+    fund_code: string;
+    period_key: string;
+    due_date: string;
+    status: string;
+    outstanding: string;
+  }[];
+}
+
+export const getOutstandingReport = (classId?: string) =>
+  call<OutstandingReport>(`/v1/finance/reports/outstanding${classId ? `?classId=${classId}` : ''}`);
+
+export const getPaymentRecap = (from: string, to: string) =>
+  call<{
+    total: number;
+    count: number;
+    rows: { day: string; method: string; count: number; total: string }[];
+  }>(`/v1/finance/reports/payments?from=${from}&to=${to}`);
+
+export interface FinanceSettings {
+  default_cash_account_id: string | null;
+  default_bank_account_id: string | null;
+  principal_approval_threshold: string;
+}
+
+export const getFinanceSettings = () => call<FinanceSettings>('/v1/finance/settings');
+
+export const updateFinanceSettings = (input: {
+  principalApprovalThreshold?: number;
+  defaultCashAccountId?: string;
+  defaultBankAccountId?: string;
+}) =>
+  call<{ ok: true }>('/v1/finance/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+
+export const setupFinance = () =>
+  call<{ accounts: number; funds: number; periodId: string }>('/v1/finance/setup', {
+    method: 'POST',
+  });

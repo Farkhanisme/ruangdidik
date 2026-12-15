@@ -25,7 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import { selectClass } from './lib/ui.js';
-import { BookOpen, ClipboardList, FileText, GraduationCap, Users } from 'lucide-react';
+import { BookOpen, ClipboardList, FileText, GraduationCap, Users, Wallet } from 'lucide-react';
 import { AppShell, type NavItem } from './AppShell.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
@@ -39,6 +39,7 @@ import { ExamsPage } from './ExamsPage.js';
 import { QuestionsPage } from './QuestionsPage.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
+import { FinancePage } from './FinancePage.js';
 import { downloadCsv } from './lib/csv.js';
 import {
   ApiError,
@@ -724,9 +725,9 @@ function TenantApp() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
-  const [page, setPage] = useState<'users' | 'academic' | 'questions' | 'exams' | 'students'>(
-    'users',
-  );
+  const [page, setPage] = useState<
+    'users' | 'academic' | 'questions' | 'exams' | 'students' | 'finance'
+  >('users');
 
   const refreshMe = useCallback(async () => {
     try {
@@ -772,12 +773,15 @@ function TenantApp() {
   const canQuestions = user.permissions.includes('exam.read');
   const canExams = user.permissions.includes('exam.read');
   const canStudents = user.permissions.includes('student.read');
+  const canFinance =
+    user.permissions.includes('finance.read') || user.permissions.includes('finance.report.read');
   const tabs: NavItem[] = [
     ...(canUsers ? [{ id: 'users', label: 'Pengguna', icon: Users }] : []),
     ...(canAcademic ? [{ id: 'academic', label: 'Akademik', icon: BookOpen }] : []),
     ...(canQuestions ? [{ id: 'questions', label: 'Bank Soal', icon: FileText }] : []),
     ...(canExams ? [{ id: 'exams', label: 'Ujian', icon: ClipboardList }] : []),
     ...(canStudents ? [{ id: 'students', label: 'Siswa', icon: GraduationCap }] : []),
+    ...(canFinance ? [{ id: 'finance', label: 'Keuangan', icon: Wallet }] : []),
   ];
   const current = tabs.some((tab) => tab.id === page) ? page : tabs[0]?.id;
 
@@ -786,7 +790,9 @@ function TenantApp() {
       user={`${user.fullName} · ${user.username}`}
       items={tabs}
       current={current}
-      onSelect={(id) => setPage(id as 'users' | 'academic' | 'questions' | 'exams' | 'students')}
+      onSelect={(id) =>
+        setPage(id as 'users' | 'academic' | 'questions' | 'exams' | 'students' | 'finance')
+      }
       onLogout={() => {
         void logout().then(() => setUser(null));
       }}
@@ -796,7 +802,13 @@ function TenantApp() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {current === 'students' ? (
+      {current === 'finance' ? (
+        <FinancePage
+          canManage={user.permissions.includes('finance.manage')}
+          canRecord={user.permissions.includes('finance.payment.record')}
+          canReport={user.permissions.includes('finance.report.read')}
+        />
+      ) : current === 'students' ? (
         <StudentsPage canManage={user.permissions.includes('student.manage')} />
       ) : current === 'academic' ? (
         <AcademicPage canManage={user.permissions.includes('academic.manage')} />
