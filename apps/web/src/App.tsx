@@ -27,6 +27,7 @@ import {
 import { selectClass } from './lib/ui.js';
 import { BookOpen, ClipboardList, FileText, GraduationCap, Users, Wallet } from 'lucide-react';
 import { AppShell, type NavItem } from './AppShell.js';
+import { AuthLayout } from './components/common/auth-layout.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
@@ -146,56 +147,53 @@ function LoginPage({ onDone }: { onDone: (user: SessionUser) => void }) {
   };
 
   return (
-    <main className="grid min-h-screen place-items-center bg-background p-6">
-      <form onSubmit={submit} className="w-full max-w-sm">
-        <Card>
-          <CardHeader>
-            <img src="/logo-ruang-didik-v4.svg" alt="" className="mb-3 size-12 rounded-xl" />
-            <CardTitle className="text-2xl">Ruang Didik</CardTitle>
-            <CardDescription>Masuk dengan akun sekolah Anda.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="school">Kode sekolah</Label>
-              <Input
-                id="school"
-                value={school}
-                onChange={(e) => setSchool(e.target.value)}
-                required
-                autoFocus
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="username">Username</Label>
-              <Input
-                id="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="password">Password</Label>
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            <Button type="submit" disabled={busy} className="w-full">
-              {busy ? 'Memproses…' : 'Masuk'}
-            </Button>
-          </CardContent>
-        </Card>
+    <AuthLayout
+      title="Masuk ke Ruang Didik"
+      description="Gunakan kode sekolah dan akun yang diberikan administrator."
+    >
+      <form onSubmit={submit} className="grid gap-4">
+        <div className="grid gap-2">
+          <Label htmlFor="school">Kode sekolah</Label>
+          <Input
+            id="school"
+            value={school}
+            onChange={(e) => setSchool(e.target.value)}
+            autoComplete="organization"
+            required
+            autoFocus
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="username">Username</Label>
+          <Input
+            id="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            required
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="password">Password</Label>
+          <Input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            required
+          />
+        </div>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <Button type="submit" disabled={busy} className="w-full">
+          {busy ? 'Memproses…' : 'Masuk'}
+        </Button>
       </form>
-    </main>
+    </AuthLayout>
   );
 }
 
@@ -204,11 +202,13 @@ function ChangePassword({
   onCancel,
   cancelLabel = 'Batal',
   intro,
+  title = 'Ganti password',
 }: {
   onDone: () => void;
   onCancel: () => void;
   cancelLabel?: string;
   intro?: React.ReactNode;
+  title?: string | null;
 }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -234,7 +234,7 @@ function ChangePassword({
       <Card>
         <CardHeader>
           {intro}
-          <CardTitle className="text-lg">Ganti password</CardTitle>
+          {title !== null && <CardTitle className="text-lg">{title}</CardTitle>}
         </CardHeader>
         <CardContent className="grid gap-4">
           <div className="grid gap-2">
@@ -244,6 +244,7 @@ function ChangePassword({
               type="password"
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
+              autoComplete="current-password"
               required
               autoFocus
             />
@@ -255,6 +256,7 @@ function ChangePassword({
               type="password"
               value={next}
               onChange={(e) => setNext(e.target.value)}
+              autoComplete="new-password"
               minLength={12}
               required
             />
@@ -650,26 +652,22 @@ function PasswordGate({
   onLogout: () => void;
 }) {
   return (
-    <main className="grid min-h-screen place-items-center bg-background p-6">
-      <div className="w-full max-w-md">
-        <ChangePassword
-          cancelLabel="Keluar"
-          onDone={onDone}
-          onCancel={onLogout}
-          intro={
-            <div className="mb-2 grid gap-1">
-              <CardTitle className="text-2xl">Ruang Didik</CardTitle>
-              <p className="text-sm text-muted-foreground">
-                {user.fullName} · {user.username}
-              </p>
-              <p className="text-sm text-warn">
-                Password Anda masih sementara. Ganti dulu sebelum melanjutkan.
-              </p>
-            </div>
-          }
-        />
-      </div>
-    </main>
+    <AuthLayout
+      title="Ganti password sementara"
+      description={`${user.fullName} · ${user.username}`}
+    >
+      <ChangePassword
+        title={null}
+        cancelLabel="Keluar"
+        onDone={onDone}
+        onCancel={onLogout}
+        intro={
+          <p className="text-sm text-warn">
+            Password Anda masih sementara. Ganti dulu sebelum melanjutkan.
+          </p>
+        }
+      />
+    </AuthLayout>
   );
 }
 
