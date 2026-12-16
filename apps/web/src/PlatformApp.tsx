@@ -640,12 +640,12 @@ function SystemHealth() {
 
   return (
     <Card className="mb-4">
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <CardTitle className="text-base">Kesehatan sistem</CardTitle>
         <Button
           type="button"
-          size="sm"
           variant="outline"
+          className="w-full sm:w-auto"
           disabled={busy}
           onClick={() => void load()}
         >

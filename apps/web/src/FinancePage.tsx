@@ -500,7 +500,7 @@ export function FinancePage({
         </Alert>
       )}
 
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      <div className="grid grid-cols-2 gap-2 sm:inline-flex sm:flex-wrap sm:gap-1 sm:rounded-lg sm:border sm:border-border sm:bg-muted/60 sm:p-1">
         {(
           [
             ['summary', 'Ringkasan'],
@@ -514,8 +514,13 @@ export function FinancePage({
             key={id}
             type="button"
             size="sm"
-            variant={tab === id ? 'default' : 'outline'}
-            className="w-full last:col-span-2 sm:w-auto sm:last:col-span-1"
+            variant={tab === id ? 'default' : 'ghost'}
+            aria-pressed={tab === id}
+            className={`w-full last:col-span-2 sm:w-auto sm:last:col-span-1 ${
+              tab === id
+                ? ''
+                : 'border border-border bg-card sm:border-transparent sm:bg-transparent'
+            }`}
             onClick={() => setTab(id)}
           >
             {label}
@@ -596,7 +601,6 @@ export function FinancePage({
                 />
                 <Button
                   type="button"
-                  size="sm"
                   className="w-full sm:w-auto"
                   disabled={busy}
                   onClick={() => void saveThreshold()}
@@ -620,7 +624,7 @@ export function FinancePage({
             </CardTitle>
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
               <Input
-                className="w-full sm:h-8 sm:max-w-[200px]"
+                className="w-full sm:max-w-[200px]"
                 placeholder="Cari siswa/NISN"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -641,7 +645,6 @@ export function FinancePage({
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2">
                   <Button
                     type="button"
-                    size="sm"
                     variant="outline"
                     className="w-full sm:w-auto"
                     onClick={() => setScheduleOpen(true)}
@@ -650,7 +653,6 @@ export function FinancePage({
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
                     className="w-full sm:w-auto"
                     onClick={() => setGenerateOpen(true)}
                   >
@@ -861,7 +863,6 @@ export function FinancePage({
               {canRecord && (
                 <Button
                   type="button"
-                  size="sm"
                   className="w-full sm:w-auto"
                   onClick={() => setExpenseOpen(true)}
                 >
@@ -1024,7 +1025,7 @@ export function FinancePage({
             <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <CardTitle className="text-base">Buku kas</CardTitle>
               <Input
-                className="w-full sm:h-8 sm:w-[150px]"
+                className="w-full sm:w-[150px]"
                 type="month"
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}

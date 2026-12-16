@@ -350,9 +350,14 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
 
   return (
     <Card className="mt-3">
-      <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
+      <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
         <CardTitle className="text-lg">Sub-role: {user.full_name}</CardTitle>
-        <Button type="button" size="sm" variant="outline" onClick={onClose}>
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full sm:w-auto"
+          onClick={onClose}
+        >
           Tutup
         </Button>
       </CardHeader>
