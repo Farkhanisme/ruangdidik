@@ -2,40 +2,58 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Palet terang (bawaan) — nilai disetujui dari mockup. */
+/* Palet terang. Token semantik mengikuti dokumen design system. */
 :root {
   color-scheme: light;
-  --bg: #f5f7fb;
+  --bg: #f8fafc;
   --panel: #ffffff;
-  --surface-2: #f0f3f9;
-  --line: #e3e8f0;
+  --surface-2: #f1f5f9;
+  --line: #e2e8f0;
   --line-strong: #cbd5e1;
-  --text: #0d172a;
-  --muted: #5c6b82;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --danger: #dc2626;
-  --warn: #b45309;
-  --success: #15803d;
-  --ring: rgba(37, 99, 235, 0.35);
+  --control: #7c8aa0;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --accent-fg: #ffffff;
+  --danger: #b91c1c;
+  --danger-fg: #ffffff;
+  --warn: #92400e;
+  --success: #166534;
+  --ring: #059669;
+  --sidebar: #064e3b;
+  --sidebar-fg: #ecfdf5;
+  --sidebar-muted: #a7f3d0;
+  --sidebar-active: rgba(255, 255, 255, 0.14);
+  --sidebar-line: #065f46;
+  --elevation-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -16px rgb(15 23 42 / 0.18);
 }
 
 /* Palet gelap. */
 .dark {
   color-scheme: dark;
-  --bg: #0a1220;
-  --panel: #111b2d;
-  --surface-2: #182338;
-  --line: #24314a;
-  --line-strong: #31415f;
-  --text: #e8eef8;
-  --muted: #9aa8bf;
-  --accent: #4f8cff;
-  --accent-hover: #3f7cf0;
-  --danger: #ff6b6b;
-  --warn: #fbbf24;
-  --success: #34d399;
-  --ring: rgba(79, 140, 255, 0.4);
+  --bg: #0b1220;
+  --panel: #111a2e;
+  --surface-2: #1f2a40;
+  --line: #26324a;
+  --line-strong: #334155;
+  --control: #64748b;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #34d399;
+  --accent-hover: #6ee7b7;
+  --accent-fg: #0b1220;
+  --danger: #fca5a5;
+  --danger-fg: #0b1220;
+  --warn: #fcd34d;
+  --success: #86efac;
+  --ring: #6ee7b7;
+  --sidebar: #081c17;
+  --sidebar-fg: #ecfdf5;
+  --sidebar-muted: #a7f3d0;
+  --sidebar-active: rgba(52, 211, 153, 0.16);
+  --sidebar-line: #134e3f;
+  --elevation-card: 0 1px 2px rgb(0 0 0 / 0.24), 0 12px 28px -18px rgb(0 0 0 / 0.6);
 }
 
 @theme inline {
@@ -46,7 +64,8 @@
   --color-popover: var(--panel);
   --color-popover-foreground: var(--text);
   --color-primary: var(--accent);
-  --color-primary-foreground: #ffffff;
+  --color-primary-hover: var(--accent-hover);
+  --color-primary-foreground: var(--accent-fg);
   --color-secondary: var(--surface-2);
   --color-secondary-foreground: var(--text);
   --color-muted: var(--surface-2);
@@ -54,20 +73,33 @@
   --color-accent: var(--surface-2);
   --color-accent-foreground: var(--text);
   --color-destructive: var(--danger);
-  --color-destructive-foreground: #ffffff;
+  --color-destructive-foreground: var(--danger-fg);
   --color-border: var(--line);
-  --color-input: var(--line);
-  --color-ring: var(--accent);
+  --color-input: var(--control);
+  --color-ring: var(--ring);
   --color-warn: var(--warn);
   --color-success: var(--success);
-  --radius-sm: 6px;
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-fg: var(--sidebar-fg);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-line: var(--sidebar-line);
+  --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
-  --radius-xl: 14px;
+  --radius-xl: 16px;
+  --shadow-card: var(--elevation-card);
   --font-sans: 'Plus Jakarta Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-arabic: 'Noto Naskh Arabic Variable', 'Plus Jakarta Sans Variable', system-ui, sans-serif;
 }
 
 @layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line);
+  }
+
   body {
     background-color: var(--bg);
     color: var(--text);
@@ -75,7 +107,35 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  [dir='rtl'] {
+    font-family: var(--font-arabic);
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  a[href],
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
