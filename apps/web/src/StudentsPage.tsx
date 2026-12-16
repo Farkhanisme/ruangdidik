@@ -97,14 +97,20 @@ function CredentialList({ student, onClose }: { student: CreatedStudent; onClose
             </p>
           ))}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={() => navigator.clipboard?.writeText(text)}>
+        <div className="grid gap-2 sm:flex sm:flex-wrap">
+          <Button
+            type="button"
+            size="sm"
+            className="w-full sm:w-auto"
+            onClick={() => navigator.clipboard?.writeText(text)}
+          >
             Salin semua
           </Button>
           <Button
             type="button"
             size="sm"
             variant="outline"
+            className="w-full sm:w-auto"
             onClick={() =>
               downloadCsv(
                 `kredensial-${student.fullName.replaceAll(' ', '-')}.csv`,
@@ -119,7 +125,13 @@ function CredentialList({ student, onClose }: { student: CreatedStudent; onClose
           >
             Unduh CSV
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={onClose}
+          >
             Tutup
           </Button>
         </div>
@@ -357,18 +369,24 @@ function ImportResult({ report, onClose }: { report: ImportReport; onClose: () =
 
   return (
     <Card>
-      <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+      <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <CardTitle className="text-lg">Hasil import</CardTitle>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
           <span className="text-xs text-muted-foreground">
             {report.created} dibuat · {report.failed} gagal
           </span>
           {created.length > 0 && (
-            <Button type="button" size="sm" onClick={download}>
+            <Button type="button" size="sm" className="w-full sm:w-auto" onClick={download}>
               Unduh kredensial
             </Button>
           )}
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={onClose}
+          >
             Tutup
           </Button>
         </div>
@@ -531,21 +549,36 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
         )}
         <Card className="min-w-0">
           <CardHeader>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               <Input
-                className="max-w-xs"
+                className="w-full sm:max-w-xs"
                 placeholder="Cari nama, NISN, atau username"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              <Button type="button" variant="outline" onClick={() => void load()}>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => void load()}
+              >
                 Muat ulang
               </Button>
-              <Button type="button" variant="outline" onClick={() => void openQr()}>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => void openQr()}
+              >
                 <Printer /> Kartu QR kelas
               </Button>
               {canManage && (
-                <Button type="button" variant="outline" onClick={() => void openExport()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  onClick={() => void openExport()}
+                >
                   <Download /> Unduh kredensial
                 </Button>
               )}

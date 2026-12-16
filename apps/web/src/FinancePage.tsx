@@ -470,12 +470,24 @@ export function FinancePage({
         title="Keuangan"
         description="Tagihan, pembayaran, dan laporan dana sekolah (double-entry)."
       >
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => void loadBase()}>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={() => void loadBase()}
+          >
             <RefreshCw /> Muat ulang
           </Button>
           {canManage && funds.length === 0 && (
-            <Button type="button" size="sm" disabled={busy} onClick={() => void runSetup()}>
+            <Button
+              type="button"
+              size="sm"
+              className="w-full sm:w-auto"
+              disabled={busy}
+              onClick={() => void runSetup()}
+            >
               Siapkan keuangan
             </Button>
           )}
@@ -488,7 +500,7 @@ export function FinancePage({
         </Alert>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
         {(
           [
             ['summary', 'Ringkasan'],
@@ -503,6 +515,7 @@ export function FinancePage({
             type="button"
             size="sm"
             variant={tab === id ? 'default' : 'outline'}
+            className="w-full last:col-span-2 sm:w-auto sm:last:col-span-1"
             onClick={() => setTab(id)}
           >
             {label}
@@ -572,9 +585,9 @@ export function FinancePage({
               <CardHeader>
                 <CardTitle className="text-base">Ambang persetujuan principal</CardTitle>
               </CardHeader>
-              <CardContent className="flex flex-wrap items-end gap-2">
+              <CardContent className="grid gap-2 sm:flex sm:flex-wrap sm:items-end">
                 <Input
-                  className="max-w-[200px]"
+                  className="w-full sm:max-w-[200px]"
                   type="number"
                   min={0}
                   step={100000}
@@ -584,6 +597,7 @@ export function FinancePage({
                 <Button
                   type="button"
                   size="sm"
+                  className="w-full sm:w-auto"
                   disabled={busy}
                   onClick={() => void saveThreshold()}
                 >
@@ -600,19 +614,19 @@ export function FinancePage({
 
       {tab === 'invoices' && (
         <Card>
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <CardTitle className="flex items-center gap-2 text-base">
               <FileText className="size-4" /> Tagihan siswa
             </CardTitle>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
               <Input
-                className="h-8 max-w-[200px]"
+                className="w-full sm:h-8 sm:max-w-[200px]"
                 placeholder="Cari siswa/NISN"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
               <select
-                className={selectClass}
+                className={`${selectClass} w-full sm:w-auto`}
                 aria-label="Status tagihan"
                 value={status}
                 onChange={(event) => setStatus(event.target.value)}
@@ -624,19 +638,25 @@ export function FinancePage({
                 <option value="paid">Paid</option>
               </select>
               {canManage && (
-                <>
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
+                    className="w-full sm:w-auto"
                     onClick={() => setScheduleOpen(true)}
                   >
                     Skema
                   </Button>
-                  <Button type="button" size="sm" onClick={() => setGenerateOpen(true)}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full sm:w-auto"
+                    onClick={() => setGenerateOpen(true)}
+                  >
                     <Plus /> Generate
                   </Button>
-                </>
+                </div>
               )}
             </div>
           </CardHeader>
@@ -821,11 +841,11 @@ export function FinancePage({
 
       {tab === 'expenses' && (
         <Card>
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <CardTitle className="text-base">Pengeluaran</CardTitle>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
               <select
-                className={selectClass}
+                className={`${selectClass} w-full sm:w-auto`}
                 aria-label="Status pengeluaran"
                 value={expenseStatus}
                 onChange={(event) => setExpenseStatus(event.target.value)}
@@ -839,7 +859,12 @@ export function FinancePage({
                 <option value="void">Batal</option>
               </select>
               {canRecord && (
-                <Button type="button" size="sm" onClick={() => setExpenseOpen(true)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="w-full sm:w-auto"
+                  onClick={() => setExpenseOpen(true)}
+                >
                   <Plus /> Pengeluaran baru
                 </Button>
               )}
@@ -996,10 +1021,10 @@ export function FinancePage({
       {tab === 'reports' && canReport && (
         <div className="grid gap-4">
           <Card>
-            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <CardTitle className="text-base">Buku kas</CardTitle>
               <Input
-                className="h-8 w-[150px]"
+                className="w-full sm:h-8 sm:w-[150px]"
                 type="month"
                 value={month}
                 onChange={(event) => setMonth(event.target.value)}
