@@ -22,7 +22,7 @@ Asumsi yang dipakai, ubah bila berbeda:
 - Waktu mengikuti zona sekolah (WIB, WITA, atau WIT) dan labelnya ditampilkan pada jadwal ujian.
 - Waktu ujian ditentukan server. Timer di perangkat hanya tampilan.
 - Web memakai Tailwind CSS + Radix UI, Flutter memakai Material 3 dengan `ThemeExtension`.
-- Font Inter untuk teks Latin dan **Noto Naskh Arabic** untuk teks Arab, keduanya dibundel agar tetap tampil saat offline. Arab tidak boleh dirender dengan Inter (tidak punya glyph Arab).
+- Font Plus Jakarta Sans untuk teks Latin dan **Noto Naskh Arabic** untuk teks Arab, keduanya dibundel agar tetap tampil saat offline. Arab tidak boleh dirender dengan Plus Jakarta Sans (tidak punya glyph Arab).
 
 ## 1. Warna
 
@@ -64,6 +64,11 @@ Komponen hanya boleh memakai token semantik. Token primitive hanya dirujuk oleh 
 | `action.danger` | #B91C1C | #F87171 | Tombol destruktif |
 | `action.onDanger` | #FFFFFF | #0B1220 | Teks di atas tombol destruktif |
 | `focus.ring` | #059669 | #6EE7B7 | Cincin fokus |
+| `sidebar.bg` | #064E3B | #081C17 | Latar sidebar dan panel brand |
+| `sidebar.fg` | #ECFDF5 | #ECFDF5 | Teks utama sidebar |
+| `sidebar.muted` | #A7F3D0 | #A7F3D0 | Teks sekunder sidebar |
+| `sidebar.active` | #FFFFFF24 | #34D39929 | Latar item navigasi aktif |
+| `sidebar.line` | #065F46 | #134E3F | Pemisah sidebar |
 
 Nilai 8 digit ditulis sebagai CSS `#RRGGBBAA`; di Flutter menjadi `0xAARRGGBB` (mis. `overlay.scrim` light = `0x990F172A`).
 
@@ -205,8 +210,9 @@ Basis 4 px: `space.1` 4, `2` 8, `3` 12, `4` 16, `5` 20, `6` 24, `8` 32, `10` 40,
 | `e1` | `0 1px 2px rgb(15 23 42 / .08)` | 1 | Header lengket |
 | `e2` | `0 4px 12px rgb(15 23 42 / .12)` | 3 | Dropdown, toast |
 | `e3` | `0 16px 40px rgb(15 23 42 / .20)` | 6 | Modal, sheet |
+| `card` (web) | `0 1px 2px rgb(15 23 42 / .04), 0 8px 24px -16px rgb(15 23 42 / .18)` | 1 | Kartu dan panel ringkasan; di dark memakai bayangan lebih dalam |
 
-Di dark mode, kedalaman ditunjukkan oleh `bg.raised` dan border, bukan bayangan.
+Di dark mode, kedalaman ditunjukkan oleh `bg.raised` dan border, bukan bayangan. Web memakai `shadow-card` tipis untuk memisahkan kartu dari canvas.
 
 ### 2.5 Breakpoint, ikon, motion
 
@@ -226,7 +232,7 @@ Di dark mode, kedalaman ditunjukkan oleh `bg.raised` dan border, bukan bayangan.
 Soal, stimulus, dan opsi bisa berbahasa Arab. Ini bukan kasus tepi — harus diuji sejak komponen pertama.
 
 - Setiap blok teks soal memakai arah otomatis: web `dir="auto"`, Flutter mendeteksi arah per blok (bukan memaksa LTR satu halaman) dan meratakan ke `start`.
-- Font Arab memakai Noto Naskh Arabic; jangan memaksa Inter pada teks Arab. Campur Latin/Arab memakai fallback berurutan, bukan font tunggal.
+- Font Arab memakai Noto Naskh Arabic; jangan memaksa Plus Jakarta Sans pada teks Arab. Campur Latin/Arab memakai fallback berurutan, bukan font tunggal.
 - Label opsi `A.`–`D.`, angka, dan istilah Latin tetap LTR di dalam kalimat Arab; jangan membalik tanda baca atau urutan opsi.
 - Teks Arab tidak boleh dipotong dengan elipsis di dalam soal; biarkan membungkus. Untuk pratinjau di tabel, potong per kata dengan tanda baca yang benar.
 - Uji render dengan soal campuran Arab–Latin di web dan Flutter sebelum T4.7 (editor soal).
@@ -599,7 +605,7 @@ ThemeData buildTheme({
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    fontFamily: 'Inter',
+    fontFamily: 'Plus Jakarta Sans',
     scaffoldBackgroundColor: Color(dark ? 0xFF0B1220 : 0xFFF8FAFC),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
