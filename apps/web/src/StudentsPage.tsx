@@ -15,6 +15,13 @@ import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Input } from '@/components/ui/input.js';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
+import {
   Table,
   TableBody,
   TableCell,
@@ -37,7 +44,6 @@ import {
   type StudentRow,
 } from './api.js';
 import { downloadCsv } from './lib/csv.js';
-import { selectClass } from './lib/ui.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
@@ -215,35 +221,41 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
             <Input id="student-nisn" value={nisn} onChange={(e) => setNisn(e.target.value)} />
           </FormField>
           <FormField label="Jenis kelamin" htmlFor="student-gender">
-            <select
-              id="student-gender"
-              className={selectClass}
-              value={gender}
-              onChange={(e) => setGender(e.target.value)}
+            <Select
+              value={gender || 'none'}
+              onValueChange={(value) => setGender(value === 'none' ? '' : value)}
             >
-              <option value="">—</option>
-              <option value="L">Laki-laki</option>
-              <option value="P">Perempuan</option>
-            </select>
+              <SelectTrigger id="student-gender" aria-label="Jenis kelamin">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Tidak diisi</SelectItem>
+                <SelectItem value="L">Laki-laki</SelectItem>
+                <SelectItem value="P">Perempuan</SelectItem>
+              </SelectContent>
+            </Select>
           </FormField>
           <FormField
             label="Kelas"
             htmlFor="student-class"
             hint="Kelas diambil dari tahun ajaran yang terdaftar."
           >
-            <select
-              id="student-class"
-              className={selectClass}
-              value={classId}
-              onChange={(e) => setClassId(e.target.value)}
+            <Select
+              value={classId || 'none'}
+              onValueChange={(value) => setClassId(value === 'none' ? '' : value)}
             >
-              <option value="">Tanpa kelas</option>
-              {classes.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.name} · {option.academic_year_name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="student-class" aria-label="Kelas">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Tanpa kelas</SelectItem>
+                {classes.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.name} · {option.academic_year_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </FormField>
           <FormField label="Nama wali (opsional)" htmlFor="guardian-name">
             <Input
@@ -260,16 +272,16 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
             />
           </FormField>
           <FormField label="Relasi wali" htmlFor="guardian-relation">
-            <select
-              id="guardian-relation"
-              className={selectClass}
-              value={relation}
-              onChange={(e) => setRelation(e.target.value)}
-            >
-              <option value="wali">Wali</option>
-              <option value="ayah">Ayah</option>
-              <option value="ibu">Ibu</option>
-            </select>
+            <Select value={relation} onValueChange={setRelation}>
+              <SelectTrigger id="guardian-relation" aria-label="Relasi wali">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="wali">Wali</SelectItem>
+                <SelectItem value="ayah">Ayah</SelectItem>
+                <SelectItem value="ibu">Ibu</SelectItem>
+              </SelectContent>
+            </Select>
           </FormField>
           {error && (
             <Alert variant="destructive">
@@ -659,19 +671,22 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
               <label htmlFor="export-class" className="text-xs font-semibold text-muted-foreground">
                 Kelas
               </label>
-              <select
-                id="export-class"
-                className={selectClass}
-                value={exportClassId}
-                onChange={(event) => setExportClassId(event.target.value)}
+              <Select
+                value={exportClassId || 'none'}
+                onValueChange={(value) => setExportClassId(value === 'none' ? '' : value)}
               >
-                <option value="">Pilih kelas</option>
-                {classes.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name} · {option.academic_year_name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="export-class" aria-label="Kelas">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih kelas</SelectItem>
+                  {classes.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      {option.name} · {option.academic_year_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <AlertDialogFooter>
               <AlertDialogCancel>Batal</AlertDialogCancel>
@@ -699,19 +714,22 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
               <label htmlFor="qr-class" className="text-xs font-semibold text-muted-foreground">
                 Kelas
               </label>
-              <select
-                id="qr-class"
-                className={selectClass}
-                value={qrClassId}
-                onChange={(event) => setQrClassId(event.target.value)}
+              <Select
+                value={qrClassId || 'none'}
+                onValueChange={(value) => setQrClassId(value === 'none' ? '' : value)}
               >
-                <option value="">Pilih kelas</option>
-                {classes.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name} · {option.academic_year_name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="qr-class" aria-label="Kelas">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih kelas</SelectItem>
+                  {classes.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      {option.name} · {option.academic_year_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <AlertDialogFooter>
               <AlertDialogCancel>Batal</AlertDialogCancel>
