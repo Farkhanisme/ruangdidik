@@ -112,7 +112,7 @@ function CredentialCard({ credential, onClose }: { credential: CreatedUser; onCl
 
   return (
     <Card className="mt-4 border-warn/40 bg-warn/10">
-      <CardHeader className="flex-row items-start gap-3 space-y-0">
+      <CardHeader className="flex flex-row items-start gap-3 space-y-0">
         <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-warn/15 text-warn">
           <KeyRound className="size-4" aria-hidden="true" />
         </span>
