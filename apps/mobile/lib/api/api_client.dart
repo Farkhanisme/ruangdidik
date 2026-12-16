@@ -145,7 +145,7 @@ class ApiClient {
   }
 
   Future<List<ParticipantExam>> participantExams() async {
-    final rows = await _requestList('/v1/participant/exams');
+    final rows = await _requestList('/api/v1/participant/exams');
     return rows
         .cast<Map<String, dynamic>>()
         .map(ParticipantExam.fromJson)
@@ -153,7 +153,10 @@ class ApiClient {
   }
 
   Future<DownloadedPackage> downloadPackage(String examId) async {
-    final data = await _request('GET', '/v1/participant/exams/$examId/package');
+    final data = await _request(
+      'GET',
+      '/api/v1/participant/exams/$examId/package',
+    );
     final package = data['package'] as Map<String, dynamic>;
     return DownloadedPackage(
       raw: data['raw'] as String,
@@ -170,7 +173,7 @@ class ApiClient {
   ) async {
     final data = await _request(
       'POST',
-      '/v1/participant/exams/$examId/events',
+      '/api/v1/participant/exams/$examId/events',
       body: {'events': events},
     );
     return (
@@ -187,7 +190,7 @@ class ApiClient {
   }) async {
     final data = await _request(
       'POST',
-      '/v1/participant/exams/$examId/answers',
+      '/api/v1/participant/exams/$examId/answers',
       body: {'sessionToken': sessionToken, 'answers': answers},
     );
     return (data['accepted'] as num?)?.toInt() ?? 0;
@@ -201,7 +204,7 @@ class ApiClient {
   }) async {
     final data = await _request(
       'POST',
-      '/v1/participant/exams/$examId/submit',
+      '/api/v1/participant/exams/$examId/submit',
       body: {
         'sessionToken': sessionToken,
         'reason': reason,
@@ -221,7 +224,7 @@ class ApiClient {
   Future<SessionStart> startSession(String examId) async {
     final data = await _request(
       'POST',
-      '/v1/participant/exams/$examId/session',
+      '/api/v1/participant/exams/$examId/session',
     );
     return SessionStart(
       sessionToken: data['sessionToken'] as String,

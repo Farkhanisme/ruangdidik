@@ -57,6 +57,10 @@ class _ExamListScreenState extends State<ExamListScreen> {
       });
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.toString());
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Gagal memuat daftar ujian. Coba lagi.');
+      }
     }
   }
 
