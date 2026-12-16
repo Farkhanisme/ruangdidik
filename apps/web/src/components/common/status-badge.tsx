@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'neutral' | 'outline';
@@ -12,19 +13,25 @@ const TONE: Record<StatusTone, string> = {
 
 export function StatusBadge({
   tone = 'neutral',
+  icon: Icon,
   children,
 }: {
   tone?: StatusTone;
+  icon?: LucideIcon;
   children: React.ReactNode;
 }) {
   return (
     <span
       className={cn(
-        'inline-flex h-[22px] items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold',
+        'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold',
         TONE[tone],
       )}
     >
-      {tone !== 'outline' && <span className="size-1.5 rounded-full bg-current opacity-70" />}
+      {Icon ? (
+        <Icon className="size-3.5" aria-hidden="true" />
+      ) : (
+        tone !== 'outline' && <span className="size-1.5 rounded-full bg-current opacity-70" />
+      )}
       {children}
     </span>
   );
