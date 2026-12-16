@@ -4,6 +4,13 @@ import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Input } from '@/components/ui/input.js';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
+import {
   Table,
   TableBody,
   TableCell,
@@ -27,7 +34,6 @@ import {
   type Subject,
   type Term,
 } from './api.js';
-import { selectClass } from './lib/ui.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
@@ -281,20 +287,22 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               }}
             >
               <FormField label="Tahun ajaran" htmlFor="term-year">
-                <select
-                  id="term-year"
-                  className={`${selectClass} w-full sm:w-auto`}
-                  value={termYear}
-                  onChange={(e) => setTermYear(e.target.value)}
-                  required
+                <Select
+                  value={termYear || 'none'}
+                  onValueChange={(value) => setTermYear(value === 'none' ? '' : value)}
                 >
-                  <option value="">Pilih…</option>
-                  {years.map((year) => (
-                    <option key={year.id} value={year.id}>
-                      {year.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="term-year" className="w-full sm:w-56" aria-label="Tahun ajaran">
+                    <SelectValue placeholder="Pilih tahun ajaran" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih tahun ajaran</SelectItem>
+                    {years.map((year) => (
+                      <SelectItem key={year.id} value={year.id}>
+                        {year.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </FormField>
               <FormField label="Nama" htmlFor="term-name">
                 <Input
@@ -387,20 +395,22 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               }}
             >
               <FormField label="Tahun ajaran" htmlFor="class-year">
-                <select
-                  id="class-year"
-                  className={`${selectClass} w-full sm:w-auto`}
-                  value={classYear}
-                  onChange={(e) => setClassYear(e.target.value)}
-                  required
+                <Select
+                  value={classYear || 'none'}
+                  onValueChange={(value) => setClassYear(value === 'none' ? '' : value)}
                 >
-                  <option value="">Pilih…</option>
-                  {years.map((year) => (
-                    <option key={year.id} value={year.id}>
-                      {year.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="class-year" className="w-full sm:w-56" aria-label="Tahun ajaran">
+                    <SelectValue placeholder="Pilih tahun ajaran" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih tahun ajaran</SelectItem>
+                    {years.map((year) => (
+                      <SelectItem key={year.id} value={year.id}>
+                        {year.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </FormField>
               <FormField label="Jenjang" htmlFor="class-grade">
                 <Input
