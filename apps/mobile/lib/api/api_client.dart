@@ -258,7 +258,7 @@ class ApiClient {
     Map<String, dynamic>? body,
   ) {
     final headers = {
-      'content-type': 'application/json',
+      if (body != null) 'content-type': 'application/json',
       if (_accessToken != null) 'authorization': 'Bearer $_accessToken',
     };
     final encoded = body == null ? null : jsonEncode(body);

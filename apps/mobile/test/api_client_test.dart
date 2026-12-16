@@ -52,4 +52,42 @@ void main() {
       '/api/v1/participant/exams/e1/session',
     ]);
   });
+
+  test('POST tanpa body tidak mengirim content-type JSON', () async {
+    late http.Request captured;
+    final api = ApiClient(
+      baseUrl: 'https://sekolah.test',
+      client: MockClient((request) async {
+        captured = request;
+        if (request.body.isEmpty &&
+            request.headers['content-type'] == 'application/json') {
+          return http.Response(
+            jsonEncode({
+              'error': {
+                'code': 'FST_ERR_CTP_EMPTY_JSON_BODY',
+                'message': 'Permintaan tidak valid',
+              },
+            }),
+            400,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'data': {
+              'sessionToken': 'token',
+              'serverNow': '2026-12-15T00:00:00.000Z',
+              'serverDeadlineAt': '2026-12-15T01:00:00.000Z',
+              'scheduledEndAt': '2026-12-15T02:00:00.000Z',
+            },
+          }),
+          200,
+        );
+      }),
+    );
+
+    final session = await api.startSession('e1');
+
+    expect(session.sessionToken, 'token');
+    expect(captured.headers['content-type'], isNot('application/json'));
+  });
 }
