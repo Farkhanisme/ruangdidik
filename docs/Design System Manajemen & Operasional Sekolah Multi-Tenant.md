@@ -39,36 +39,37 @@ Komponen hanya boleh memakai token semantik. Token primitive hanya dirujuk oleh 
 
 | Token | Light | Dark | Pemakaian |
 | --- | --- | --- | --- |
-| `bg.canvas` | #F8FAFC | #0B1220 | Latar halaman |
-| `bg.surface` | #FFFFFF | #111A2E | Kartu, tabel |
-| `bg.raised` | #FFFFFF | #1A2540 | Modal, menu, popover |
-| `bg.subtle` | #F1F5F9 | #1F2A40 | Header tabel, hover |
-| `bg.disabled` | #E2E8F0 | #1F2A40 | Latar kontrol nonaktif |
-| `skeleton.base` | #E2E8F0 | #1F2A40 | Kerangka saat memuat |
-| `skeleton.highlight` | #F1F5F9 | #26324A | Kilau skeleton |
+| `bg.canvas` | #F8FAFC | #081417 | Latar halaman |
+| `bg.surface` | #FFFFFF | #0F1C20 | Kartu, tabel |
+| `bg.raised` | #FFFFFF | #0F1C20 | Modal, menu, popover |
+| `bg.subtle` | #F1F5F9 | #16262B | Header tabel, hover |
+| `bg.disabled` | #E2E8F0 | #16262B | Latar kontrol nonaktif |
+| `skeleton.base` | #E2E8F0 | #16262B | Kerangka saat memuat |
+| `skeleton.highlight` | #F1F5F9 | #24363C | Kilau skeleton |
 | `overlay.scrim` | #0F172A99 | #00000099 | Latar modal, sheet, lightbox |
 | `selection.bg` | #D1FAE5 | #064E3B | Teks terpilih |
-| `text.primary` | #0F172A | #F1F5F9 | Isi utama |
-| `text.secondary` | #475569 | #CBD5E1 | Label, metadata |
-| `text.muted` | #64748B | #94A3B8 | Hint. Di light, jangan di atas `bg.subtle` |
+| `text.primary` | #0F172A | #EFF5F4 | Isi utama |
+| `text.secondary` | #475569 | #9DB0AD | Label, metadata |
+| `text.muted` | #64748B | #9DB0AD | Hint. Di light, jangan di atas `bg.subtle` |
 | `text.danger` | #B91C1C | #FCA5A5 | Pesan error form, teks destruktif |
 | `text.disabled` | #94A3B8 | #64748B | Teks kontrol nonaktif |
-| `border.default` | #E2E8F0 | #26324A | Pemisah dekoratif |
-| `border.control` | #7C8AA0 | #64748B | Tepi input, checkbox, radio |
-| `border.danger` | #DC2626 | #F87171 | Tepi input tidak valid |
-| `border.disabled` | #CBD5E1 | #334155 | Tepi kontrol nonaktif |
-| `action.primary` | #047857 | #34D399 | Tombol utama, tautan |
-| `action.primaryHover` | #065F46 | #6EE7B7 | Hover |
-| `action.primaryPressed` | #064E3B | #A7F3D0 | Sedang ditekan |
-| `action.onPrimary` | #FFFFFF | #0B1220 | Teks di atas aksi primer |
-| `action.danger` | #B91C1C | #F87171 | Tombol destruktif |
-| `action.onDanger` | #FFFFFF | #0B1220 | Teks di atas tombol destruktif |
-| `focus.ring` | #059669 | #6EE7B7 | Cincin fokus |
-| `sidebar.bg` | #064E3B | #081C17 | Latar sidebar dan panel brand |
+| `border.default` | #E2E8F0 | #24363C | Pemisah dekoratif |
+| `border.control` | #7C8AA0 | #7C9298 | Tepi input, checkbox, radio |
+| `border.danger` | #DC2626 | #FCA5A5 | Tepi input tidak valid |
+| `border.disabled` | #CBD5E1 | #33474F | Tepi kontrol nonaktif |
+| `action.primary` | #047857 | #10B981 | Tombol utama, tautan |
+| `action.primaryHover` | #065F46 | #34D399 | Hover |
+| `action.primaryPressed` | #064E3B | #059669 | Sedang ditekan |
+| `action.onPrimary` | #FFFFFF | #04120E | Teks di atas aksi primer |
+| `action.danger` | #B91C1C | #DC2626 | Latar tombol destruktif |
+| `action.dangerHover` | #991B1B | #B91C1C | Hover tombol destruktif |
+| `action.onDanger` | #FFFFFF | #FFFFFF | Teks di atas tombol destruktif |
+| `focus.ring` | #059669 | #34D399 | Cincin fokus |
+| `sidebar.bg` | #064E3B | #06110F | Latar sidebar dan panel brand |
 | `sidebar.fg` | #ECFDF5 | #ECFDF5 | Teks utama sidebar |
 | `sidebar.muted` | #A7F3D0 | #A7F3D0 | Teks sekunder sidebar |
 | `sidebar.active` | #FFFFFF24 | #34D39929 | Latar item navigasi aktif |
-| `sidebar.line` | #065F46 | #134E3F | Pemisah sidebar |
+| `sidebar.line` | #065F46 | #123029 | Pemisah sidebar |
 
 Nilai 8 digit ditulis sebagai CSS `#RRGGBBAA`; di Flutter menjadi `0xAARRGGBB` (mis. `overlay.scrim` light = `0x990F172A`).
 
@@ -560,10 +561,11 @@ Aturan arah impor: `features` boleh memakai `components`/`design`, tidak sebalik
   --radius-md:8px; --radius-lg:12px;
 }
 [data-theme="dark"] {
-  --bg-canvas:#0B1220; --bg-surface:#111A2E; --bg-subtle:#1F2A40;
-  --text-primary:#F1F5F9; --text-secondary:#CBD5E1;
-  --border-default:#26324A; --border-control:#64748B;
-  --primary:#34D399; --on-primary:#0B1220; --focus:#6EE7B7;
+  --bg-canvas:#081417; --bg-surface:#0F1C20; --bg-subtle:#16262B;
+  --text-primary:#EFF5F4; --text-secondary:#9DB0AD;
+  --border-default:#24363C; --border-control:#7C9298;
+  --primary:#10B981; --on-primary:#04120E; --focus:#34D399;
+  --danger-solid:#DC2626; --on-danger:#FFFFFF;
   --success-bg:#10301F; --success-fg:#86EFAC;
 }
 :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }

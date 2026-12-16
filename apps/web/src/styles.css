@@ -17,6 +17,8 @@
   --accent-hover: #065f46;
   --accent-fg: #ffffff;
   --danger: #b91c1c;
+  --danger-solid: #b91c1c;
+  --danger-solid-hover: #991b1b;
   --danger-fg: #ffffff;
   --warn: #92400e;
   --success: #166534;
@@ -29,30 +31,32 @@
   --elevation-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -16px rgb(15 23 42 / 0.18);
 }
 
-/* Palet gelap. */
+/* Palet gelap: Deep Pine Slate. */
 .dark {
   color-scheme: dark;
-  --bg: #0b1220;
-  --panel: #111a2e;
-  --surface-2: #1f2a40;
-  --line: #26324a;
-  --line-strong: #334155;
-  --control: #64748b;
-  --text: #f1f5f9;
-  --muted: #94a3b8;
-  --accent: #34d399;
-  --accent-hover: #6ee7b7;
-  --accent-fg: #0b1220;
+  --bg: #081417;
+  --panel: #0f1c20;
+  --surface-2: #16262b;
+  --line: #24363c;
+  --line-strong: #33474f;
+  --control: #7c9298;
+  --text: #eff5f4;
+  --muted: #9db0ad;
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-fg: #04120e;
   --danger: #fca5a5;
-  --danger-fg: #0b1220;
+  --danger-solid: #dc2626;
+  --danger-solid-hover: #b91c1c;
+  --danger-fg: #ffffff;
   --warn: #fcd34d;
   --success: #86efac;
-  --ring: #6ee7b7;
-  --sidebar: #081c17;
+  --ring: #34d399;
+  --sidebar: #06110f;
   --sidebar-fg: #ecfdf5;
   --sidebar-muted: #a7f3d0;
   --sidebar-active: rgba(52, 211, 153, 0.16);
-  --sidebar-line: #134e3f;
+  --sidebar-line: #123029;
   --elevation-card: 0 1px 2px rgb(0 0 0 / 0.24), 0 12px 28px -18px rgb(0 0 0 / 0.6);
 }
 
@@ -73,6 +77,8 @@
   --color-accent: var(--surface-2);
   --color-accent-foreground: var(--text);
   --color-destructive: var(--danger);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
   --color-destructive-foreground: var(--danger-fg);
   --color-border: var(--line);
   --color-input: var(--control);
