@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -495,6 +495,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   const [selected, setSelected] = useState<UserRow | null>(null);
   const [changing, setChanging] = useState(false);
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
+  const resetReturnRef = useRef<HTMLButtonElement | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -707,7 +708,13 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                             label={`Aksi untuk ${row.username}`}
                             items={[
                               { label: 'Sub-role', onSelect: () => setSelected(row) },
-                              { label: 'Reset password', onSelect: () => setResetTarget(row) },
+                              {
+                                label: 'Reset password',
+                                onSelect: (trigger) => {
+                                  resetReturnRef.current = trigger;
+                                  setResetTarget(row);
+                                },
+                              },
                             ]}
                           />
                         </TableCell>
@@ -743,7 +750,14 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
             if (!open) setResetTarget(null);
           }}
         >
-          <AlertDialogContent>
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              if (resetReturnRef.current) {
+                event.preventDefault();
+                resetReturnRef.current.focus();
+              }
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>Reset password {resetTarget?.username}?</AlertDialogTitle>
               <AlertDialogDescription>

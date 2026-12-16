@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -9,16 +10,18 @@ import {
 
 export interface RowAction {
   label: string;
-  onSelect: () => void;
+  onSelect: (trigger: HTMLButtonElement | null) => void;
   destructive?: boolean;
 }
 
 export function RowActions({ label, items }: { label: string; items: RowAction[] }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
   return (
     <div className="flex justify-end">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" size="icon" variant="ghost" aria-label={label}>
+          <Button ref={triggerRef} type="button" size="icon" variant="ghost" aria-label={label}>
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
@@ -26,7 +29,7 @@ export function RowActions({ label, items }: { label: string; items: RowAction[]
           {items.map((item) => (
             <DropdownMenuItem
               key={item.label}
-              onSelect={item.onSelect}
+              onSelect={() => item.onSelect(triggerRef.current)}
               variant={item.destructive ? 'destructive' : 'default'}
             >
               {item.label}

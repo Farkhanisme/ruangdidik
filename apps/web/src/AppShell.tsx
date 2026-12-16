@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   LogOut,
   Menu,
@@ -69,6 +69,7 @@ function SidebarNav({
             className={cn(
               'h-10 gap-2.5 rounded-lg px-2.5',
               collapsed ? 'w-10 justify-center px-0' : 'w-full justify-start',
+              'focus-visible:ring-sidebar-fg focus-visible:ring-offset-sidebar',
               active
                 ? 'bg-sidebar-active font-semibold text-sidebar-fg hover:bg-sidebar-active hover:text-sidebar-fg'
                 : 'font-medium text-sidebar-muted hover:bg-sidebar-active hover:text-sidebar-fg',
@@ -114,6 +115,7 @@ export function AppShell({
     () => localStorage.getItem('simos.sidebar') === 'closed',
   );
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuRef = useRef<HTMLButtonElement>(null);
   const activeLabel = items.find((item) => item.id === current)?.label;
 
   useEffect(() => {
@@ -175,7 +177,7 @@ export function AppShell({
                 variant="ghost"
                 size={collapsed ? 'icon' : 'default'}
                 className={cn(
-                  'h-10 gap-2 text-sidebar-muted hover:bg-sidebar-active hover:text-sidebar-fg',
+                  'h-10 gap-2 text-sidebar-muted hover:bg-sidebar-active hover:text-sidebar-fg focus-visible:ring-sidebar-fg focus-visible:ring-offset-sidebar',
                   collapsed ? 'w-10 justify-center px-0' : 'w-full justify-start px-2.5',
                 )}
                 aria-expanded={!collapsed}
@@ -200,6 +202,10 @@ export function AppShell({
             <SheetContent
               side="left"
               className="w-72 gap-0 border-sidebar-line bg-sidebar p-0 text-sidebar-fg sm:max-w-xs"
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                menuRef.current?.focus();
+              }}
             >
               <SheetHeader className="h-16 flex-row items-center gap-3 border-b border-sidebar-line px-5 py-0">
                 <img
@@ -227,6 +233,7 @@ export function AppShell({
           <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/90 px-4 backdrop-blur md:px-6">
             {items.length > 0 && (
               <Button
+                ref={menuRef}
                 type="button"
                 variant="ghost"
                 size="icon"
