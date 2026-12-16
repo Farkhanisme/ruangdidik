@@ -19,6 +19,7 @@ import {
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet.js';
@@ -148,7 +149,7 @@ export function AppShell({
                 alt=""
                 width={32}
                 height={32}
-                className="size-8 shrink-0 rounded-lg bg-white/10 p-0.5"
+                className="size-8 shrink-0 rounded-lg bg-sidebar-chip p-0.5"
               />
               {!collapsed && (
                 <div className="min-w-0">
@@ -213,9 +214,13 @@ export function AppShell({
                   alt=""
                   width={32}
                   height={32}
-                  className="size-8 shrink-0 rounded-lg bg-white/10 p-0.5"
+                  className="size-8 shrink-0 rounded-lg bg-sidebar-chip p-0.5"
                 />
-                <SheetTitle className="text-sidebar-fg">Ruang Didik</SheetTitle>
+                <span className="text-base font-semibold">Ruang Didik</span>
+                <SheetTitle className="sr-only">Navigasi utama</SheetTitle>
+                <SheetDescription className="sr-only">
+                  Menu navigasi halaman admin sekolah.
+                </SheetDescription>
               </SheetHeader>
               <div className="min-h-0 flex-1 overflow-y-auto p-3">
                 <SidebarNav

@@ -145,16 +145,16 @@ function CredentialBanner({
   return (
     <Card className="border-warn/60 bg-warn/10">
       <CardHeader>
-        <CardTitle className="text-base">{title} — hanya tampil sekali</CardTitle>
+        <CardTitle className="text-base">{title} (hanya tampil sekali)</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm">
+        <p className="break-all text-sm">
           <code>{credential.username}</code> · <code>{credential.temporaryPassword}</code>
         </p>
-        <div className="flex gap-2">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
           <Button
             type="button"
-            size="sm"
+            className="w-full sm:w-auto"
             onClick={() =>
               navigator.clipboard?.writeText(
                 `${credential.username} / ${credential.temporaryPassword}`,
@@ -165,8 +165,8 @@ function CredentialBanner({
           </Button>
           <Button
             type="button"
-            size="sm"
             variant="outline"
+            className="w-full sm:w-auto"
             onClick={() =>
               downloadCsv(
                 `kredensial-${credential.username}.csv`,
@@ -177,7 +177,7 @@ function CredentialBanner({
           >
             Unduh CSV
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={onClose}>
+          <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={onClose}>
             Tutup
           </Button>
         </div>
@@ -360,15 +360,15 @@ function SchoolsPage() {
         )}
         <Card className="min-w-0">
           <CardHeader>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <Input
-                className="max-w-xs"
+                className="w-full sm:max-w-xs"
                 placeholder="Cari kode atau nama"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
               <select
-                className={selectClass}
+                className={`${selectClass} w-full sm:w-auto`}
                 aria-label="Filter status sekolah"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
@@ -378,7 +378,12 @@ function SchoolsPage() {
                 <option value="suspended">Ditangguhkan</option>
                 <option value="archived">Diarsipkan</option>
               </select>
-              <Button type="button" variant="outline" onClick={() => void load()}>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                onClick={() => void load()}
+              >
                 Muat ulang
               </Button>
             </div>

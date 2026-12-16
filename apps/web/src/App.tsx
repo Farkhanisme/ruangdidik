@@ -507,9 +507,9 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
     if (search.trim()) params.set('q', search.trim());
     if (role !== 'all') params.set('role', role);
     setLoading(true);
+    setError('');
     try {
       setRows(await listUsers(params.toString()));
-      setError('');
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -764,7 +764,9 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
             }}
           >
             <AlertDialogHeader>
-              <AlertDialogTitle>Reset password {resetTarget?.username}?</AlertDialogTitle>
+              <AlertDialogTitle className="break-words">
+                Reset password {resetTarget?.username}?
+              </AlertDialogTitle>
               <AlertDialogDescription>
                 Semua sesi pengguna ini dicabut dan password sementara baru hanya tampil sekali.
               </AlertDialogDescription>

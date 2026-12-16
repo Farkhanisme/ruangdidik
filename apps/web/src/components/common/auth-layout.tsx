@@ -10,14 +10,14 @@ export function AuthLayout({
   return (
     <main className="grid min-h-screen bg-background lg:grid-cols-[minmax(0,440px)_1fr]">
       {/* Gradien hanya di panel brand; permukaan data tetap solid. */}
-      <section className="relative hidden overflow-hidden bg-sidebar p-10 text-sidebar-fg lg:flex lg:flex-col lg:justify-between [background-image:radial-gradient(circle_at_18%_12%,rgba(52,211,153,0.24),transparent_42%),radial-gradient(circle_at_88%_88%,rgba(16,185,129,0.16),transparent_40%)]">
+      <section className="auth-brand-surface relative hidden overflow-hidden bg-sidebar p-10 text-sidebar-fg lg:flex lg:flex-col lg:justify-between">
         <div className="flex items-center gap-3">
           <img
             src="/logo-ruang-didik-v4.svg"
             alt=""
             width={40}
             height={40}
-            className="size-10 rounded-xl bg-white/10 p-1"
+            className="size-10 rounded-xl bg-sidebar-chip p-1"
           />
           <span className="text-lg font-bold tracking-tight">Ruang Didik</span>
         </div>

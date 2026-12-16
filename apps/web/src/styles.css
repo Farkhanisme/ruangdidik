@@ -28,6 +28,10 @@
   --sidebar-muted: #a7f3d0;
   --sidebar-active: rgba(255, 255, 255, 0.14);
   --sidebar-line: #065f46;
+  --sidebar-chip: rgb(255 255 255 / 0.1);
+  --overlay-scrim: rgb(15 23 42 / 0.6);
+  --brand-glow-strong: rgb(52 211 153 / 0.24);
+  --brand-glow-soft: rgb(16 185 129 / 0.16);
   --elevation-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -16px rgb(15 23 42 / 0.18);
 }
 
@@ -57,6 +61,7 @@
   --sidebar-muted: #a7f3d0;
   --sidebar-active: rgba(52, 211, 153, 0.16);
   --sidebar-line: #123029;
+  --overlay-scrim: rgb(0 0 0 / 0.6);
   --elevation-card: 0 1px 2px rgb(0 0 0 / 0.24), 0 12px 28px -18px rgb(0 0 0 / 0.6);
 }
 
@@ -90,6 +95,8 @@
   --color-sidebar-muted: var(--sidebar-muted);
   --color-sidebar-active: var(--sidebar-active);
   --color-sidebar-line: var(--sidebar-line);
+  --color-sidebar-chip: var(--sidebar-chip);
+  --color-overlay: var(--overlay-scrim);
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -97,6 +104,14 @@
   --shadow-card: var(--elevation-card);
   --font-sans: 'Plus Jakarta Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-arabic: 'Noto Naskh Arabic Variable', 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+}
+
+@layer components {
+  .auth-brand-surface {
+    background-image:
+      radial-gradient(circle at 18% 12%, var(--brand-glow-strong), transparent 42%),
+      radial-gradient(circle at 88% 88%, var(--brand-glow-soft), transparent 40%);
+  }
 }
 
 @layer base {
