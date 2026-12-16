@@ -24,6 +24,13 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
 import { downloadCsv } from './lib/csv.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
@@ -55,7 +62,6 @@ import {
   type PlatformUser,
   type School,
 } from './platformApi.js';
-import { selectClass } from './lib/ui.js';
 import { ThemeToggle } from './ThemeToggle.js';
 
 const errorText = (error: unknown) =>
@@ -247,17 +253,17 @@ function CreateSchool({
             />
           </FormField>
           <FormField label="Jenjang" htmlFor="school-level">
-            <select
-              id="school-level"
-              className={selectClass}
-              value={level}
-              onChange={(e) => setLevel(e.target.value)}
-            >
-              <option value="MTs">MTs</option>
-              <option value="MA">MA</option>
-              <option value="SMP">SMP</option>
-              <option value="SMA">SMA</option>
-            </select>
+            <Select value={level} onValueChange={setLevel}>
+              <SelectTrigger id="school-level" aria-label="Jenjang">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="MTs">MTs</SelectItem>
+                <SelectItem value="MA">MA</SelectItem>
+                <SelectItem value="SMP">SMP</SelectItem>
+                <SelectItem value="SMA">SMA</SelectItem>
+              </SelectContent>
+            </Select>
           </FormField>
           <FormField label="Nama admin pertama (opsional)" htmlFor="school-admin">
             <Input
@@ -283,7 +289,7 @@ function CreateSchool({
 function SchoolsPage() {
   const [rows, setRows] = useState<School[]>([]);
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState('all');
   const [error, setError] = useState('');
   const [credential, setCredential] = useState<{ title: string; value: Credential } | null>(null);
   const [adminTarget, setAdminTarget] = useState<School | null>(null);
@@ -294,7 +300,7 @@ function SchoolsPage() {
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
     if (search.trim()) params.set('q', search.trim());
-    if (status) params.set('status', status);
+    if (status !== 'all') params.set('status', status);
     try {
       setRows(await listSchools(params.toString()));
       setError('');
@@ -367,17 +373,17 @@ function SchoolsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              <select
-                className={`${selectClass} w-full sm:w-auto`}
-                aria-label="Filter status sekolah"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-              >
-                <option value="">Semua status</option>
-                <option value="active">Aktif</option>
-                <option value="suspended">Ditangguhkan</option>
-                <option value="archived">Diarsipkan</option>
-              </select>
+              <Select value={status} onValueChange={setStatus}>
+                <SelectTrigger className="w-full sm:w-48" aria-label="Filter status sekolah">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua status</SelectItem>
+                  <SelectItem value="active">Aktif</SelectItem>
+                  <SelectItem value="suspended">Ditangguhkan</SelectItem>
+                  <SelectItem value="archived">Diarsipkan</SelectItem>
+                </SelectContent>
+              </Select>
               <Button
                 type="button"
                 variant="outline"
