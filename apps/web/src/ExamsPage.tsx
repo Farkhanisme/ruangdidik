@@ -22,6 +22,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import {
   Table,
@@ -58,7 +65,6 @@ import { ExamResultsDialog } from './ExamResults.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge, type StatusTone } from './components/common/status-badge.js';
-import { selectClass } from './lib/ui.js';
 import { toast } from 'sonner';
 
 const errorText = (error: unknown) =>
@@ -166,61 +172,67 @@ function CreateExam({
             <label htmlFor="exam-subject" className="text-xs font-semibold text-muted-foreground">
               Mata pelajaran
             </label>
-            <select
-              id="exam-subject"
-              className={selectClass}
-              value={subjectId}
-              onChange={(event) => setSubjectId(event.target.value)}
-              required
+            <Select
+              value={subjectId || 'none'}
+              onValueChange={(value) => setSubjectId(value === 'none' ? '' : value)}
             >
-              <option value="">Pilih…</option>
-              {subjects.map((subject) => (
-                <option key={subject.id} value={subject.id}>
-                  {subject.code} · {subject.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="exam-subject" aria-label="Mata pelajaran">
+                <SelectValue placeholder="Pilih mata pelajaran" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Pilih mata pelajaran</SelectItem>
+                {subjects.map((subject) => (
+                  <SelectItem key={subject.id} value={subject.id}>
+                    {subject.code} · {subject.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <label htmlFor="exam-year" className="text-xs font-semibold text-muted-foreground">
               Tahun ajaran
             </label>
-            <select
-              id="exam-year"
-              className={selectClass}
-              value={yearId}
-              onChange={(event) => {
-                setYearId(event.target.value);
+            <Select
+              value={yearId || 'none'}
+              onValueChange={(value) => {
+                setYearId(value === 'none' ? '' : value);
                 setTermId('');
               }}
-              required
             >
-              <option value="">Pilih…</option>
-              {years.map((year) => (
-                <option key={year.id} value={year.id}>
-                  {year.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="exam-year" aria-label="Tahun ajaran">
+                <SelectValue placeholder="Pilih tahun ajaran" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Pilih tahun ajaran</SelectItem>
+                {years.map((year) => (
+                  <SelectItem key={year.id} value={year.id}>
+                    {year.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <label htmlFor="exam-term" className="text-xs font-semibold text-muted-foreground">
               Semester
             </label>
-            <select
-              id="exam-term"
-              className={selectClass}
-              value={termId}
-              onChange={(event) => setTermId(event.target.value)}
-              required
+            <Select
+              value={termId || 'none'}
+              onValueChange={(value) => setTermId(value === 'none' ? '' : value)}
             >
-              <option value="">Pilih…</option>
-              {yearTerms.map((term) => (
-                <option key={term.id} value={term.id}>
-                  {term.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="exam-term" aria-label="Semester">
+                <SelectValue placeholder="Pilih semester" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Pilih semester</SelectItem>
+                {yearTerms.map((term) => (
+                  <SelectItem key={term.id} value={term.id}>
+                    {term.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <label htmlFor="exam-duration" className="text-xs font-semibold text-muted-foreground">
@@ -293,7 +305,7 @@ function CreateExam({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-sm">
+        <div className="flex flex-col gap-3 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -310,20 +322,24 @@ function CreateExam({
             />
             Acak opsi
           </label>
-          <label className="flex items-center gap-2">
-            Rilis hasil
-            <select
-              className={selectClass}
+          <div className="flex items-center gap-2">
+            <span>Rilis hasil</span>
+            <Select
               value={release}
-              onChange={(event) =>
-                setRelease(event.target.value as 'immediate' | 'after_window' | 'manual')
+              onValueChange={(value) =>
+                setRelease(value as 'immediate' | 'after_window' | 'manual')
               }
             >
-              <option value="after_window">Setelah jendela</option>
-              <option value="immediate">Segera</option>
-              <option value="manual">Manual</option>
-            </select>
-          </label>
+              <SelectTrigger className="w-44" aria-label="Rilis hasil">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="after_window">Setelah jendela</SelectItem>
+                <SelectItem value="immediate">Segera</SelectItem>
+                <SelectItem value="manual">Manual</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         {error && (
@@ -699,31 +715,40 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <select
-              className={`${selectClass} w-full sm:w-auto sm:max-w-xs`}
-              aria-label="Filter mapel ujian"
-              value={subjectId}
-              onChange={(event) => setSubjectId(event.target.value)}
+            <Select
+              value={subjectId || 'all'}
+              onValueChange={(value) => setSubjectId(value === 'all' ? '' : value)}
             >
-              <option value="">Semua mapel</option>
-              {subjects.map((subject) => (
-                <option key={subject.id} value={subject.id}>
-                  {subject.code} · {subject.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className={`${selectClass} w-full sm:w-auto`}
-              aria-label="Filter status ujian"
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              <SelectTrigger
+                className="w-full sm:w-auto sm:max-w-xs"
+                aria-label="Filter mapel ujian"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua mapel</SelectItem>
+                {subjects.map((subject) => (
+                  <SelectItem key={subject.id} value={subject.id}>
+                    {subject.code} · {subject.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={status || 'all'}
+              onValueChange={(value) => setStatus(value === 'all' ? '' : value)}
             >
-              <option value="">Semua status</option>
-              <option value="draft">Draft</option>
-              <option value="published">Terbit</option>
-              <option value="closed">Ditutup</option>
-              <option value="archived">Arsip</option>
-            </select>
+              <SelectTrigger className="w-full sm:w-auto" aria-label="Filter status ujian">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua status</SelectItem>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="published">Terbit</SelectItem>
+                <SelectItem value="closed">Ditutup</SelectItem>
+                <SelectItem value="archived">Arsip</SelectItem>
+              </SelectContent>
+            </Select>
             <Button
               type="button"
               variant="outline"
