@@ -12,6 +12,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import {
   Table,
@@ -37,7 +44,6 @@ import {
 import { EmptyState } from './components/common/empty-state.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge, type StatusTone } from './components/common/status-badge.js';
-import { selectClass } from './lib/ui.js';
 import { toast } from 'sonner';
 
 const errorText = (error: unknown) =>
@@ -172,20 +178,22 @@ function QuestionEditor({
             <label htmlFor="q-subject" className="text-xs font-semibold text-muted-foreground">
               Mata pelajaran
             </label>
-            <select
-              id="q-subject"
-              className={selectClass}
-              value={subjectId}
-              onChange={(event) => setSubjectId(event.target.value)}
-              required
+            <Select
+              value={subjectId || 'none'}
+              onValueChange={(value) => setSubjectId(value === 'none' ? '' : value)}
             >
-              <option value="">Pilih…</option>
-              {subjects.map((subject) => (
-                <option key={subject.id} value={subject.id}>
-                  {subject.code} · {subject.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="q-subject" aria-label="Mata pelajaran">
+                <SelectValue placeholder="Pilih mata pelajaran" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Pilih mata pelajaran</SelectItem>
+                {subjects.map((subject) => (
+                  <SelectItem key={subject.id} value={subject.id}>
+                    {subject.code} · {subject.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <label htmlFor="q-code" className="text-xs font-semibold text-muted-foreground">
@@ -197,46 +205,55 @@ function QuestionEditor({
             <label htmlFor="q-direction" className="text-xs font-semibold text-muted-foreground">
               Arah teks
             </label>
-            <select
-              id="q-direction"
-              className={selectClass}
+            <Select
               value={direction}
-              onChange={(event) => setDirection(event.target.value as 'ltr' | 'rtl')}
+              onValueChange={(value) => setDirection(value as 'ltr' | 'rtl')}
             >
-              <option value="ltr">Kiri ke kanan</option>
-              <option value="rtl">Kanan ke kiri (Arab)</option>
-            </select>
+              <SelectTrigger id="q-direction" aria-label="Arah teks">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ltr">Kiri ke kanan</SelectItem>
+                <SelectItem value="rtl">Kanan ke kiri (Arab)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <label htmlFor="q-status" className="text-xs font-semibold text-muted-foreground">
               Status
             </label>
-            <select
-              id="q-status"
-              className={selectClass}
+            <Select
               value={status}
-              onChange={(event) => setStatus(event.target.value as QuestionRow['status'])}
+              onValueChange={(value) => setStatus(value as QuestionRow['status'])}
             >
-              <option value="draft">Draft</option>
-              <option value="review">Tinjau</option>
-              <option value="approved">Disetujui</option>
-            </select>
+              <SelectTrigger id="q-status" aria-label="Status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="review">Tinjau</SelectItem>
+                <SelectItem value="approved">Disetujui</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <label htmlFor="q-difficulty" className="text-xs font-semibold text-muted-foreground">
               Kesulitan
             </label>
-            <select
-              id="q-difficulty"
-              className={selectClass}
-              value={difficulty}
-              onChange={(event) => setDifficulty(event.target.value)}
+            <Select
+              value={difficulty || 'none'}
+              onValueChange={(value) => setDifficulty(value === 'none' ? '' : value)}
             >
-              <option value="">—</option>
-              <option value="easy">Mudah</option>
-              <option value="medium">Sedang</option>
-              <option value="hard">Sulit</option>
-            </select>
+              <SelectTrigger id="q-difficulty" aria-label="Kesulitan">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Tidak ditentukan</SelectItem>
+                <SelectItem value="easy">Mudah</SelectItem>
+                <SelectItem value="medium">Sedang</SelectItem>
+                <SelectItem value="hard">Sulit</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
@@ -452,31 +469,42 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
       <Card>
         <CardHeader>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <select
-              className={`${selectClass} w-full sm:w-auto sm:max-w-xs`}
-              aria-label="Filter mata pelajaran"
-              value={subjectId}
-              onChange={(event) => setSubjectId(event.target.value)}
+            <Select
+              value={subjectId || 'all'}
+              onValueChange={(value) => setSubjectId(value === 'all' ? '' : value)}
             >
-              <option value="">Semua mapel</option>
-              {subjects.map((subject) => (
-                <option key={subject.id} value={subject.id}>
-                  {subject.code} · {subject.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className={`${selectClass} w-full sm:w-auto`}
-              aria-label="Filter status"
-              value={status}
-              onChange={(event) => setStatus(event.target.value as QuestionRow['status'])}
+              <SelectTrigger
+                className="w-full sm:w-auto sm:max-w-xs"
+                aria-label="Filter mata pelajaran"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua mapel</SelectItem>
+                {subjects.map((subject) => (
+                  <SelectItem key={subject.id} value={subject.id}>
+                    {subject.code} · {subject.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={status || 'all'}
+              onValueChange={(value) =>
+                setStatus(value === 'all' ? '' : (value as QuestionRow['status']))
+              }
             >
-              <option value="">Semua status</option>
-              <option value="draft">Draft</option>
-              <option value="review">Tinjau</option>
-              <option value="approved">Disetujui</option>
-              <option value="archived">Arsip</option>
-            </select>
+              <SelectTrigger className="w-full sm:w-auto" aria-label="Filter status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua status</SelectItem>
+                <SelectItem value="draft">Draft</SelectItem>
+                <SelectItem value="review">Tinjau</SelectItem>
+                <SelectItem value="approved">Disetujui</SelectItem>
+                <SelectItem value="archived">Arsip</SelectItem>
+              </SelectContent>
+            </Select>
             <Input
               className="w-full sm:max-w-xs"
               placeholder="Cari teks soal atau kode"
