@@ -173,7 +173,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
           </Table>
           {canManage && (
             <form
-              className="flex flex-wrap items-end gap-2"
+              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
               onSubmit={(event) => {
                 event.preventDefault();
                 void run(async () => {
@@ -191,7 +191,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Nama" htmlFor="year-name">
                 <Input
                   id="year-name"
-                  className="max-w-40"
+                  className="w-full sm:max-w-40"
                   placeholder="2026/2027"
                   value={yearNameInput}
                   onChange={(e) => setYearNameInput(e.target.value)}
@@ -201,7 +201,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Mulai" htmlFor="year-start">
                 <Input
                   id="year-start"
-                  className="max-w-40"
+                  className="w-full sm:max-w-40"
                   type="date"
                   value={yearStart}
                   onChange={(e) => setYearStart(e.target.value)}
@@ -211,14 +211,14 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Selesai" htmlFor="year-end">
                 <Input
                   id="year-end"
-                  className="max-w-40"
+                  className="w-full sm:max-w-40"
                   type="date"
                   value={yearEnd}
                   onChange={(e) => setYearEnd(e.target.value)}
                   required
                 />
               </FormField>
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" className="w-full sm:w-auto" disabled={busy}>
                 Tambah
               </Button>
             </form>
@@ -264,7 +264,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
           </Table>
           {canManage && (
             <form
-              className="flex flex-wrap items-end gap-2"
+              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
               onSubmit={(event) => {
                 event.preventDefault();
                 void run(async () => {
@@ -283,7 +283,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Tahun ajaran" htmlFor="term-year">
                 <select
                   id="term-year"
-                  className={selectClass}
+                  className={`${selectClass} w-full sm:w-auto`}
                   value={termYear}
                   onChange={(e) => setTermYear(e.target.value)}
                   required
@@ -299,7 +299,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Nama" htmlFor="term-name">
                 <Input
                   id="term-name"
-                  className="max-w-40"
+                  className="w-full sm:max-w-40"
                   placeholder="Ganjil / Genap"
                   value={termName}
                   onChange={(e) => setTermName(e.target.value)}
@@ -309,7 +309,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Mulai" htmlFor="term-start">
                 <Input
                   id="term-start"
-                  className="max-w-40"
+                  className="w-full sm:max-w-40"
                   type="date"
                   value={termStart}
                   onChange={(e) => setTermStart(e.target.value)}
@@ -319,7 +319,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Selesai" htmlFor="term-end">
                 <Input
                   id="term-end"
-                  className="max-w-40"
+                  className="w-full sm:max-w-40"
                   type="date"
                   value={termEnd}
                   onChange={(e) => setTermEnd(e.target.value)}
@@ -329,7 +329,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               {!termYear && (
                 <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
               )}
-              <Button type="submit" disabled={busy || !termYear}>
+              <Button type="submit" className="w-full sm:w-auto" disabled={busy || !termYear}>
                 Tambah
               </Button>
             </form>
@@ -373,7 +373,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
           </Table>
           {canManage && (
             <form
-              className="flex flex-wrap items-end gap-2"
+              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
               onSubmit={(event) => {
                 event.preventDefault();
                 void run(async () => {
@@ -389,7 +389,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Tahun ajaran" htmlFor="class-year">
                 <select
                   id="class-year"
-                  className={selectClass}
+                  className={`${selectClass} w-full sm:w-auto`}
                   value={classYear}
                   onChange={(e) => setClassYear(e.target.value)}
                   required
@@ -405,7 +405,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Jenjang" htmlFor="class-grade">
                 <Input
                   id="class-grade"
-                  className="max-w-20"
+                  className="w-full sm:max-w-20"
                   type="number"
                   min={1}
                   max={12}
@@ -417,7 +417,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Nama kelas" htmlFor="class-name">
                 <Input
                   id="class-name"
-                  className="max-w-40"
+                  className="w-full sm:max-w-40"
                   placeholder="VII A"
                   value={classNameInput}
                   onChange={(e) => setClassNameInput(e.target.value)}
@@ -427,7 +427,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               {!classYear && (
                 <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
               )}
-              <Button type="submit" disabled={busy || !classYear}>
+              <Button type="submit" className="w-full sm:w-auto" disabled={busy || !classYear}>
                 Tambah
               </Button>
             </form>
@@ -477,7 +477,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
           </Table>
           {canManage && (
             <form
-              className="flex flex-wrap items-end gap-2"
+              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
               onSubmit={(event) => {
                 event.preventDefault();
                 void run(async () => {
@@ -490,7 +490,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Kode" htmlFor="subject-code">
                 <Input
                   id="subject-code"
-                  className="max-w-24"
+                  className="w-full sm:max-w-24"
                   placeholder="MTK"
                   value={subjectCode}
                   onChange={(e) => setSubjectCode(e.target.value)}
@@ -500,14 +500,14 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Nama" htmlFor="subject-name">
                 <Input
                   id="subject-name"
-                  className="max-w-60"
+                  className="w-full sm:max-w-60"
                   placeholder="Matematika"
                   value={subjectName}
                   onChange={(e) => setSubjectName(e.target.value)}
                   required
                 />
               </FormField>
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" className="w-full sm:w-auto" disabled={busy}>
                 Tambah
               </Button>
             </form>

@@ -424,18 +424,21 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
                 if (file) void runImport(file);
               }}
             />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={importing}
-              onClick={() => fileInput.current?.click()}
-            >
-              <FileUp /> {importing ? 'Mengimpor…' : 'Impor dokumen'}
-            </Button>
-            <Button type="button" size="sm" onClick={openCreate}>
-              <Plus /> Soal baru
-            </Button>
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full sm:w-auto"
+                disabled={importing}
+                onClick={() => fileInput.current?.click()}
+              >
+                <FileUp /> {importing ? 'Mengimpor…' : 'Impor dokumen'}
+              </Button>
+              <Button type="button" size="sm" className="w-full sm:w-auto" onClick={openCreate}>
+                <Plus /> Soal baru
+              </Button>
+            </div>
           </>
         )}
       </PageHeader>
@@ -448,9 +451,9 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
 
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <select
-              className={selectClass}
+              className={`${selectClass} w-full sm:w-auto sm:max-w-xs`}
               aria-label="Filter mata pelajaran"
               value={subjectId}
               onChange={(event) => setSubjectId(event.target.value)}
@@ -463,7 +466,7 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
               ))}
             </select>
             <select
-              className={selectClass}
+              className={`${selectClass} w-full sm:w-auto`}
               aria-label="Filter status"
               value={status}
               onChange={(event) => setStatus(event.target.value as QuestionRow['status'])}
@@ -475,12 +478,17 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
               <option value="archived">Arsip</option>
             </select>
             <Input
-              className="max-w-xs"
+              className="w-full sm:max-w-xs"
               placeholder="Cari teks soal atau kode"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
-            <Button type="button" variant="outline" onClick={() => void load()}>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => void load()}
+            >
               Muat ulang
             </Button>
           </div>
