@@ -668,11 +668,22 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
         description="Susun ujian dari bank soal, pilih kelas, lalu terbitkan."
       >
         {canManage && (
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" onClick={() => setScheduleOpen(true)}>
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => setScheduleOpen(true)}
+            >
               <CalendarClock /> Jadwal massal
             </Button>
-            <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+            <Button
+              type="button"
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => setCreateOpen(true)}
+            >
               <Plus /> Ujian baru
             </Button>
           </div>
@@ -687,9 +698,9 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
 
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <select
-              className={selectClass}
+              className={`${selectClass} w-full sm:w-auto sm:max-w-xs`}
               aria-label="Filter mapel ujian"
               value={subjectId}
               onChange={(event) => setSubjectId(event.target.value)}
@@ -702,7 +713,7 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
               ))}
             </select>
             <select
-              className={selectClass}
+              className={`${selectClass} w-full sm:w-auto`}
               aria-label="Filter status ujian"
               value={status}
               onChange={(event) => setStatus(event.target.value)}
@@ -713,7 +724,12 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
               <option value="closed">Ditutup</option>
               <option value="archived">Arsip</option>
             </select>
-            <Button type="button" variant="outline" onClick={() => void load()}>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() => void load()}
+            >
               Muat ulang
             </Button>
           </div>

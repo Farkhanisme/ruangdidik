@@ -15,7 +15,9 @@ export function PageHeader({
           <p className="mt-1.5 max-w-[60ch] text-sm text-muted-foreground">{description}</p>
         )}
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {children && (
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{children}</div>
+      )}
     </div>
   );
 }
