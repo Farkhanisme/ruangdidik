@@ -847,6 +847,81 @@ export const getPaymentRecap = (from: string, to: string) =>
     rows: { day: string; method: string; count: number; total: string }[];
   }>(`/v1/finance/reports/payments?from=${from}&to=${to}`);
 
+export interface FinanceLoanReport {
+  totalPrincipal: number;
+  totalOutstanding: number;
+  rows: {
+    id: string;
+    principal_amount: string;
+    outstanding_amount: string;
+    start_date: string;
+    due_date: string;
+    purpose: string | null;
+    status: string;
+    from_fund_code: string;
+    from_fund_name: string;
+    to_fund_code: string;
+    to_fund_name: string;
+    approved_by_name: string | null;
+  }[];
+}
+
+export const getFinanceLoanReport = () => call<FinanceLoanReport>('/v1/finance/reports/loans');
+
+export interface FinanceBalanceSheet {
+  asOf: string | null;
+  assets: {
+    total: number;
+    accounts: { id: string; code: string; name: string; balance: number }[];
+  };
+  liabilities: {
+    total: number;
+    accounts: { id: string; code: string; name: string; balance: number }[];
+  };
+  equity: {
+    total: number;
+    funds: { id: string; code: string; name: string; balance: number }[];
+  };
+  balanced: boolean;
+  difference: number;
+}
+
+export const getFinanceBalanceSheet = (asOf: string) =>
+  call<FinanceBalanceSheet>(`/v1/finance/reports/balance-sheet?asOf=${asOf}`);
+
+export interface FinanceAuditRow {
+  id: string;
+  created_at: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  actor_name: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  before: unknown;
+  after: unknown;
+}
+
+export const getFinanceAuditTrail = (params: { from?: string; to?: string; limit?: number }) => {
+  const query = new URLSearchParams();
+  if (params.from) query.set('from', params.from);
+  if (params.to) query.set('to', params.to);
+  query.set('limit', String(params.limit ?? 100));
+  return call<FinanceAuditRow[]>(`/v1/finance/reports/audit-trail?${query.toString()}`);
+};
+
+export async function downloadFinanceReportXlsx(from: string, to: string) {
+  const res = await sendWithAuth(`/v1/finance/reports/export?from=${from}&to=${to}`, {});
+  if (!res.ok) throw new ApiError('ERROR', 'Gagal mengunduh laporan keuangan', res.status);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `laporan-keuangan-${from}-${to}.xlsx`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export interface FinanceSettings {
   default_cash_account_id: string | null;
   default_bank_account_id: string | null;

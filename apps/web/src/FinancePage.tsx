@@ -10,6 +10,7 @@ import {
   CircleDot,
   CircleX,
   Clock,
+  Download,
   FileText,
   HandCoins,
   Lock,
@@ -61,8 +62,12 @@ import {
   createFinanceLoan,
   createInvoiceSchedule,
   downloadFinanceReceipt,
+  downloadFinanceReportXlsx,
   generateInvoices,
   getCashBook,
+  getFinanceAuditTrail,
+  getFinanceBalanceSheet,
+  getFinanceLoanReport,
   getFinanceSettings,
   getFinanceSummary,
   getOutstandingReport,
@@ -94,8 +99,11 @@ import {
   type CashBook,
   type ClassOption,
   type FinanceAccount,
+  type FinanceAuditRow,
+  type FinanceBalanceSheet,
   type FinanceExpense,
   type FinanceLoan,
+  type FinanceLoanReport,
   type FinancePaymentRow,
   type FinancePeriod,
   type FinanceSettings,
@@ -192,6 +200,9 @@ export function FinancePage({
     count: number;
     rows: { day: string; method: string; count: number; total: string }[];
   } | null>(null);
+  const [loanReport, setLoanReport] = useState<FinanceLoanReport | null>(null);
+  const [balanceSheet, setBalanceSheet] = useState<FinanceBalanceSheet | null>(null);
+  const [auditTrail, setAuditTrail] = useState<FinanceAuditRow[]>([]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<InvoiceRow | null>(null);
@@ -378,11 +389,21 @@ export function FinancePage({
         .catch(() => undefined);
     if (tab === 'reports' && canReport) {
       const [from, to] = monthRange(month);
-      void Promise.all([getCashBook(from, to), getOutstandingReport(), getPaymentRecap(from, to)])
-        .then(([cash, arrears, paymentRecap]) => {
+      void Promise.all([
+        getCashBook(from, to),
+        getOutstandingReport(),
+        getPaymentRecap(from, to),
+        getFinanceLoanReport(),
+        getFinanceBalanceSheet(to),
+        getFinanceAuditTrail({ from, to, limit: 50 }),
+      ])
+        .then(([cash, arrears, paymentRecap, loanRows, sheet, auditRows]) => {
           setCashBook(cash);
           setOutstanding(arrears);
           setRecap(paymentRecap);
+          setLoanReport(loanRows);
+          setBalanceSheet(sheet);
+          setAuditTrail(auditRows);
         })
         .catch((err: unknown) => setError(errorText(err)));
     }
@@ -791,6 +812,18 @@ export function FinancePage({
       setError(errorText(err));
     }
   };
+
+  const exportReport = async () => {
+    const [from, to] = monthRange(month);
+    try {
+      await downloadFinanceReportXlsx(from, to);
+      toast.success('Laporan keuangan diunduh');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const reportTo = monthRange(month)[1];
 
   return (
     <div className="grid gap-4">
@@ -1686,12 +1719,23 @@ export function FinancePage({
           <Card>
             <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <CardTitle className="text-base">Buku kas</CardTitle>
-              <Input
-                className="w-full sm:w-[150px]"
-                type="month"
-                value={month}
-                onChange={(event) => setMonth(event.target.value)}
-              />
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                <Input
+                  className="w-full sm:w-[150px]"
+                  type="month"
+                  value={month}
+                  onChange={(event) => setMonth(event.target.value)}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full sm:w-auto"
+                  onClick={() => void exportReport()}
+                >
+                  <Download /> XLSX
+                </Button>
+              </div>
             </CardHeader>
             <CardContent className="grid gap-3">
               <div className="grid gap-2 text-sm sm:grid-cols-2">
@@ -1789,6 +1833,183 @@ export function FinancePage({
                       <TableCell className="text-right">{rupiah(row.total)}</TableCell>
                     </TableRow>
                   ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Pinjaman antar-dana</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {loanReport && (
+                <p className="mb-2 text-sm">
+                  Pokok {rupiah(loanReport.totalPrincipal)} · sisa{' '}
+                  {rupiah(loanReport.totalOutstanding)}
+                </p>
+              )}
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Dana pemberi</TableHead>
+                    <TableHead>Dana penerima</TableHead>
+                    <TableHead className="text-right">Pokok</TableHead>
+                    <TableHead className="text-right">Sisa</TableHead>
+                    <TableHead>Jatuh tempo</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(loanReport?.rows ?? []).map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>{row.from_fund_code}</TableCell>
+                      <TableCell>{row.to_fund_code}</TableCell>
+                      <TableCell className="text-right">{rupiah(row.principal_amount)}</TableCell>
+                      <TableCell className="text-right">
+                        {rupiah(row.outstanding_amount)}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {String(row.due_date).slice(0, 10)}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          tone={LOAN_STATUS_TONE[row.status] ?? 'neutral'}
+                          icon={LOAN_STATUS_ICON[row.status] ?? CircleDashed}
+                        >
+                          {row.status}
+                        </StatusBadge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                  {loanReport && loanReport.rows.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={6}>
+                        <EmptyState
+                          icon={HandCoins}
+                          title="Belum ada pinjaman"
+                          description="Pinjaman antar-dana akan tampil di sini."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Neraca per {balanceSheet?.asOf ?? reportTo}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              {balanceSheet && !balanceSheet.balanced && (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    Neraca tidak seimbang. Selisih {rupiah(balanceSheet.difference)}.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {balanceSheet && (
+                <>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    {[
+                      {
+                        label: 'Aset',
+                        total: balanceSheet.assets.total,
+                        rows: balanceSheet.assets.accounts,
+                      },
+                      {
+                        label: 'Liabilitas',
+                        total: balanceSheet.liabilities.total,
+                        rows: balanceSheet.liabilities.accounts,
+                      },
+                      {
+                        label: 'Ekuitas',
+                        total: balanceSheet.equity.total,
+                        rows: balanceSheet.equity.funds,
+                      },
+                    ].map((section) => (
+                      <div key={section.label} className="rounded-lg border border-border p-3">
+                        <div className="mb-2 text-sm font-semibold">{section.label}</div>
+                        <div className="grid gap-1">
+                          {section.rows.map((row) => (
+                            <div key={row.id} className="flex justify-between gap-2 text-xs">
+                              <span className="text-muted-foreground">
+                                {row.code} · {row.name}
+                              </span>
+                              <span>{rupiah(row.balance)}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-2 flex justify-between border-t border-border pt-2 text-sm font-semibold">
+                          <span>Total</span>
+                          <span>{rupiah(section.total)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  {balanceSheet.balanced && (
+                    <p className="text-xs text-muted-foreground">
+                      Aset = liabilitas + ekuitas. Selisih {rupiah(balanceSheet.difference)}.
+                    </p>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Audit trail keuangan</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Waktu</TableHead>
+                    <TableHead>Pelaku</TableHead>
+                    <TableHead>Aksi</TableHead>
+                    <TableHead>Entitas</TableHead>
+                    <TableHead>Detail</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {auditTrail.map((row) => {
+                    const detail = row.after
+                      ? JSON.stringify(row.after)
+                      : row.before
+                        ? JSON.stringify(row.before)
+                        : '-';
+                    return (
+                      <TableRow key={row.id}>
+                        <TableCell className="text-xs">
+                          {new Date(row.created_at).toLocaleString('id-ID')}
+                        </TableCell>
+                        <TableCell className="text-xs">{row.actor_name ?? 'sistem'}</TableCell>
+                        <TableCell className="text-xs font-medium">{row.action}</TableCell>
+                        <TableCell className="text-xs">{row.entity_type}</TableCell>
+                        <TableCell>
+                          <span className="block max-w-[280px] truncate" title={detail}>
+                            {detail}
+                          </span>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                  {auditTrail.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={5}>
+                        <EmptyState
+                          icon={Receipt}
+                          title="Belum ada aktivitas keuangan"
+                          description="Aktivitas keuangan yang tercatat akan tampil di sini."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </CardContent>
