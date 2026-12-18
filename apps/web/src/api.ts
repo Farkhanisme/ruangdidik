@@ -928,3 +928,49 @@ export const voidFinanceExpense = (id: string, reason: string) =>
     method: 'POST',
     body: JSON.stringify({ reason }),
   });
+
+export interface FinanceLoan {
+  id: string;
+  principal_amount: string;
+  outstanding_amount: string;
+  start_date: string;
+  due_date: string;
+  purpose: string | null;
+  status: string;
+  disbursement_entry_id: string | null;
+  from_fund_code: string;
+  from_fund_name: string;
+  to_fund_code: string;
+  to_fund_name: string;
+  approved_by_name: string | null;
+  installments: number;
+}
+
+export const listFinanceLoans = () => call<FinanceLoan[]>('/v1/finance/loans');
+
+export const createFinanceLoan = (input: {
+  fromFundId: string;
+  toFundId: string;
+  principalAmount: number;
+  startDate: string;
+  dueDate: string;
+  purpose?: string;
+}) =>
+  call<{ id: string }>('/v1/finance/loans', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const approveFinanceLoan = (id: string) =>
+  call<{ id: string; status: string; journalEntryId: string }>(`/v1/finance/loans/${id}/approve`, {
+    method: 'POST',
+  });
+
+export const repayFinanceLoan = (id: string, amount: number) =>
+  call<{ id: string; outstanding: number; journalEntryId: string; status: string }>(
+    `/v1/finance/loans/${id}/repay`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ amount }),
+    },
+  );

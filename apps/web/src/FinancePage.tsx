@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlarmClock,
+  ArrowRight,
   BadgeCheck,
   Ban,
   CircleCheck,
@@ -9,6 +10,7 @@ import {
   CircleX,
   Clock,
   FileText,
+  HandCoins,
   Plus,
   Receipt,
   RefreshCw,
@@ -41,6 +43,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
+import { Textarea } from '@/components/ui/textarea.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge } from './components/common/status-badge.js';
@@ -48,7 +51,9 @@ import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import {
   ApiError,
   approveFinanceExpense,
+  approveFinanceLoan,
   createFinanceExpense,
+  createFinanceLoan,
   createInvoiceSchedule,
   downloadFinanceReceipt,
   generateInvoices,
@@ -62,6 +67,7 @@ import {
   listFinanceAccounts,
   listFinanceExpenses,
   listFinanceInvoices,
+  listFinanceLoans,
   listFinancePayments,
   listFundComponents,
   listInvoiceSchedules,
@@ -70,6 +76,7 @@ import {
   payFinanceExpense,
   recordFinancePayment,
   rejectFinanceExpense,
+  repayFinanceLoan,
   setupFinance,
   submitFinanceExpense,
   updateFinanceSettings,
@@ -79,6 +86,7 @@ import {
   type ClassOption,
   type FinanceAccount,
   type FinanceExpense,
+  type FinanceLoan,
   type FinancePaymentRow,
   type FinanceSettings,
   type FinanceSummary,
@@ -110,7 +118,21 @@ const EXPENSE_STATUS_ICON: Record<string, LucideIcon> = {
   paid: BadgeCheck,
   void: Ban,
 };
+const LOAN_STATUS_ICON: Record<string, LucideIcon> = {
+  proposed: Clock,
+  active: CircleDot,
+  paid: BadgeCheck,
+  void: Ban,
+};
+const LOAN_STATUS_TONE: Record<string, 'warning' | 'outline' | 'success' | 'danger'> = {
+  proposed: 'warning',
+  active: 'outline',
+  paid: 'success',
+  void: 'danger',
+};
 const today = () => new Date().toISOString().slice(0, 10);
+const addDays = (days: number) =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 const currentMonth = () => today().slice(0, 7);
 const monthRange = (month: string): [string, string] => {
   const [year, index] = month.split('-').map(Number);
@@ -118,7 +140,7 @@ const monthRange = (month: string): [string, string] => {
   return [`${month}-01`, `${month}-${String(last).padStart(2, '0')}`];
 };
 
-type Tab = 'summary' | 'invoices' | 'payments' | 'expenses' | 'reports';
+type Tab = 'summary' | 'invoices' | 'payments' | 'expenses' | 'loans' | 'reports';
 
 export function FinancePage({
   canManage,
@@ -178,6 +200,19 @@ export function FinancePage({
     amount: '',
     expenseDate: today(),
   });
+  const [loans, setLoans] = useState<FinanceLoan[]>([]);
+  const [loansLoading, setLoansLoading] = useState(false);
+  const [loanOpen, setLoanOpen] = useState(false);
+  const [loanPay, setLoanPay] = useState<FinanceLoan | null>(null);
+  const [loanAmount, setLoanAmount] = useState('');
+  const [loanForm, setLoanForm] = useState({
+    fromFundId: '',
+    toFundId: '',
+    principalAmount: '',
+    startDate: today(),
+    dueDate: addDays(30),
+    purpose: '',
+  });
   const [busy, setBusy] = useState(false);
 
   const [scheduleForm, setScheduleForm] = useState({
@@ -213,6 +248,18 @@ export function FinancePage({
       setExpensesLoading(false);
     }
   }, [expenseStatus]);
+
+  const loadLoans = useCallback(async () => {
+    setLoansLoading(true);
+    setError('');
+    try {
+      setLoans(await listFinanceLoans());
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setLoansLoading(false);
+    }
+  }, []);
 
   const loadBase = useCallback(async () => {
     try {
@@ -280,6 +327,7 @@ export function FinancePage({
 
   useEffect(() => {
     if (tab === 'expenses') void loadExpenses();
+    if (tab === 'loans') void loadLoans();
     if (tab === 'invoices') void loadInvoices();
     if (tab === 'payments')
       void listFinancePayments({})
@@ -295,7 +343,7 @@ export function FinancePage({
         })
         .catch((err: unknown) => setError(errorText(err)));
     }
-  }, [tab, month, canReport, loadInvoices, loadExpenses]);
+  }, [tab, month, canReport, loadInvoices, loadExpenses, loadLoans]);
 
   const runSetup = async () => {
     setBusy(true);
@@ -402,6 +450,103 @@ export function FinancePage({
       setExpenseReject(null);
       setReason('');
       await loadExpenses();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resetLoanForm = () => {
+    setLoanForm({
+      fromFundId: '',
+      toFundId: '',
+      principalAmount: '',
+      startDate: today(),
+      dueDate: addDays(30),
+      purpose: '',
+    });
+  };
+
+  const openLoanDialog = () => {
+    resetLoanForm();
+    setError('');
+    setLoanOpen(true);
+  };
+
+  const submitLoan = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const principal = Number(loanForm.principalAmount);
+    if (loanForm.fromFundId === loanForm.toFundId) {
+      setError('Dana pemberi dan penerima harus berbeda.');
+      return;
+    }
+    if (!Number.isInteger(principal) || principal <= 0) {
+      setError('Pokok pinjaman harus berupa rupiah bulat positif.');
+      return;
+    }
+    if (loanForm.dueDate <= loanForm.startDate) {
+      setError('Jatuh tempo harus setelah tanggal mulai.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await createFinanceLoan({
+        fromFundId: loanForm.fromFundId,
+        toFundId: loanForm.toFundId,
+        principalAmount: principal,
+        startDate: loanForm.startDate,
+        dueDate: loanForm.dueDate,
+        ...(loanForm.purpose.trim() ? { purpose: loanForm.purpose.trim() } : {}),
+      });
+      toast.success('Pinjaman diajukan');
+      setLoanOpen(false);
+      resetLoanForm();
+      await loadLoans();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const approveLoan = async (loan: FinanceLoan) => {
+    setBusy(true);
+    setError('');
+    try {
+      await approveFinanceLoan(loan.id);
+      toast.success('Pinjaman disetujui dan dicairkan');
+      await Promise.all([loadLoans(), loadBase()]);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openLoanPay = (loan: FinanceLoan) => {
+    setLoanPay(loan);
+    setLoanAmount(String(Number(loan.outstanding_amount)));
+    setError('');
+  };
+
+  const submitLoanPay = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!loanPay) return;
+    const amount = Number(loanAmount);
+    const outstanding = Number(loanPay.outstanding_amount);
+    if (!Number.isInteger(amount) || amount <= 0 || amount > outstanding) {
+      setError(`Nominal angsuran harus rupiah bulat 1 sampai ${rupiah(outstanding)}.`);
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const result = await repayFinanceLoan(loanPay.id, amount);
+      toast.success(result.status === 'paid' ? 'Pinjaman lunas' : 'Angsuran pinjaman dicatat');
+      setLoanPay(null);
+      await Promise.all([loadLoans(), loadBase()]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -554,6 +699,7 @@ export function FinancePage({
             ['invoices', 'Tagihan'],
             ['payments', 'Pembayaran'],
             ...(canRecord || canApprove ? ([['expenses', 'Pengeluaran']] as [Tab, string][]) : []),
+            ['loans', 'Pinjaman'],
             ['reports', 'Laporan'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -1091,6 +1237,133 @@ export function FinancePage({
                         icon={Receipt}
                         title="Belum ada pengeluaran"
                         description="Catat draft pengeluaran lalu ajukan untuk persetujuan."
+                      />
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      {tab === 'loans' && (
+        <Card>
+          <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <HandCoins className="size-4" /> Pinjaman antar-dana
+            </CardTitle>
+            {canManage && (
+              <Button type="button" className="w-full sm:w-auto" onClick={openLoanDialog}>
+                <Plus /> Ajukan pinjaman
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Dana</TableHead>
+                  <TableHead>Mulai</TableHead>
+                  <TableHead>Jatuh tempo</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Tujuan</TableHead>
+                  <TableHead className="text-right">Pokok</TableHead>
+                  <TableHead className="text-right">Sisa</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loansLoading && <TableLoadingRows columns={8} label="Memuat pinjaman…" />}
+                {!loansLoading &&
+                  loans.map((loan) => (
+                    <TableRow key={loan.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <span>{loan.from_fund_code}</span>
+                          <ArrowRight
+                            className="size-3.5 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <span>{loan.to_fund_code}</span>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {loan.from_fund_name} ke {loan.to_fund_name}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {String(loan.start_date).slice(0, 10)}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {String(loan.due_date).slice(0, 10)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="grid gap-1">
+                          <StatusBadge
+                            tone={LOAN_STATUS_TONE[loan.status] ?? 'neutral'}
+                            icon={LOAN_STATUS_ICON[loan.status] ?? CircleDashed}
+                          >
+                            {loan.status}
+                          </StatusBadge>
+                          {loan.approved_by_name && (
+                            <span className="text-xs text-muted-foreground">
+                              oleh {loan.approved_by_name}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {loan.purpose ? (
+                          <span className="block max-w-[220px] truncate" title={loan.purpose}>
+                            {loan.purpose}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">-</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right">{rupiah(loan.principal_amount)}</TableCell>
+                      <TableCell className="text-right">
+                        {rupiah(loan.outstanding_amount)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex justify-end gap-1">
+                          {loan.status === 'proposed' && canApprove && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => void approveLoan(loan)}
+                            >
+                              Setujui &amp; cairkan
+                            </Button>
+                          )}
+                          {loan.status === 'active' && canManage && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => openLoanPay(loan)}
+                            >
+                              Bayar angsuran
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                {!loansLoading && loans.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8}>
+                      <EmptyState
+                        icon={HandCoins}
+                        title="Belum ada pinjaman"
+                        description={
+                          canManage
+                            ? 'Ajukan pinjaman antar-dana lalu minta persetujuan principal.'
+                            : 'Pinjaman yang diajukan akan tampil di sini.'
+                        }
                       />
                     </TableCell>
                   </TableRow>
@@ -1744,6 +2017,173 @@ export function FinancePage({
               </Button>
               <Button type="submit" disabled={busy}>
                 Tolak
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={loanOpen} onOpenChange={setLoanOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto">
+          <form onSubmit={submitLoan} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Ajukan pinjaman</DialogTitle>
+              <DialogDescription>
+                Pilih dana pemberi dan penerima. Pencairan dilakukan setelah disetujui principal.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs">
+                Dana pemberi
+                <Select
+                  value={loanForm.fromFundId || 'none'}
+                  onValueChange={(value) => {
+                    const fromFundId = value === 'none' ? '' : value;
+                    setLoanForm({
+                      ...loanForm,
+                      fromFundId,
+                      toFundId: loanForm.toFundId === fromFundId ? '' : loanForm.toFundId,
+                    });
+                  }}
+                >
+                  <SelectTrigger aria-label="Dana pemberi">
+                    <SelectValue placeholder="Pilih dana pemberi" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih dana pemberi</SelectItem>
+                    {funds
+                      .filter((fund) => fund.is_active)
+                      .map((fund) => (
+                        <SelectItem key={fund.id} value={fund.id}>
+                          {fund.code} · {fund.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Dana penerima
+                <Select
+                  value={loanForm.toFundId || 'none'}
+                  onValueChange={(value) =>
+                    setLoanForm({
+                      ...loanForm,
+                      toFundId: value === 'none' ? '' : value,
+                    })
+                  }
+                >
+                  <SelectTrigger aria-label="Dana penerima">
+                    <SelectValue placeholder="Pilih dana penerima" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih dana penerima</SelectItem>
+                    {funds
+                      .filter((fund) => fund.is_active && fund.id !== loanForm.fromFundId)
+                      .map((fund) => (
+                        <SelectItem key={fund.id} value={fund.id}>
+                          {fund.code} · {fund.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Pokok pinjaman (Rp)
+                <Input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={loanForm.principalAmount}
+                  onChange={(event) =>
+                    setLoanForm({
+                      ...loanForm,
+                      principalAmount: event.target.value,
+                    })
+                  }
+                  required
+                />
+              </label>
+              <label className="grid gap-1 text-xs">
+                Tanggal mulai
+                <Input
+                  type="date"
+                  value={loanForm.startDate}
+                  onChange={(event) =>
+                    setLoanForm({
+                      ...loanForm,
+                      startDate: event.target.value,
+                    })
+                  }
+                  required
+                />
+              </label>
+              <label className="grid gap-1 text-xs">
+                Jatuh tempo
+                <Input
+                  type="date"
+                  value={loanForm.dueDate}
+                  onChange={(event) =>
+                    setLoanForm({
+                      ...loanForm,
+                      dueDate: event.target.value,
+                    })
+                  }
+                  required
+                />
+              </label>
+            </div>
+            <label className="grid gap-1 text-xs">
+              Tujuan (opsional)
+              <Textarea
+                maxLength={500}
+                value={loanForm.purpose}
+                onChange={(event) => setLoanForm({ ...loanForm, purpose: event.target.value })}
+              />
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setLoanOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  busy || !loanForm.fromFundId || !loanForm.toFundId || !loanForm.principalAmount
+                }
+              >
+                Ajukan
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(loanPay)} onOpenChange={(open) => !open && setLoanPay(null)}>
+        <DialogContent>
+          <form onSubmit={submitLoanPay} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Bayar angsuran pinjaman</DialogTitle>
+              <DialogDescription>
+                Sisa kewajiban {rupiah(loanPay?.outstanding_amount ?? 0)}.
+              </DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Nominal (Rp)
+              <Input
+                type="number"
+                min={1}
+                max={Number(loanPay?.outstanding_amount ?? 0)}
+                step={1}
+                value={loanAmount}
+                onChange={(event) => setLoanAmount(event.target.value)}
+                required
+              />
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setLoanPay(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy || !loanAmount}>
+                Bayar
               </Button>
             </DialogFooter>
           </form>
