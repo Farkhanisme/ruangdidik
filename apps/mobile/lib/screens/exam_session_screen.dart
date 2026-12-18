@@ -16,6 +16,8 @@ import '../storage/local_db.dart';
 import '../storage/media_cache.dart';
 import '../exams/submission.dart';
 import '../exams/uuid.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui.dart';
 
 class ExamSessionScreen extends StatefulWidget {
   const ExamSessionScreen({
@@ -369,8 +371,8 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                 final flagged = _flaggedOf(question.id);
                 final current = position == _index;
                 return SizedBox(
-                  width: 44,
-                  height: 44,
+                  width: 48,
+                  height: 48,
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       padding: EdgeInsets.zero,
@@ -409,6 +411,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final p = AppPalette.of(context);
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.exam.title),
@@ -419,10 +422,13 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                 ? null
                 : () => _submit('manual'),
             icon: _submitting
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: p.heroFg,
+                    ),
                   )
                 : const Icon(Icons.send),
           ),
@@ -437,24 +443,20 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                     ? Icons.cloud_done_outlined
                     : Icons.cloud_upload_outlined,
                 size: 18,
-                color: _pending == 0 ? null : theme.colorScheme.tertiary,
+                color: _pending == 0 ? p.heroMuted : p.brandSun,
               ),
             ),
           ),
           Center(
             child: Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: Chip(
-                avatar: Icon(
-                  Icons.timer_outlined,
-                  size: 18,
-                  color: _expired ? theme.colorScheme.error : null,
+              padding: const EdgeInsets.only(right: 12),
+              child: Tooltip(
+                message: _expired ? 'Waktu ujian habis' : 'Sisa waktu ujian',
+                child: AppStatusBadge(
+                  icon: Icons.timer_outlined,
+                  label: _expired ? 'Habis' : formatRemaining(_remaining),
+                  tone: _expired ? AppStatusTone.danger : AppStatusTone.hero,
                 ),
-                label: Text(_expired ? 'Habis' : formatRemaining(_remaining)),
-                visualDensity: VisualDensity.compact,
-                backgroundColor: _expired
-                    ? theme.colorScheme.errorContainer
-                    : null,
               ),
             ),
           ),
@@ -515,6 +517,21 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
     final direction = question.direction == 'rtl'
         ? TextDirection.rtl
         : TextDirection.ltr;
+    final stimulusRtl = question.stimulusDirection == 'rtl';
+    final isRtl = direction == TextDirection.rtl;
+    final stemStyle = isRtl
+        ? theme.textTheme.titleMedium?.copyWith(
+            fontFamily: AppTheme.arabicFontFamily,
+            fontSize: 20,
+            height: 1.7,
+          )
+        : theme.textTheme.titleMedium;
+    final optionStyle = isRtl
+        ? theme.textTheme.bodyMedium?.copyWith(
+            fontFamily: AppTheme.arabicFontFamily,
+            height: 1.7,
+          )
+        : theme.textTheme.bodyMedium;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -539,7 +556,13 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                 textDirection: question.stimulusDirection == 'rtl'
                     ? TextDirection.rtl
                     : TextDirection.ltr,
-                style: theme.textTheme.bodyMedium,
+                style: stimulusRtl
+                    ? theme.textTheme.bodyMedium?.copyWith(
+                        fontFamily: AppTheme.arabicFontFamily,
+                        fontSize: 16,
+                        height: 1.7,
+                      )
+                    : theme.textTheme.bodyMedium,
               ),
             ),
           ),
@@ -565,7 +588,7 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                       child: Text(
                         question.stemText,
                         textDirection: direction,
-                        style: theme.textTheme.titleMedium,
+                        style: stemStyle,
                       ),
                     ),
                     IconButton(
@@ -635,7 +658,11 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(option.text, textDirection: direction),
+                          Text(
+                            option.text,
+                            textDirection: direction,
+                            style: optionStyle,
+                          ),
                           if (option.mediaUrl != null) ...[
                             const SizedBox(height: 8),
                             _ZoomableImage(

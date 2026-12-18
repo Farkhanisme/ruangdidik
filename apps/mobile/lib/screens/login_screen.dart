@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_text_field.dart';
+import '../widgets/app_ui.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.api, required this.onLoggedIn});
@@ -52,95 +55,145 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final p = AppPalette.of(context);
     return Scaffold(
-      body: SafeArea(
+      backgroundColor: p.canvas,
+      body: SingleChildScrollView(
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Icon(
-                      Icons.school_rounded,
-                      size: 56,
-                      color: theme.colorScheme.primary,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppMasthead(
+                  borderRadius: BorderRadius.zero,
+                  showShadow: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 26, 20, 42),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const AppLogo(size: 52),
+                            const SizedBox(width: 11),
+                            Text(
+                              'Ruang Didik',
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.18,
+                                color: p.heroFg,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        Text(
+                          'Masuk ke Ruang Didik',
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontSize: 24,
+                            height: 1.2,
+                            color: p.heroFg,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Gunakan kode sekolah dan akun yang diberikan administrator.',
+                          style: TextStyle(
+                            fontFamily: AppTheme.fontFamily,
+                            fontSize: 13,
+                            height: 1.5,
+                            color: p.heroMuted,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Ruang Didik',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Masuk dengan akun sekolah Anda',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    TextFormField(
-                      controller: _school,
-                      textCapitalization: TextCapitalization.characters,
-                      decoration: const InputDecoration(
-                        labelText: 'Kode sekolah',
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (value) =>
-                          (value == null || value.trim().isEmpty)
-                          ? 'Kode sekolah wajib diisi'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _username,
-                      decoration: const InputDecoration(
-                        labelText: 'Username',
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (value) =>
-                          (value == null || value.trim().isEmpty)
-                          ? 'Username wajib diisi'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _password,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Password',
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (value) => (value == null || value.isEmpty)
-                          ? 'Password wajib diisi'
-                          : null,
-                      onFieldSubmitted: (_) => _busy ? null : _submit(),
-                    ),
-                    if (_error != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        _error!,
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: _busy ? null : _submit,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Text(_busy ? 'Memproses…' : 'Masuk'),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                Transform.translate(
+                  offset: const Offset(0, -26),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: AppSectionCard(
+                      radius: 16,
+                      padding: const EdgeInsets.all(18),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            AppTextField(
+                              label: 'Kode sekolah',
+                              controller: _school,
+                              hintText: 'contoh: mts-01',
+                              textCapitalization: TextCapitalization.characters,
+                              autofillHints: const [
+                                AutofillHints.organizationName,
+                              ],
+                              validator: (value) =>
+                                  (value == null || value.trim().isEmpty)
+                                  ? 'Kode sekolah wajib diisi'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            AppTextField(
+                              label: 'Username',
+                              controller: _username,
+                              hintText: 'nama.pengguna',
+                              autofillHints: const [AutofillHints.username],
+                              validator: (value) =>
+                                  (value == null || value.trim().isEmpty)
+                                  ? 'Username wajib diisi'
+                                  : null,
+                            ),
+                            const SizedBox(height: 14),
+                            AppTextField(
+                              label: 'Password',
+                              controller: _password,
+                              obscureText: true,
+                              autofillHints: const [AutofillHints.password],
+                              validator: (value) =>
+                                  (value == null || value.isEmpty)
+                                  ? 'Password wajib diisi'
+                                  : null,
+                              onFieldSubmitted: (_) {
+                                if (!_busy) _submit();
+                              },
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 14),
+                              AppAlert(
+                                tone: AppStatusTone.danger,
+                                icon: Icons.error_outline_rounded,
+                                message: _error!,
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            Text(
+                              'Akun siswa diberikan oleh administrator sekolah.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: p.muted,
+                                fontSize: 12,
+                                height: 1.45,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            SizedBox(
+                              height: 48,
+                              child: FilledButton(
+                                onPressed: _busy ? null : _submit,
+                                child: Text(_busy ? 'Memproses…' : 'Masuk'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

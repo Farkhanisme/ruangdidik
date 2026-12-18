@@ -7,6 +7,8 @@ import '../session/active_session.dart';
 import '../session/session_store.dart';
 import '../storage/exam_store.dart';
 import '../storage/media_cache.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_ui.dart';
 import 'exam_session_screen.dart';
 
 class ExamListScreen extends StatefulWidget {
@@ -156,128 +158,208 @@ class _ExamListScreenState extends State<ExamListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final p = AppPalette.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Ujian saya')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: _exams == null
-            ? ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      style: TextStyle(color: theme.colorScheme.error),
-                    )
-                  else
-                    const Center(child: CircularProgressIndicator()),
-                ],
-              )
-            : ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (_error != null)
-                    Text(
-                      _error!,
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  if (_exams!.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 48),
-                      child: Center(
-                        child: Text('Belum ada ujian untuk akun ini.'),
-                      ),
-                    ),
-                  ..._exams!.map((exam) {
-                    final ready = _ready.contains(exam.examId);
-                    final downloading = _downloading.contains(exam.examId);
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
+      backgroundColor: p.canvas,
+      body: Column(
+        children: [
+          AppMasthead(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppTopBar(
+                  title: 'Ujian saya',
+                  leadingBack: () {
+                    Navigator.of(context).maybePop();
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 2, 18, 20),
+                  child: Row(
+                    children: [
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    exam.title,
-                                    style: theme.textTheme.titleMedium,
-                                  ),
-                                ),
-                                Chip(
-                                  label: Text(
-                                    ready
-                                        ? 'Siap offline'
-                                        : exam.participantStatus,
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                  backgroundColor: ready
-                                      ? theme.colorScheme.primaryContainer
-                                      : null,
-                                ),
-                              ],
+                            Text(
+                              'Paket ujian',
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                height: 1.3,
+                                color: p.heroMuted,
+                              ),
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${exam.subjectCode} · ${exam.durationMinutes} menit',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                              'Pastikan siap offline sebelum mulai.',
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: -0.16,
+                                height: 1.35,
+                                color: p.heroFg,
                               ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _schedule(exam.scheduledStartAt),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                FilledButton.tonalIcon(
-                                  onPressed: downloading || !exam.canDownload
-                                      ? null
-                                      : () => _download(exam),
-                                  icon: Icon(
-                                    downloading
-                                        ? Icons.downloading
-                                        : ready
-                                        ? Icons.check_circle_outline
-                                        : Icons.download,
-                                  ),
-                                  label: Text(
-                                    downloading
-                                        ? 'Mengunduh…'
-                                        : ready
-                                        ? 'Unduh ulang'
-                                        : 'Unduh paket',
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                FilledButton.icon(
-                                  onPressed:
-                                      !ready || _starting.contains(exam.examId)
-                                      ? null
-                                      : () => _start(exam),
-                                  icon: const Icon(Icons.play_arrow),
-                                  label: Text(
-                                    _starting.contains(exam.examId)
-                                        ? 'Memulai…'
-                                        : 'Mulai',
-                                  ),
-                                ),
-                              ],
                             ),
                           ],
                         ),
                       ),
-                    );
-                  }),
-                ],
+                      const SizedBox(width: 12),
+                      const AppLogo(size: 46, rotation: 0.052),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _load,
+              child: _buildBody(Theme.of(context), p),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme, AppPalette p) {
+    if (_exams == null) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_error != null)
+            AppErrorState(message: _error!, onRetry: _load)
+          else
+            const AppLoadingState(label: 'Memuat daftar ujian…'),
+        ],
+      );
+    }
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (_error != null) ...[
+          AppAlert(
+            tone: AppStatusTone.danger,
+            icon: Icons.error_outline_rounded,
+            message: _error!,
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (_exams!.isEmpty)
+          AppEmptyState(onRetry: _load)
+        else
+          for (var i = 0; i < _exams!.length; i++) ...[
+            _buildExamCard(theme, p, _exams![i]),
+            if (i != _exams!.length - 1) const SizedBox(height: 12),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildExamCard(ThemeData theme, AppPalette p, ParticipantExam exam) {
+    final ready = _ready.contains(exam.examId);
+    final downloading = _downloading.contains(exam.examId);
+    final starting = _starting.contains(exam.examId);
+    final canDownload = exam.canDownload && !downloading;
+
+    Widget metaRow(IconData icon, String label) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 14, color: p.muted),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                height: 1.5,
+                color: p.textSecondary,
               ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final startButton = FilledButton.icon(
+      onPressed: ready && !starting ? () => _start(exam) : null,
+      icon: const Icon(Icons.play_arrow_rounded, size: 18),
+      label: Text(starting ? 'Memulai…' : 'Mulai'),
+    );
+    final downloadButton = FilledButton.icon(
+      onPressed: canDownload ? () => _download(exam) : null,
+      icon: Icon(
+        downloading ? Icons.downloading_rounded : Icons.download_rounded,
+        size: 18,
+      ),
+      label: Text(downloading ? 'Mengunduh…' : 'Unduh paket'),
+    );
+    final redownloadButton = OutlinedButton.icon(
+      onPressed: canDownload ? () => _download(exam) : null,
+      icon: Icon(
+        downloading ? Icons.downloading_rounded : Icons.download_rounded,
+        size: 18,
+      ),
+      label: Text(downloading ? 'Mengunduh…' : 'Unduh ulang'),
+    );
+    final disabledStartButton = OutlinedButton.icon(
+      onPressed: null,
+      icon: const Icon(Icons.play_arrow_rounded, size: 18),
+      label: const Text('Mulai'),
+    );
+
+    return AppSectionCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  exam.title,
+                  style: theme.textTheme.titleMedium?.copyWith(fontSize: 16),
+                ),
+              ),
+              const SizedBox(width: 8),
+              AppStatusBadge(
+                icon: ready
+                    ? Icons.cloud_done_outlined
+                    : Icons.cloud_download_outlined,
+                label: ready ? 'Siap offline' : 'Belum diunduh',
+                tone: ready ? AppStatusTone.success : AppStatusTone.neutral,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          metaRow(
+            Icons.assignment_outlined,
+            '${exam.subjectName} · ${exam.durationMinutes} menit',
+          ),
+          const SizedBox(height: 4),
+          metaRow(
+            Icons.calendar_today_outlined,
+            _schedule(exam.scheduledStartAt),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: ready ? startButton : downloadButton),
+              const SizedBox(width: 8),
+              Expanded(child: ready ? redownloadButton : disabledStartButton),
+            ],
+          ),
+        ],
       ),
     );
   }

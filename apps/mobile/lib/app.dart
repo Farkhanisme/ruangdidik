@@ -8,6 +8,7 @@ import 'screens/login_screen.dart';
 import 'session/session_store.dart';
 import 'storage/exam_store.dart';
 import 'storage/media_cache.dart';
+import 'theme/app_theme.dart';
 
 enum _Stage { loading, login, changePassword, home }
 
@@ -73,18 +74,12 @@ class _SimosAppState extends State<SimosApp> {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF2563EB);
     return MaterialApp(
       title: 'Ruang Didik',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.system,
-      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: seed)),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.dark,
-        ),
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
       home: switch (_stage) {
         _Stage.loading => const Scaffold(
           body: Center(child: CircularProgressIndicator()),

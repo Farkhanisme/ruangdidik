@@ -1,17 +1,14 @@
-# simos_mobile
+# SIMOS Mobile
 
-A new Flutter project.
+Aplikasi peserta ujian SIMOS (Flutter Material 3). Tema terang dan Deep Pine Slate gelap memakai token dari `docs/Design System Manajemen & Operasional Sekolah Multi-Tenant.md`.
 
-## Getting Started
+Font Plus Jakarta Sans dan Noto Naskh Arabic dibundel di `assets/fonts/` (lisensi OFL disertakan) agar soal tetap terbaca offline. Logo Ruang Didik dibundel di `assets/images/`.
 
-This project is a starting point for a Flutter application.
+## Verifikasi
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+cd apps/mobile
+flutter pub get
+flutter analyze
+flutter test
+```
