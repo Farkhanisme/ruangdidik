@@ -246,80 +246,108 @@
           </section>
 
           <section class="screen" data-screen="home" aria-labelledby="home-title">
-            <header class="appbar appbar-brand">
-              <img
-                class="appbar-logo"
-                src="logo-ruang-didik-v4.svg"
-                alt=""
-                width="28"
-                height="28"
-              />
-              <h1 class="appbar-title" id="home-title">Ruang Didik</h1>
-              <button
-                type="button"
-                class="icon-btn"
-                data-go="change-password"
-                aria-label="Ganti password"
-                title="Ganti password"
-              >
-                <svg class="icon" aria-hidden="true"><use href="#icon-key"></use></svg>
-              </button>
-              <button
-                type="button"
-                class="icon-btn"
-                data-go="login"
-                aria-label="Keluar"
-                title="Keluar"
-              >
-                <svg class="icon" aria-hidden="true"><use href="#icon-log-out"></use></svg>
-              </button>
-            </header>
-            <div class="content">
-              <div class="content-inner">
-                <section class="home-hero" aria-label="Profil pengguna">
-                  <div class="hero-profile">
-                    <span class="avatar avatar-hero" aria-hidden="true">AS</span>
-                    <div class="stack-sm">
-                      <p class="hero-name">Aisyah Safitri</p>
-                      <p class="hero-username">aisyah.safitri</p>
-                      <div class="chips">
-                        <span class="chip chip-hero">Siswa</span>
-                      </div>
+            <div class="home-masthead">
+              <header class="home-appbar">
+                <img
+                  class="appbar-logo"
+                  src="logo-ruang-didik-v4.svg"
+                  alt=""
+                  width="28"
+                  height="28"
+                />
+                <h1 class="appbar-title" id="home-title">Ruang Didik</h1>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  data-go="change-password"
+                  aria-label="Ganti password"
+                  title="Ganti password"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#icon-key"></use></svg>
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  data-go="login"
+                  aria-label="Keluar"
+                  title="Keluar"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#icon-log-out"></use></svg>
+                </button>
+              </header>
+              <div class="home-hero" aria-label="Profil pengguna">
+                <div class="hero-motif" aria-hidden="true">
+                  <span class="hero-arch hero-arch-1"></span>
+                  <span class="hero-arch hero-arch-2"></span>
+                  <span class="hero-arch hero-arch-3"></span>
+                  <span class="hero-glow"></span>
+                </div>
+                <img
+                  class="hero-logo-badge"
+                  src="logo-ruang-didik-v4.svg"
+                  alt=""
+                  width="58"
+                  height="58"
+                />
+                <div class="hero-profile">
+                  <span class="avatar avatar-hero" aria-hidden="true">AS</span>
+                  <div class="stack-sm">
+                    <p class="hero-eyebrow">Selamat datang</p>
+                    <p class="hero-name">Aisyah Safitri</p>
+                    <div class="chips">
+                      <span class="chip chip-hero">Siswa</span>
+                      <span class="hero-username">aisyah.safitri</span>
                     </div>
                   </div>
-                </section>
-
-                <div class="card card-warning">
+                </div>
+              </div>
+            </div>
+            <div class="content home-content">
+              <div class="content-inner">
+                <div class="card card-warning session-card">
                   <div class="session-title">
-                    <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>
+                    <span class="icon-tile icon-tile-warning">
+                      <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>
+                    </span>
                     <div class="stack-sm">
                       <h2 class="card-title-sm">Ujian belum selesai</h2>
                       <p class="meta">Matematika Wajib · Ujian Tengah Semester</p>
                     </div>
                   </div>
-                  <p class="meta-sm">Jawaban tersimpan di perangkat.</p>
+                  <div>
+                    <span class="badge badge-inherit">
+                      <svg class="icon" aria-hidden="true"><use href="#icon-save"></use></svg>
+                      Tersimpan di perangkat
+                    </span>
+                  </div>
                   <button class="btn btn-primary" type="button" data-go="session">
                     <svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>
                     Lanjutkan
+                    <svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
                   </button>
                 </div>
 
-                <div class="card">
-                  <div class="entry-row">
-                    <span class="icon-tile">
-                      <svg class="icon" aria-hidden="true"><use href="#icon-clipboard"></use></svg>
-                    </span>
-                    <div class="stack-sm">
+                <article class="card exam-feature">
+                  <div class="exam-feature-top">
+                    <div class="exam-feature-copy">
                       <h2 class="card-title">Ujian</h2>
                       <p class="meta">
                         Lihat daftar ujian yang diikuti, unduh paketnya, dan pastikan siap offline.
                       </p>
                     </div>
+                    <svg class="exam-art" viewBox="0 0 104 104" aria-hidden="true">
+                      <rect class="art-paper" x="13" y="9" width="58" height="76" rx="10" />
+                      <path class="art-lines" d="M27 31h30M27 43h22M27 55h26" />
+                      <circle class="art-check-bg" cx="76" cy="72" r="18" />
+                      <path class="art-check" d="m68 72 6 6 11-13" />
+                      <circle class="art-sun" cx="81" cy="20" r="7" />
+                    </svg>
                   </div>
                   <button class="btn btn-primary btn-block" type="button" data-go="exams">
                     Lihat ujian
+                    <svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
                   </button>
-                </div>
+                </article>
               </div>
             </div>
           </section>

@@ -17,7 +17,8 @@ Lalu buka `http://localhost:4174`.
 - Layar: Login, Ganti password, Home, Daftar ujian, Sesi ujian.
 - Tema: Terang dan Gelap (Deep Pine Slate).
 - Logo asli `logo-ruang-didik-v4.svg` dipakai di Login dan app bar Home.
-- Ornamen lengkungan pintu dan aksen kuning lembut dari logo dipakai di Home, Ganti password, dan Daftar ujian. Sesi ujian tetap bersih.
+- Home memakai masthead emerald menyatu, ornamen lengkungan pintu berlapis, glow kuning, logo badge, kartu sesi aktif berhias, dan ilustrasi lembar ujian.
+- Ornamen lengkungan pintu dan aksen kuning lembut dari logo juga dipakai di Ganti password dan Daftar ujian. Sesi ujian tetap bersih.
 - State daftar ujian: data contoh, memuat, kosong, gagal memuat, dan semua siap offline.
 - Font Plus Jakarta Sans dan Noto Naskh Arabic dibundel lokal.
 - Semua data adalah data contoh untuk pratinjau.
