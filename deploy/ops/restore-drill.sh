@@ -43,7 +43,7 @@ fi
 
 # Tabel inti yang tidak berubah saat server menganggur. Tabel volatile
 # (sessions/audit_logs/outbox_events) sengaja dilewati karena terus bertambah.
-tables="schools users students student_enrollments classes academic_years subjects questions question_options exams exam_package_versions exam_participants exam_answers"
+tables="schools users students student_enrollments classes academic_years subjects questions question_options exams exam_package_versions exam_participants exam_answers fund_components accounts fiscal_periods journal_entries journal_lines invoices payments internal_loans loan_installments"
 table_count=$(echo $tables | wc -w | tr -d " ")
 mismatch=""
 for table in $tables; do

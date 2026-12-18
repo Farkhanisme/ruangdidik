@@ -1109,3 +1109,27 @@ export const adjustFinanceCash = (input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
+
+export interface FinanceOpeningStatus {
+  posted: boolean;
+  id?: string;
+  entry_no?: string;
+  entry_date?: string;
+}
+
+export const getFinanceOpening = () => call<FinanceOpeningStatus>('/v1/finance/opening');
+
+export const postFinanceOpening = (input: {
+  cutoverDate: string;
+  cashBalances: { accountId: string; balance: number }[];
+  fundBalances: { fundComponentId: string; balance: number }[];
+}) =>
+  call<{
+    journalEntryId: string;
+    cutoverDate: string;
+    debitTotal: number;
+    creditTotal: number;
+  }>('/v1/finance/opening', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });

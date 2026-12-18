@@ -6,11 +6,23 @@ import { requireAuth } from '../auth/guard.js';
 import { withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import type { Can } from '../rbac/can.js';
-import { authorize, createPostedEntry, meta, periodOf } from './payments.js';
+import { authorize, createPostedEntry, meta, periodOf, type JournalLine } from './payments.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const idParams = z.object({ id: z.string().regex(UUID) });
 const reasonBody = z.object({ reason: z.string().trim().min(1).max(500) });
+const openingBody = z.object({
+  cutoverDate: z.string().regex(DATE),
+  cashBalances: z
+    .array(z.object({ accountId: z.string().regex(UUID), balance: z.number().int().min(0) }))
+    .min(1)
+    .max(50),
+  fundBalances: z
+    .array(z.object({ fundComponentId: z.string().regex(UUID), balance: z.number().int().min(0) }))
+    .min(1)
+    .max(50),
+});
 const adjustmentBody = z.object({
   cashAccountId: z.string().regex(UUID),
   fundComponentId: z.string().regex(UUID),
@@ -278,5 +290,163 @@ export function registerPeriodRoutes(app: FastifyInstance, deps: PeriodDeps): vo
       };
     });
     return reply.send({ data });
+  });
+
+  app.get('/v1/finance/opening', { preHandler: guard }, async (request, reply) => {
+    await authorize(deps.can, request, 'finance.read');
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const { rows } = await client.query<{
+        id: string;
+        entry_no: string;
+        entry_date: string;
+      }>(
+        `select id, entry_no, entry_date
+           from journal_entries
+          where source_type = 'opening' and status = 'posted'
+          order by entry_date, entry_no
+          limit 1`,
+      );
+      return rows[0] ? { posted: true, ...rows[0] } : { posted: false };
+    });
+    return reply.send({ data });
+  });
+
+  app.post('/v1/finance/opening', { preHandler: guard }, async (request, reply) => {
+    const actor = await authorize(deps.can, request, 'finance.manage');
+    const body = openingBody.safeParse(request.body);
+    if (!body.success) {
+      throw new DomainError('VALIDATION_ERROR', 'Data saldo awal tidak valid', 400);
+    }
+    const cashIds = body.data.cashBalances.map((row) => row.accountId);
+    const fundIds = body.data.fundBalances.map((row) => row.fundComponentId);
+    if (new Set(cashIds).size !== cashIds.length) {
+      throw new DomainError('DUPLICATE_ACCOUNT', 'Akun kas duplikat', 400);
+    }
+    if (new Set(fundIds).size !== fundIds.length) {
+      throw new DomainError('DUPLICATE_FUND', 'Komponen dana duplikat', 400);
+    }
+
+    const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      await client.query(
+        `select pg_advisory_xact_lock(hashtextextended($1 || ':finance-opening', 0))`,
+        [request.auth.schoolId],
+      );
+      const existing = await client.query(
+        `select 1 from journal_entries
+          where source_type = 'opening' and status = 'posted' limit 1`,
+      );
+      if (existing.rowCount) {
+        throw new DomainError('OPENING_ALREADY_POSTED', 'Saldo awal sudah diposting', 409);
+      }
+      const period = await lockPeriod(client, request.auth.schoolId, body.data.cutoverDate);
+      if (period.status !== 'open') {
+        throw new DomainError('PERIOD_CLOSED', 'Periode fiskal sudah ditutup', 409);
+      }
+
+      const cashAccounts = await client.query<{
+        id: string;
+        code: string;
+        name: string;
+        is_cash: boolean;
+        is_active: boolean;
+      }>(
+        `select id, code, name, is_cash, is_active
+           from accounts where id = any($1::uuid[])`,
+        [cashIds],
+      );
+      if (cashAccounts.rowCount !== cashIds.length) {
+        throw new DomainError('ACCOUNT_NOT_FOUND', 'Akun kas tidak ditemukan', 404);
+      }
+      if (cashAccounts.rows.some((account) => !account.is_cash)) {
+        throw new DomainError('NOT_CASH_ACCOUNT', 'Akun saldo awal harus akun kas/bank', 400);
+      }
+      if (cashAccounts.rows.some((account) => !account.is_active)) {
+        throw new DomainError('ACCOUNT_INACTIVE', 'Akun kas tidak aktif', 409);
+      }
+      const funds = await client.query<{
+        id: string;
+        code: string;
+        name: string;
+        is_active: boolean;
+      }>(
+        `select id, code, name, is_active
+           from fund_components where id = any($1::uuid[])`,
+        [fundIds],
+      );
+      if (funds.rowCount !== fundIds.length || funds.rows.some((fund) => !fund.is_active)) {
+        throw new DomainError('FUND_NOT_FOUND', 'Komponen dana tidak ditemukan', 404);
+      }
+
+      const debitCents = body.data.cashBalances.reduce((sum, row) => sum + row.balance * 100, 0);
+      const creditCents = body.data.fundBalances.reduce((sum, row) => sum + row.balance * 100, 0);
+      if (debitCents === 0) {
+        throw new DomainError('VALIDATION_ERROR', 'Saldo awal tidak boleh nol', 400);
+      }
+      if (debitCents !== creditCents) {
+        throw new DomainError(
+          'OPENING_NOT_BALANCED',
+          'Total debit dan kredit saldo awal harus sama',
+          400,
+        );
+      }
+      const revenue = await client.query<{ id: string }>(
+        `select id from accounts where code = 'PENDAPATAN_DANA' and is_active`,
+      );
+      if (!revenue.rows[0]) {
+        throw new DomainError('CHART_NOT_READY', 'Akun pendapatan dana belum ada', 409);
+      }
+      const cashCode = new Map(cashAccounts.rows.map((row) => [row.id, row.code]));
+      const fundCode = new Map(funds.rows.map((row) => [row.id, row.code]));
+      const lines: JournalLine[] = [
+        ...body.data.cashBalances
+          .filter((row) => row.balance > 0)
+          .map((row) => ({
+            accountId: row.accountId,
+            fundComponentId: null,
+            debit: row.balance,
+            credit: 0,
+            memo: `Saldo awal ${cashCode.get(row.accountId) ?? 'kas'}`,
+          })),
+        ...body.data.fundBalances
+          .filter((row) => row.balance > 0)
+          .map((row) => ({
+            accountId: revenue.rows[0]!.id,
+            fundComponentId: row.fundComponentId,
+            debit: 0,
+            credit: row.balance,
+            memo: `Saldo awal dana ${fundCode.get(row.fundComponentId) ?? ''}`.trim(),
+          })),
+      ];
+      const journalEntryId = await createPostedEntry(client, request.auth.schoolId, actor.userId, {
+        entryDate: body.data.cutoverDate,
+        periodKey: body.data.cutoverDate.slice(0, 7),
+        description: 'Saldo awal cutover',
+        sourceType: 'opening',
+        sourceId: null,
+        lines,
+      });
+      await writeAudit(client, {
+        schoolId: request.auth.schoolId,
+        actorUserId: actor.userId,
+        action: 'finance.opening.posted',
+        entityType: 'journal_entry',
+        entityId: journalEntryId,
+        after: {
+          cutoverDate: body.data.cutoverDate,
+          debitTotal: debitCents / 100,
+          creditTotal: creditCents / 100,
+          cashBalances: body.data.cashBalances,
+          fundBalances: body.data.fundBalances,
+        },
+        ...meta(request),
+      });
+      return {
+        journalEntryId,
+        cutoverDate: body.data.cutoverDate,
+        debitTotal: debitCents / 100,
+        creditTotal: creditCents / 100,
+      };
+    });
+    return reply.status(201).send({ data });
   });
 }

@@ -302,6 +302,95 @@ describe('tutup buku dan penyesuaian kas', () => {
     ]);
   });
 
+  it('memposting saldo awal cutover seimbang satu kali', async () => {
+    const bank = (
+      await owner.query("select id from accounts where school_id = $1 and code = 'BANK_UTAMA'", [
+        schoolA,
+      ])
+    ).rows[0].id as string;
+    const pengembangan = (
+      await owner.query(
+        "select id from fund_components where school_id = $1 and code = 'PENGEMBANGAN'",
+        [schoolA],
+      )
+    ).rows[0].id as string;
+
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/opening',
+      headers: bearer(adminTokenA),
+      payload: {
+        cutoverDate: new Date().toISOString().slice(0, 10),
+        cashBalances: [{ accountId: kasTuA, balance: 1000000 }],
+        fundBalances: [{ fundComponentId: fundInfaqA, balance: 900000 }],
+      },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.code).toBe('OPENING_NOT_BALANCED');
+
+    const posted = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/opening',
+      headers: bearer(adminTokenA),
+      payload: {
+        cutoverDate: new Date().toISOString().slice(0, 10),
+        cashBalances: [
+          { accountId: kasTuA, balance: 1000000 },
+          { accountId: bank, balance: 500000 },
+        ],
+        fundBalances: [
+          { fundComponentId: fundInfaqA, balance: 1000000 },
+          { fundComponentId: pengembangan, balance: 500000 },
+        ],
+      },
+    });
+    expect(posted.statusCode).toBe(201);
+    expect(posted.json().data).toMatchObject({
+      debitTotal: 1500000,
+      creditTotal: 1500000,
+    });
+
+    const again = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/opening',
+      headers: bearer(adminTokenA),
+      payload: {
+        cutoverDate: new Date().toISOString().slice(0, 10),
+        cashBalances: [{ accountId: kasTuA, balance: 1 }],
+        fundBalances: [{ fundComponentId: fundInfaqA, balance: 1 }],
+      },
+    });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.code).toBe('OPENING_ALREADY_POSTED');
+
+    const status = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/opening',
+      headers: bearer(adminTokenA),
+    });
+    expect(status.statusCode).toBe(200);
+    expect(status.json().data.posted).toBe(true);
+    expect(status.json().data.entry_no).toContain('JE/');
+
+    const journal = await owner.query<{ debit: string; credit: string }>(
+      `select sum(l.debit) as debit, sum(l.credit) as credit
+         from journal_lines l
+         join journal_entries e on e.id = l.entry_id
+        where e.school_id = $1 and e.source_type = 'opening' and e.status = 'posted'`,
+      [schoolA],
+    );
+    expect(Number(journal.rows[0]?.debit)).toBe(1500000);
+    expect(Number(journal.rows[0]?.credit)).toBe(1500000);
+
+    const otherTenant = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/opening',
+      headers: bearer(adminTokenB),
+    });
+    expect(otherTenant.statusCode).toBe(200);
+    expect(otherTenant.json().data.posted).toBe(false);
+  });
+
   it('menolak akun non-kas sebagai penyesuaian kas', async () => {
     const bank = (
       await owner.query("select id from accounts where school_id = $1 and code = 'BANK_UTAMA'", [

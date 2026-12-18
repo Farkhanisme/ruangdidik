@@ -68,6 +68,7 @@ import {
   getFinanceAuditTrail,
   getFinanceBalanceSheet,
   getFinanceLoanReport,
+  getFinanceOpening,
   getFinanceSettings,
   getFinanceSummary,
   getOutstandingReport,
@@ -86,6 +87,7 @@ import {
   listStudents,
   listTerms,
   payFinanceExpense,
+  postFinanceOpening,
   recordFinancePayment,
   reopenFinancePeriod,
   rejectFinanceExpense,
@@ -104,6 +106,7 @@ import {
   type FinanceExpense,
   type FinanceLoan,
   type FinanceLoanReport,
+  type FinanceOpeningStatus,
   type FinancePaymentRow,
   type FinancePeriod,
   type FinanceSettings,
@@ -249,6 +252,11 @@ export function FinancePage({
     actualBalance: '',
     reason: '',
   });
+  const [opening, setOpening] = useState<FinanceOpeningStatus | null>(null);
+  const [openingOpen, setOpeningOpen] = useState(false);
+  const [openingDate, setOpeningDate] = useState(today());
+  const [openingCash, setOpeningCash] = useState<Record<string, string>>({});
+  const [openingFunds, setOpeningFunds] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const [scheduleForm, setScheduleForm] = useState({
@@ -301,12 +309,14 @@ export function FinancePage({
     setPeriodsLoading(true);
     setError('');
     try {
-      const [periodRows, cashRows] = await Promise.all([
+      const [periodRows, cashRows, openingStatus] = await Promise.all([
         listFinancePeriods(),
         listFinanceCashBalances(),
+        getFinanceOpening(),
       ]);
       setPeriods(periodRows);
       setCashBalances(cashRows);
+      setOpening(openingStatus);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -711,6 +721,65 @@ export function FinancePage({
     }
   };
 
+  const openOpeningDialog = () => {
+    setOpeningDate(today());
+    setOpeningCash(
+      Object.fromEntries(cashBalances.map((row) => [row.id, '0'])),
+    );
+    setOpeningFunds(
+      Object.fromEntries(
+        funds.filter((fund) => fund.is_active).map((fund) => [fund.id, '0']),
+      ),
+    );
+    setError('');
+    setOpeningOpen(true);
+  };
+
+  const submitOpening = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const cashValues = cashBalances.map((row) => ({
+      accountId: row.id,
+      balance: Number(openingCash[row.id] || '0'),
+    }));
+    const fundValues = funds
+      .filter((fund) => fund.is_active)
+      .map((fund) => ({
+        fundComponentId: fund.id,
+        balance: Number(openingFunds[fund.id] || '0'),
+      }));
+    if (
+      cashValues.some((row) => !Number.isInteger(row.balance) || row.balance < 0) ||
+      fundValues.some((row) => !Number.isInteger(row.balance) || row.balance < 0)
+    ) {
+      setError('Saldo awal harus berupa rupiah bulat tidak negatif.');
+      return;
+    }
+    const debit = cashValues.reduce((sum, row) => sum + row.balance, 0);
+    const credit = fundValues.reduce((sum, row) => sum + row.balance, 0);
+    if (debit <= 0 || debit !== credit) {
+      setError('Total debit dan kredit saldo awal harus sama dan lebih dari nol.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const result = await postFinanceOpening({
+        cutoverDate: openingDate,
+        cashBalances: cashValues,
+        fundBalances: fundValues,
+      });
+      toast.success(
+        `Saldo awal cutover diposting (${rupiah(result.debitTotal)})`,
+      );
+      setOpeningOpen(false);
+      await Promise.all([loadClosing(), loadBase()]);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submitSchedule = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -824,6 +893,14 @@ export function FinancePage({
   };
 
   const reportTo = monthRange(month)[1];
+  const openingDebit = cashBalances.reduce(
+    (sum, row) => sum + (Number(openingCash[row.id] || '0') || 0),
+    0,
+  );
+  const openingCredit = funds
+    .filter((fund) => fund.is_active)
+    .reduce((sum, fund) => sum + (Number(openingFunds[fund.id] || '0') || 0), 0);
+  const openingBalanced = openingDebit > 0 && openingDebit === openingCredit;
 
   return (
     <div className="grid gap-4">
@@ -1546,6 +1623,45 @@ export function FinancePage({
 
       {tab === 'closing' && (
         <div className="grid gap-4">
+          <Card>
+            <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <BadgeCheck className="size-4" /> Saldo awal cutover
+              </CardTitle>
+              {opening?.posted ? (
+                <StatusBadge tone="success" icon={BadgeCheck}>
+                  Sudah diposting
+                </StatusBadge>
+              ) : (
+                canManage &&
+                cashBalances.length > 0 &&
+                funds.length > 0 && (
+                  <Button
+                    type="button"
+                    className="w-full sm:w-auto"
+                    onClick={openOpeningDialog}
+                  >
+                    <Plus /> Posting saldo awal
+                  </Button>
+                )
+              )}
+            </CardHeader>
+            <CardContent>
+              {opening?.posted ? (
+                <p className="text-sm text-muted-foreground">
+                  Jurnal {opening.entry_no ?? '-'} tanggal{' '}
+                  {String(opening.entry_date ?? '-').slice(0, 10)} sudah diposting. Koreksi
+                  gunakan penyesuaian kas.
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Belum ada saldo awal cutover. Posting satu jurnal opening untuk saldo kas
+                  dan komponen dana.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <CardTitle className="flex items-center gap-2 text-base">
@@ -2889,6 +3005,99 @@ export function FinancePage({
                 }
               >
                 Simpan penyesuaian
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={openingOpen} onOpenChange={setOpeningOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+          <form onSubmit={submitOpening} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Posting saldo awal cutover</DialogTitle>
+              <DialogDescription>
+                Masukkan saldo kas dan saldo dana per tanggal cutover. Total debit dan
+                kredit wajib sama.
+              </DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Tanggal cutover
+              <Input
+                type="date"
+                value={openingDate}
+                onChange={(event) => setOpeningDate(event.target.value)}
+                required
+              />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid content-start gap-2">
+                <div className="text-xs font-semibold">Saldo kas dan bank</div>
+                {cashBalances.map((row) => (
+                  <label key={row.id} className="grid gap-1 text-xs">
+                    {row.code} · {row.name}
+                    <Input
+                      type="number"
+                      min={0}
+                      step={1}
+                      value={openingCash[row.id] ?? '0'}
+                      onChange={(event) =>
+                        setOpeningCash({
+                          ...openingCash,
+                          [row.id]: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="grid content-start gap-2">
+                <div className="text-xs font-semibold">Saldo komponen dana</div>
+                {funds
+                  .filter((fund) => fund.is_active)
+                  .map((fund) => (
+                    <label key={fund.id} className="grid gap-1 text-xs">
+                      {fund.code} · {fund.name}
+                      <Input
+                        type="number"
+                        min={0}
+                        step={1}
+                        value={openingFunds[fund.id] ?? '0'}
+                        onChange={(event) =>
+                          setOpeningFunds({
+                            ...openingFunds,
+                            [fund.id]: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+              </div>
+            </div>
+            <div className="grid gap-1 rounded-lg border border-border p-3 text-sm">
+              <div className="flex justify-between">
+                <span>Total debit (kas)</span>
+                <span>{rupiah(openingDebit)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Total kredit (dana)</span>
+                <span>{rupiah(openingCredit)}</span>
+              </div>
+              <div
+                className={`flex justify-between font-semibold ${
+                  openingBalanced ? '' : 'text-destructive'
+                }`}
+              >
+                <span>Selisih</span>
+                <span>{rupiah(openingDebit - openingCredit)}</span>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpeningOpen(false)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy || !openingBalanced}>
+                Posting saldo awal
               </Button>
             </DialogFooter>
           </form>
