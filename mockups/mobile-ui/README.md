@@ -1,6 +1,6 @@
 # Mockup Mobile UI - Ruang Didik
 
-Mockup HTML statis untuk memverifikasi arah tampilan aplikasi Flutter sebelum implementasi. Tidak ada dependency, build, atau koneksi API.
+Mockup HTML statis untuk memverifikasi arah tampilan aplikasi Flutter sebelum implementasi. Tidak ada dependency, build, atau koneksi API. Setiap kali CSS atau JS berubah, naikkan angka `?v=` pada tautan di `index.html` agar cache Cloudflare tidak memakai aset lama.
 
 ## Buka
 
