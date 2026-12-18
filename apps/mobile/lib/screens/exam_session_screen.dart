@@ -412,85 +412,183 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final p = AppPalette.of(context);
+    final total = _questions.length;
+    final progress = total == 0 ? 0.0 : (_index + 1) / total;
+    final progressLabel = total == 0
+        ? 'Menyiapkan soal…'
+        : 'Soal ${_index + 1} dari $total';
+    final timerLabel = _expired ? 'Habis' : formatRemaining(_remaining);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.exam.title),
-        actions: [
-          IconButton(
-            tooltip: 'Kirim jawaban',
-            onPressed: _submitting || _package == null
-                ? null
-                : () => _submit('manual'),
-            icon: _submitting
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: p.heroFg,
+      backgroundColor: p.canvas,
+      body: Column(
+        children: [
+          AppMasthead(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppTopBar(
+                  title: widget.exam.title,
+                  leadingBack: () {
+                    Navigator.of(context).maybePop();
+                  },
+                  actions: [
+                    AppMastheadIconButton(
+                      iconWidget: _submitting
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: p.heroFg,
+                              ),
+                            )
+                          : const Icon(Icons.send_rounded, size: 22),
+                      tooltip: 'Kirim jawaban',
+                      onPressed: _submitting || _package == null
+                          ? null
+                          : () => _submit('manual'),
                     ),
-                  )
-                : const Icon(Icons.send),
-          ),
-          Tooltip(
-            message: _pending == 0
-                ? 'Semua jawaban tersimpan'
-                : '$_pending jawaban menunggu sinkronisasi',
-            child: Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Icon(
-                _pending == 0
-                    ? Icons.cloud_done_outlined
-                    : Icons.cloud_upload_outlined,
-                size: 18,
-                color: _pending == 0 ? p.heroMuted : p.brandSun,
-              ),
-            ),
-          ),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Tooltip(
-                message: _expired ? 'Waktu ujian habis' : 'Sisa waktu ujian',
-                child: AppStatusBadge(
-                  icon: Icons.timer_outlined,
-                  label: _expired ? 'Habis' : formatRemaining(_remaining),
-                  tone: _expired ? AppStatusTone.danger : AppStatusTone.hero,
+                    const SizedBox(width: 4),
+                    const AppLogo(size: 28),
+                    const SizedBox(width: 4),
+                  ],
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              progressLabel,
+                              style: TextStyle(
+                                fontFamily: AppTheme.fontFamily,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                height: 1.4,
+                                color: p.heroFg,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Tooltip(
+                            message: _expired
+                                ? 'Waktu ujian habis'
+                                : 'Sisa waktu ujian',
+                            child: AppStatusBadge(
+                              icon: Icons.timer_outlined,
+                              label: timerLabel,
+                              tone: _expired
+                                  ? AppStatusTone.danger
+                                  : AppStatusTone.hero,
+                              labelStyle: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.01,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 6,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: ColoredBox(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: progress,
+                                heightFactor: 1,
+                                child: ColoredBox(color: p.brandSun),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Tooltip(
+                                message: _pending == 0
+                                    ? 'Semua jawaban tersimpan'
+                                    : '$_pending jawaban menunggu sinkronisasi',
+                                child: AppStatusBadge(
+                                  icon: _pending == 0
+                                      ? Icons.save_outlined
+                                      : Icons.cloud_upload_outlined,
+                                  label: _pending == 0
+                                      ? 'Tersimpan di perangkat'
+                                      : 'Menunggu sinkronisasi',
+                                  tone: _pending == 0
+                                      ? AppStatusTone.hero
+                                      : AppStatusTone.warning,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            '${widget.exam.durationMinutes} menit',
+                            style: TextStyle(
+                              fontFamily: AppTheme.fontFamily,
+                              fontSize: 12,
+                              height: 1.4,
+                              color: p.heroMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
+          Expanded(child: _buildBody(theme)),
         ],
       ),
-      body: _buildBody(theme),
       bottomNavigationBar: _package == null || _questions.isEmpty
           ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                child: Row(
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: _index == 0
-                          ? null
-                          : () => setState(() => _index -= 1),
-                      icon: const Icon(Icons.chevron_left),
-                      label: const Text('Sebelum'),
-                    ),
-                    const Spacer(),
-                    TextButton(
-                      onPressed: _openNavigator,
-                      child: Text('${_index + 1} / ${_questions.length}'),
-                    ),
-                    const Spacer(),
-                    FilledButton.icon(
-                      onPressed: _index >= _questions.length - 1
-                          ? null
-                          : () => setState(() => _index += 1),
-                      icon: const Icon(Icons.chevron_right),
-                      label: const Text('Berikut'),
-                    ),
-                  ],
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: p.surface,
+                border: Border(top: BorderSide(color: p.border)),
+              ),
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _index == 0
+                            ? null
+                            : () => setState(() => _index -= 1),
+                        icon: const Icon(Icons.chevron_left),
+                        label: const Text('Sebelum'),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: _openNavigator,
+                        child: Text('${_index + 1} / ${_questions.length}'),
+                      ),
+                      const Spacer(),
+                      FilledButton.icon(
+                        onPressed: _index >= _questions.length - 1
+                            ? null
+                            : () => setState(() => _index += 1),
+                        icon: const Icon(Icons.chevron_right),
+                        label: const Text('Berikut'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

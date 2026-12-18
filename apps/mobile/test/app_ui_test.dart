@@ -196,9 +196,46 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Aisyah Safitri'), findsOneWidget);
         expect(find.text('Lihat ujian'), findsOneWidget);
+        expect(find.byTooltip('Ganti password'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('pintasan ganti password dari beranda membuka lalu kembali', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: HomeScreen(
+            user: const SessionUser(
+              id: 'u1',
+              username: 'aisyah.safitri',
+              fullName: 'Aisyah Safitri',
+              mustChangePassword: false,
+              roles: ['student'],
+              permissions: [],
+            ),
+            api: failingApi(),
+            store: _FakeExamStore(const {}),
+            mediaCache: MediaCache(),
+            sessionStore: _FakeSessionStore(),
+            onLogout: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ganti password'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChangePasswordScreen), findsOneWidget);
+      expect(find.text('Ganti password'), findsOneWidget);
+      await tester.tap(find.byTooltip('Kembali'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ChangePasswordScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('daftar ujian menampilkan kartu siap dan belum diunduh', (
       tester,

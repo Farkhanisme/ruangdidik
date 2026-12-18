@@ -10,6 +10,7 @@ import '../exams/submission.dart';
 import '../storage/local_db.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_ui.dart';
+import 'change_password_screen.dart';
 import 'exam_list_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -108,6 +109,23 @@ class _HomeScreenState extends State<HomeScreen> {
     await _loadActive();
   }
 
+  Future<void> _openChangePassword() async {
+    final navigator = Navigator.of(context);
+    await navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChangePasswordScreen(
+          api: widget.api,
+          onChanged: () => navigator.pop(),
+          onBack: () => navigator.pop(),
+          onLogout: () {
+            navigator.pop();
+            widget.onLogout();
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -125,6 +143,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   title: 'Ruang Didik',
                   leadingLogo: true,
                   actions: [
+                    AppMastheadIconButton(
+                      icon: Icons.key_rounded,
+                      tooltip: 'Ganti password',
+                      onPressed: _openChangePassword,
+                    ),
                     AppMastheadIconButton(
                       icon: Icons.logout_rounded,
                       tooltip: 'Keluar',

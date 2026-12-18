@@ -11,11 +11,13 @@ class ChangePasswordScreen extends StatefulWidget {
     required this.api,
     required this.onChanged,
     this.onLogout,
+    this.onBack,
   });
 
   final ApiClient api;
   final VoidCallback onChanged;
   final VoidCallback? onLogout;
+  final VoidCallback? onBack;
 
   @override
   State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
@@ -70,7 +72,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const AppTopBar(title: 'Ganti password'),
+                AppTopBar(title: 'Ganti password', leadingBack: widget.onBack),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 2, 18, 20),
                   child: Row(

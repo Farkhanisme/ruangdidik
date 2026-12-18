@@ -22,12 +22,14 @@ class AppStatusBadge extends StatelessWidget {
     required this.label,
     this.tone = AppStatusTone.neutral,
     this.foregroundColor,
+    this.labelStyle,
   });
 
   final IconData icon;
   final String label;
   final AppStatusTone tone;
   final Color? foregroundColor;
+  final TextStyle? labelStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +77,7 @@ class AppStatusBadge extends StatelessWidget {
               fontWeight: FontWeight.w600,
               color: fg,
               fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+            ).merge(labelStyle),
           ),
         ],
       ),
@@ -422,14 +424,16 @@ class AppTopBar extends StatelessWidget {
 class AppMastheadIconButton extends StatelessWidget {
   const AppMastheadIconButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.iconWidget,
     required this.tooltip,
     required this.onPressed,
-  });
+  }) : assert(icon != null || iconWidget != null);
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? iconWidget;
   final String tooltip;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -437,7 +441,7 @@ class AppMastheadIconButton extends StatelessWidget {
     return IconButton(
       onPressed: onPressed,
       tooltip: tooltip,
-      icon: Icon(icon, size: 22),
+      icon: iconWidget ?? Icon(icon, size: 22),
       style: IconButton.styleFrom(
         foregroundColor: p.heroFg,
         disabledForegroundColor: p.heroFg.withValues(alpha: 0.4),
