@@ -219,6 +219,7 @@ input {
   --hero-chip: rgb(255 255 255 / 0.1);
   --hero-glow-1: rgb(52 211 153 / 0.24);
   --hero-glow-2: rgb(16 185 129 / 0.16);
+  --brand-sun: #facc15;
   --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -16px rgb(15 23 42 / 0.18);
 }
 
@@ -256,6 +257,7 @@ input {
   --hero-chip: rgb(255 255 255 / 0.1);
   --hero-glow-1: rgb(52 211 153 / 0.18);
   --hero-glow-2: rgb(16 185 129 / 0.12);
+  --brand-sun: #facc15;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.24), 0 12px 28px -18px rgb(0 0 0 / 0.6);
 }
 
@@ -294,6 +296,18 @@ input {
 
 .appbar.no-back {
   padding-left: 16px;
+}
+
+.appbar-brand {
+  gap: 8px;
+  padding-left: 12px;
+}
+
+.appbar-logo {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
 }
 
 .appbar-title {
@@ -335,7 +349,45 @@ input {
   align-content: start;
   gap: 14px;
   padding: 16px;
+  overflow-x: hidden;
   overflow-y: auto;
+}
+
+.content-ornament {
+  position: relative;
+}
+
+.content-ornament::before {
+  content: '';
+  position: absolute;
+  top: -34px;
+  right: -44px;
+  width: 190px;
+  height: 220px;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border-radius: 96px 96px 18px 18px;
+  transform: rotate(14deg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.content-ornament::after {
+  content: '';
+  position: absolute;
+  top: 38px;
+  right: 30px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--brand-sun) 55%, transparent);
+  box-shadow: 0 0 0 10px color-mix(in srgb, var(--brand-sun) 10%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.content-ornament > * {
+  position: relative;
+  z-index: 1;
 }
 
 .content-inner {
@@ -659,18 +711,12 @@ input {
   gap: 10px;
 }
 
-.brand-chip {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
+.brand-logo {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
   border-radius: 12px;
-  background: var(--hero-chip);
-}
-
-.brand-chip .icon {
-  width: 22px;
-  height: 22px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
 }
 
 .brand-name {
@@ -718,7 +764,51 @@ input {
 }
 
 /* Home */
-.profile-card {
+.home-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 18px;
+  border-radius: 16px;
+  background-color: var(--hero);
+  background-image:
+    radial-gradient(circle at 18% 12%, var(--hero-glow-1), transparent 42%),
+    radial-gradient(circle at 88% 88%, var(--hero-glow-2), transparent 40%);
+  color: var(--hero-fg);
+  box-shadow: var(--shadow-card);
+}
+
+.home-hero::before {
+  content: '';
+  position: absolute;
+  top: -40px;
+  right: -18px;
+  width: 150px;
+  height: 190px;
+  border: 1.5px solid rgb(255 255 255 / 0.13);
+  border-radius: 76px 76px 14px 14px;
+  transform: rotate(10deg);
+  pointer-events: none;
+}
+
+.home-hero::after {
+  content: '';
+  position: absolute;
+  top: 44px;
+  right: 26px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--brand-sun) 48%, transparent);
+  box-shadow: 0 0 0 12px color-mix(in srgb, var(--brand-sun) 10%, transparent);
+  pointer-events: none;
+}
+
+.home-hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-profile {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -737,11 +827,34 @@ input {
   font-weight: 700;
 }
 
-.profile-name {
-  margin: 0;
+.avatar-hero {
+  width: 52px;
+  height: 52px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.14);
+  color: var(--hero-fg);
   font-size: 16px;
+}
+
+.hero-name {
+  margin: 0;
+  font-size: 19px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+
+.hero-username {
+  margin: 0;
+  color: var(--hero-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.chip-hero {
+  border-color: rgb(255 255 255 / 0.2);
+  background: rgb(255 255 255 / 0.12);
+  color: var(--hero-fg);
 }
 
 .chips {

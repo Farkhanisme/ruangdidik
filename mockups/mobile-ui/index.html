@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Mockup Mobile UI - Ruang Didik</title>
+    <link rel="icon" type="image/svg+xml" href="logo-ruang-didik-v4.svg" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -126,9 +127,13 @@
             <div class="login-body">
               <div class="login-hero">
                 <div class="brand-row">
-                  <span class="brand-chip">
-                    <svg class="icon" aria-hidden="true"><use href="#icon-school"></use></svg>
-                  </span>
+                  <img
+                    class="brand-logo"
+                    src="logo-ruang-didik-v4.svg"
+                    alt=""
+                    width="44"
+                    height="44"
+                  />
                   <span class="brand-name">Ruang Didik</span>
                 </div>
                 <h1 id="login-title">Masuk ke Ruang Didik</h1>
@@ -190,7 +195,7 @@
               </button>
               <h1 class="appbar-title" id="change-password-title">Ganti password</h1>
             </header>
-            <div class="content">
+            <div class="content content-ornament">
               <div class="content-inner">
                 <div class="alert alert-warning">
                   <svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg>
@@ -241,7 +246,14 @@
           </section>
 
           <section class="screen" data-screen="home" aria-labelledby="home-title">
-            <header class="appbar no-back">
+            <header class="appbar appbar-brand">
+              <img
+                class="appbar-logo"
+                src="logo-ruang-didik-v4.svg"
+                alt=""
+                width="28"
+                height="28"
+              />
               <h1 class="appbar-title" id="home-title">Ruang Didik</h1>
               <button
                 type="button"
@@ -264,16 +276,18 @@
             </header>
             <div class="content">
               <div class="content-inner">
-                <div class="card profile-card">
-                  <span class="avatar" aria-hidden="true">AS</span>
-                  <div class="stack-sm">
-                    <p class="profile-name">Aisyah Safitri</p>
-                    <p class="meta-sm">aisyah.safitri</p>
-                    <div class="chips">
-                      <span class="chip">Siswa</span>
+                <section class="home-hero" aria-label="Profil pengguna">
+                  <div class="hero-profile">
+                    <span class="avatar avatar-hero" aria-hidden="true">AS</span>
+                    <div class="stack-sm">
+                      <p class="hero-name">Aisyah Safitri</p>
+                      <p class="hero-username">aisyah.safitri</p>
+                      <div class="chips">
+                        <span class="chip chip-hero">Siswa</span>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </section>
 
                 <div class="card card-warning">
                   <div class="session-title">
@@ -317,7 +331,7 @@
               </button>
               <h1 class="appbar-title" id="exams-title">Ujian saya</h1>
             </header>
-            <div class="content">
+            <div class="content content-ornament">
               <div class="content-inner">
                 <div class="exam-state" id="exam-state-container" aria-live="polite"></div>
               </div>
