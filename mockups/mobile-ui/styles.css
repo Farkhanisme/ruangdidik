@@ -353,43 +353,6 @@ input {
   overflow-y: auto;
 }
 
-.content-ornament {
-  position: relative;
-}
-
-.content-ornament::before {
-  content: '';
-  position: absolute;
-  top: -34px;
-  right: -44px;
-  width: 190px;
-  height: 220px;
-  border: 1.5px solid color-mix(in srgb, var(--primary) 22%, transparent);
-  border-radius: 96px 96px 18px 18px;
-  transform: rotate(14deg);
-  pointer-events: none;
-  z-index: 0;
-}
-
-.content-ornament::after {
-  content: '';
-  position: absolute;
-  top: 38px;
-  right: 30px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--brand-sun) 55%, transparent);
-  box-shadow: 0 0 0 10px color-mix(in srgb, var(--brand-sun) 10%, transparent);
-  pointer-events: none;
-  z-index: 0;
-}
-
-.content-ornament > * {
-  position: relative;
-  z-index: 1;
-}
-
 .content-inner {
   display: grid;
   gap: 14px;
@@ -618,6 +581,12 @@ input {
   color: var(--text-2);
 }
 
+.badge-hero {
+  border-color: rgb(255 255 255 / 0.18);
+  background: rgb(255 255 255 / 0.12);
+  color: var(--hero-fg);
+}
+
 .field {
   display: grid;
   gap: 6px;
@@ -697,6 +666,8 @@ input {
 }
 
 .login-hero {
+  position: relative;
+  overflow: hidden;
   padding: 26px 20px 42px;
   background-color: var(--hero);
   background-image:
@@ -705,22 +676,28 @@ input {
   color: var(--hero-fg);
 }
 
+.login-hero > :not(.hero-motif) {
+  position: relative;
+  z-index: 1;
+}
+
 .brand-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
 }
 
 .brand-logo {
-  width: 44px;
-  height: 44px;
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
-  border-radius: 12px;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  border: 1.5px solid rgb(255 255 255 / 0.2);
+  border-radius: 14px;
+  box-shadow: 0 6px 16px rgb(0 0 0 / 0.2);
 }
 
 .brand-name {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -789,6 +766,10 @@ input {
 
 .home-appbar .appbar-title {
   color: var(--hero-fg);
+}
+
+.home-appbar .appbar-logo {
+  border: 1px solid rgb(255 255 255 / 0.18);
 }
 
 .home-appbar .icon-btn {
@@ -880,6 +861,36 @@ input {
   align-items: center;
   gap: 12px;
   padding-right: 74px;
+}
+
+.page-masthead-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 18px 20px;
+}
+
+.page-masthead-text {
+  max-width: 24ch;
+  margin: 0;
+  color: var(--hero-fg);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.page-logo-badge {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  border: 1.5px solid rgb(255 255 255 / 0.22);
+  border-radius: 13px;
+  box-shadow: 0 8px 18px rgb(0 0 0 / 0.28);
+  transform: rotate(3deg);
 }
 
 .avatar {
@@ -1249,13 +1260,12 @@ input {
 }
 
 /* Exam session */
-.exam-bar {
-  flex-shrink: 0;
+.exam-masthead-body {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 8px;
-  padding: 10px 16px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  padding: 4px 18px 18px;
 }
 
 .exam-progress-row {
@@ -1267,16 +1277,17 @@ input {
 
 .exam-progress {
   margin: 0;
-  color: var(--text-2);
+  color: var(--hero-fg);
   font-size: 13px;
   font-weight: 600;
 }
 
 .exam-timer {
   padding: 5px 9px;
+  border: 1px solid rgb(255 255 255 / 0.16);
   border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
+  background: rgb(255 255 255 / 0.12);
+  color: var(--hero-fg);
   font-size: 17px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1288,7 +1299,7 @@ input {
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--surface-2);
+  background: rgb(255 255 255 / 0.16);
 }
 
 .progress > span {
@@ -1296,7 +1307,7 @@ input {
   width: 30%;
   height: 100%;
   border-radius: inherit;
-  background: var(--primary);
+  background: var(--brand-sun);
   transition: width 180ms ease;
 }
 
@@ -1305,6 +1316,10 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.exam-masthead .meta-sm {
+  color: var(--hero-muted);
 }
 
 .question-card {

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Mockup Mobile UI - Ruang Didik</title>
     <link rel="icon" type="image/svg+xml" href="logo-ruang-didik-v4.svg" />
-    <link rel="stylesheet" href="styles.css?v=20261218-3" />
+    <link rel="stylesheet" href="styles.css?v=20261218-4" />
   </head>
   <body>
     <svg style="display: none" aria-hidden="true">
@@ -126,13 +126,19 @@
           <section class="screen active" data-screen="login" aria-labelledby="login-title">
             <div class="login-body">
               <div class="login-hero">
+                <div class="hero-motif" aria-hidden="true">
+                  <span class="hero-arch hero-arch-1"></span>
+                  <span class="hero-arch hero-arch-2"></span>
+                  <span class="hero-arch hero-arch-3"></span>
+                  <span class="hero-glow"></span>
+                </div>
                 <div class="brand-row">
                   <img
                     class="brand-logo"
                     src="logo-ruang-didik-v4.svg"
                     alt=""
-                    width="44"
-                    height="44"
+                    width="52"
+                    height="52"
                   />
                   <span class="brand-name">Ruang Didik</span>
                 </div>
@@ -189,13 +195,34 @@
             data-screen="change-password"
             aria-labelledby="change-password-title"
           >
-            <header class="appbar">
-              <button type="button" class="icon-btn" data-go="home" aria-label="Kembali">
-                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
-              </button>
-              <h1 class="appbar-title" id="change-password-title">Ganti password</h1>
-            </header>
-            <div class="content content-ornament">
+            <div class="home-masthead page-masthead">
+              <div class="hero-motif" aria-hidden="true">
+                <span class="hero-arch hero-arch-1"></span>
+                <span class="hero-arch hero-arch-2"></span>
+                <span class="hero-arch hero-arch-3"></span>
+                <span class="hero-glow"></span>
+              </div>
+              <header class="home-appbar">
+                <button type="button" class="icon-btn" data-go="home" aria-label="Kembali">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
+                </button>
+                <h1 class="appbar-title" id="change-password-title">Ganti password</h1>
+              </header>
+              <div class="page-masthead-body">
+                <div class="stack-sm">
+                  <p class="hero-eyebrow">Keamanan akun</p>
+                  <p class="page-masthead-text">Perbarui password sementara Anda.</p>
+                </div>
+                <img
+                  class="page-logo-badge"
+                  src="logo-ruang-didik-v4.svg"
+                  alt=""
+                  width="46"
+                  height="46"
+                />
+              </div>
+            </div>
+            <div class="content home-content">
               <div class="content-inner">
                 <div class="alert alert-warning">
                   <svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg>
@@ -353,13 +380,34 @@
           </section>
 
           <section class="screen" data-screen="exams" aria-labelledby="exams-title">
-            <header class="appbar">
-              <button type="button" class="icon-btn" data-go="home" aria-label="Kembali">
-                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
-              </button>
-              <h1 class="appbar-title" id="exams-title">Ujian saya</h1>
-            </header>
-            <div class="content content-ornament">
+            <div class="home-masthead page-masthead">
+              <div class="hero-motif" aria-hidden="true">
+                <span class="hero-arch hero-arch-1"></span>
+                <span class="hero-arch hero-arch-2"></span>
+                <span class="hero-arch hero-arch-3"></span>
+                <span class="hero-glow"></span>
+              </div>
+              <header class="home-appbar">
+                <button type="button" class="icon-btn" data-go="home" aria-label="Kembali">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
+                </button>
+                <h1 class="appbar-title" id="exams-title">Ujian saya</h1>
+              </header>
+              <div class="page-masthead-body">
+                <div class="stack-sm">
+                  <p class="hero-eyebrow">Paket ujian</p>
+                  <p class="page-masthead-text">Pastikan siap offline sebelum mulai.</p>
+                </div>
+                <img
+                  class="page-logo-badge"
+                  src="logo-ruang-didik-v4.svg"
+                  alt=""
+                  width="46"
+                  height="46"
+                />
+              </div>
+            </div>
+            <div class="content home-content">
               <div class="content-inner">
                 <div class="exam-state" id="exam-state-container" aria-live="polite"></div>
               </div>
@@ -367,31 +415,46 @@
           </section>
 
           <section class="screen" data-screen="session" aria-labelledby="session-title">
-            <header class="appbar">
-              <button
-                type="button"
-                class="icon-btn"
-                data-go="exams"
-                aria-label="Kembali ke daftar ujian"
-              >
-                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
-              </button>
-              <h1 class="appbar-title" id="session-title">Ujian Tengah Semester</h1>
-            </header>
-            <div class="exam-bar">
-              <div class="exam-progress-row">
-                <p class="exam-progress" id="exam-progress">Soal 12 dari 40</p>
-                <span class="exam-timer" aria-label="Sisa waktu contoh">01:29:42</span>
+            <div class="home-masthead exam-masthead">
+              <div class="hero-motif" aria-hidden="true">
+                <span class="hero-arch hero-arch-1"></span>
+                <span class="hero-arch hero-arch-2"></span>
+                <span class="hero-arch hero-arch-3"></span>
+                <span class="hero-glow"></span>
               </div>
-              <div class="progress" aria-hidden="true">
-                <span id="exam-progress-bar"></span>
-              </div>
-              <div class="exam-save-row">
-                <span class="badge badge-warning">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-save"></use></svg>
-                  Tersimpan di perangkat
-                </span>
-                <span class="meta-sm">Data contoh</span>
+              <header class="home-appbar">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  data-go="exams"
+                  aria-label="Kembali ke daftar ujian"
+                >
+                  <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
+                </button>
+                <h1 class="appbar-title" id="session-title">Ujian Tengah Semester</h1>
+                <img
+                  class="appbar-logo"
+                  src="logo-ruang-didik-v4.svg"
+                  alt=""
+                  width="28"
+                  height="28"
+                />
+              </header>
+              <div class="exam-masthead-body">
+                <div class="exam-progress-row">
+                  <p class="exam-progress" id="exam-progress">Soal 12 dari 40</p>
+                  <span class="exam-timer" aria-label="Sisa waktu contoh">01:29:42</span>
+                </div>
+                <div class="progress" aria-hidden="true">
+                  <span id="exam-progress-bar"></span>
+                </div>
+                <div class="exam-save-row">
+                  <span class="badge badge-hero">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-save"></use></svg>
+                    Tersimpan di perangkat
+                  </span>
+                  <span class="meta-sm">Data contoh</span>
+                </div>
               </div>
             </div>
             <div class="content">
@@ -447,6 +510,6 @@
       </div>
     </main>
 
-    <script src="app.js?v=20261218-3"></script>
+    <script src="app.js?v=20261218-4"></script>
   </body>
 </html>
