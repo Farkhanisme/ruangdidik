@@ -237,6 +237,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('form login berada di bawah hero dan toggle password aktif', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: LoginScreen(api: failingApi(), onLoggedIn: (_) {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final hero = tester.getRect(find.byType(AppMasthead));
+      final form = tester.getRect(find.byType(AppSectionCard));
+      expect(form.top, greaterThanOrEqualTo(hero.bottom + 20));
+      expect(form.bottom, lessThanOrEqualTo(844));
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).last).obscureText,
+        isTrue,
+      );
+      await tester.tap(find.byTooltip('Tampilkan password'));
+      await tester.pump();
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).last).obscureText,
+        isFalse,
+      );
+      expect(find.byTooltip('Sembunyikan password'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('daftar ujian menampilkan kartu siap dan belum diunduh', (
       tester,
     ) async {
