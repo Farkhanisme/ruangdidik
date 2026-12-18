@@ -32,6 +32,13 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
+import {
   Table,
   TableBody,
   TableCell,
@@ -411,23 +418,31 @@ export function ExamResultsDialog({
               Server: {formatDate(monitor.serverNow)} · diperbarui otomatis tiap 10 dtk
             </span>
             {canManage && monitor.classes.length > 0 && (
-              <span className="flex items-center gap-1">
-                <select
-                  className="h-8 rounded-md border border-input bg-transparent px-2 text-xs"
-                  aria-label="Kelas untuk mulai serentak"
-                  value={bulkClassId}
-                  onChange={(event) => setBulkClassId(event.target.value)}
+              <div className="flex w-full items-center gap-2 sm:w-auto">
+                <Select
+                  value={bulkClassId || 'none'}
+                  onValueChange={(value) => setBulkClassId(value === 'none' ? '' : value)}
                 >
-                  <option value="">Pilih kelas</option>
-                  {monitor.classes.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    size="sm"
+                    className="w-full sm:w-44"
+                    aria-label="Kelas untuk mulai serentak"
+                  >
+                    <SelectValue placeholder="Pilih kelas" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih kelas</SelectItem>
+                    {monitor.classes.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Button
                   type="button"
                   size="sm"
+                  className="w-full sm:w-auto"
                   disabled={!bulkClassId || bulkBusy}
                   onClick={() => {
                     const target = monitor.classes.find((row) => row.id === bulkClassId);
@@ -436,7 +451,7 @@ export function ExamResultsDialog({
                 >
                   Mulai kelas
                 </Button>
-              </span>
+              </div>
             )}
           </div>
 
