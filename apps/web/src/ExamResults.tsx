@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import {
+  AlarmClock,
+  Ban,
+  CircleCheck,
+  ClipboardList,
+  Clock,
+  Download,
+  Flag,
+  Mail,
+  RefreshCw,
+  type LucideIcon,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -61,6 +72,14 @@ const STATUS_TONE: Record<string, StatusTone> = {
   submitted: 'success',
   expired: 'danger',
   void: 'neutral',
+};
+
+const STATUS_ICON: Record<string, LucideIcon> = {
+  invited: Mail,
+  started: Clock,
+  submitted: CircleCheck,
+  expired: AlarmClock,
+  void: Ban,
 };
 
 const formatDate = (iso: string | null) =>
@@ -313,7 +332,10 @@ export function ExamResultsDialog({
                   </TableCell>
                   <TableCell>{row.className ?? '—'}</TableCell>
                   <TableCell>
-                    <StatusBadge tone={STATUS_TONE[row.status] ?? 'outline'}>
+                    <StatusBadge
+                      tone={STATUS_TONE[row.status] ?? 'outline'}
+                      icon={STATUS_ICON[row.status] ?? Mail}
+                    >
                       {STATUS_LABEL[row.status] ?? row.status}
                     </StatusBadge>
                   </TableCell>
@@ -340,10 +362,18 @@ export function ExamResultsDialog({
       {tab === 'monitor' && monitor && (
         <div className="grid gap-4">
           <div className="flex flex-wrap gap-2 text-sm">
-            <StatusBadge tone="outline">Total {monitor.summary.total}</StatusBadge>
-            <StatusBadge tone="warning">Mengerjakan {monitor.summary.started}</StatusBadge>
-            <StatusBadge tone="success">Selesai {monitor.summary.submitted}</StatusBadge>
-            <StatusBadge tone="danger">Flag {monitor.summary.flags}</StatusBadge>
+            <StatusBadge tone="outline" icon={ClipboardList}>
+              Total {monitor.summary.total}
+            </StatusBadge>
+            <StatusBadge tone="warning" icon={Clock}>
+              Mengerjakan {monitor.summary.started}
+            </StatusBadge>
+            <StatusBadge tone="success" icon={CircleCheck}>
+              Selesai {monitor.summary.submitted}
+            </StatusBadge>
+            <StatusBadge tone="danger" icon={Flag}>
+              Flag {monitor.summary.flags}
+            </StatusBadge>
             <span className="text-xs text-muted-foreground">
               Server: {formatDate(monitor.serverNow)} · diperbarui otomatis tiap 10 dtk
             </span>
@@ -400,7 +430,10 @@ export function ExamResultsDialog({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <StatusBadge tone={STATUS_TONE[row.status] ?? 'outline'}>
+                    <StatusBadge
+                      tone={STATUS_TONE[row.status] ?? 'outline'}
+                      icon={STATUS_ICON[row.status] ?? Mail}
+                    >
                       {STATUS_LABEL[row.status] ?? row.status}
                     </StatusBadge>
                   </TableCell>

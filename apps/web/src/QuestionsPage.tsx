@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, FileUp, Plus, Trash2 } from 'lucide-react';
+import {
+  Archive,
+  CircleCheck,
+  CircleDashed,
+  Clock,
+  FileText,
+  FileUp,
+  Plus,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardHeader } from '@/components/ui/card.js';
@@ -61,6 +71,13 @@ const STATUS_TONE: Record<string, StatusTone> = {
   review: 'warning',
   approved: 'success',
   archived: 'neutral',
+};
+
+const STATUS_ICON: Record<string, LucideIcon> = {
+  draft: CircleDashed,
+  review: Clock,
+  approved: CircleCheck,
+  archived: Archive,
 };
 
 const DIFFICULTY_LABEL: Record<string, string> = {
@@ -551,7 +568,10 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
                   <TableCell>{row.subject_code}</TableCell>
                   <TableCell>{row.option_count}</TableCell>
                   <TableCell>
-                    <StatusBadge tone={STATUS_TONE[row.status] ?? 'outline'}>
+                    <StatusBadge
+                      tone={STATUS_TONE[row.status] ?? 'outline'}
+                      icon={STATUS_ICON[row.status] ?? CircleDashed}
+                    >
                       {STATUS_LABEL[row.status] ?? row.status}
                     </StatusBadge>
                   </TableCell>

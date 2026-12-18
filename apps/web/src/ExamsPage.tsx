@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, ClipboardList, Plus } from 'lucide-react';
+import {
+  Archive,
+  CalendarClock,
+  CircleCheck,
+  CircleDashed,
+  ClipboardList,
+  Clock,
+  Plus,
+  type LucideIcon,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -82,6 +91,13 @@ const STATUS_TONE: Record<string, StatusTone> = {
   published: 'success',
   closed: 'warning',
   archived: 'neutral',
+};
+
+const STATUS_ICON: Record<string, LucideIcon> = {
+  draft: CircleDashed,
+  published: CircleCheck,
+  closed: Clock,
+  archived: Archive,
 };
 
 const stripHtml = (html: string) => {
@@ -798,7 +814,10 @@ export function ExamsPage({ canManage, canPublish }: { canManage: boolean; canPu
                   </TableCell>
                   <TableCell>{row.class_count}</TableCell>
                   <TableCell>
-                    <StatusBadge tone={STATUS_TONE[row.status] ?? 'outline'}>
+                    <StatusBadge
+                      tone={STATUS_TONE[row.status] ?? 'outline'}
+                      icon={STATUS_ICON[row.status] ?? CircleDashed}
+                    >
                       {STATUS_LABEL[row.status] ?? row.status}
                     </StatusBadge>
                   </TableCell>

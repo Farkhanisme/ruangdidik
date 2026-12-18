@@ -17,7 +17,7 @@ export function StatusBadge({
   children,
 }: {
   tone?: StatusTone;
-  icon?: LucideIcon;
+  icon: LucideIcon;
   children: React.ReactNode;
 }) {
   return (
@@ -27,11 +27,7 @@ export function StatusBadge({
         TONE[tone],
       )}
     >
-      {Icon ? (
-        <Icon className="size-3.5" aria-hidden="true" />
-      ) : (
-        tone !== 'outline' && <span className="size-1.5 rounded-full bg-current opacity-70" />
-      )}
+      <Icon className="size-3.5" aria-hidden="true" />
       {children}
     </span>
   );

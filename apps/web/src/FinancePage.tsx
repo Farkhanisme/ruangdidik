@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FileText, Plus, Receipt, RefreshCw } from 'lucide-react';
+import {
+  AlarmClock,
+  BadgeCheck,
+  Ban,
+  CircleCheck,
+  CircleDashed,
+  CircleDot,
+  CircleX,
+  Clock,
+  FileText,
+  Plus,
+  Receipt,
+  RefreshCw,
+  type LucideIcon,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -79,6 +93,21 @@ const rupiah = (value: number | string) =>
   `Rp ${Number(value).toLocaleString('id-ID', { maximumFractionDigits: 0 })}`;
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
+const INVOICE_STATUS_ICON: Record<string, LucideIcon> = {
+  open: CircleDashed,
+  partial: CircleDot,
+  overdue: AlarmClock,
+  paid: CircleCheck,
+  void: Ban,
+};
+const EXPENSE_STATUS_ICON: Record<string, LucideIcon> = {
+  draft: CircleDashed,
+  submitted: Clock,
+  approved: CircleCheck,
+  rejected: CircleX,
+  paid: BadgeCheck,
+  void: Ban,
+};
 const today = () => new Date().toISOString().slice(0, 10);
 const currentMonth = () => today().slice(0, 7);
 const monthRange = (month: string): [string, string] => {
@@ -707,6 +736,7 @@ export function FinancePage({
                               ? 'danger'
                               : 'warning'
                         }
+                        icon={INVOICE_STATUS_ICON[row.status] ?? CircleDashed}
                       >
                         {row.status}
                       </StatusBadge>
@@ -929,6 +959,7 @@ export function FinancePage({
                                   ? 'success'
                                   : 'warning'
                           }
+                          icon={EXPENSE_STATUS_ICON[expense.status] ?? CircleDashed}
                         >
                           {expense.status}
                         </StatusBadge>

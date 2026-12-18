@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, GraduationCap, Printer } from 'lucide-react';
+import { CircleCheck, CircleMinus, Download, GraduationCap, Printer } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -623,7 +623,16 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
                     </TableCell>
                     <TableCell>{row.class_name ?? '—'}</TableCell>
                     <TableCell>
-                      <StatusBadge tone={row.status === 'active' ? 'success' : 'outline'}>
+                      <StatusBadge
+                        tone={row.status === 'active' ? 'success' : 'outline'}
+                        icon={
+                          row.status === 'active'
+                            ? CircleCheck
+                            : row.status === 'graduated'
+                              ? GraduationCap
+                              : CircleMinus
+                        }
+                      >
                         {STATUS[row.status] ?? row.status}
                       </StatusBadge>
                     </TableCell>

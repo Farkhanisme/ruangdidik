@@ -39,7 +39,7 @@ import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge } from './components/common/status-badge.js';
 import { toast } from 'sonner';
-import { BookOpen, CalendarDays, School, Layers } from 'lucide-react';
+import { BookOpen, CalendarDays, CircleCheck, CircleMinus, Layers, School } from 'lucide-react';
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
@@ -142,7 +142,9 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   <TableCell>{year.ends_on}</TableCell>
                   <TableCell>
                     {year.is_active ? (
-                      <StatusBadge tone="success">Aktif</StatusBadge>
+                      <StatusBadge tone="success" icon={CircleCheck}>
+                        Aktif
+                      </StatusBadge>
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}
@@ -466,7 +468,10 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   </TableCell>
                   <TableCell>{subject.name}</TableCell>
                   <TableCell>
-                    <StatusBadge tone={subject.is_active ? 'success' : 'outline'}>
+                    <StatusBadge
+                      tone={subject.is_active ? 'success' : 'outline'}
+                      icon={subject.is_active ? CircleCheck : CircleMinus}
+                    >
                       {subject.is_active ? 'Aktif' : 'Nonaktif'}
                     </StatusBadge>
                   </TableCell>
