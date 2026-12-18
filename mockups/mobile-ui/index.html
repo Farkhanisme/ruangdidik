@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mockup Mobile UI - Ruang Didik</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <svg style="display: none" aria-hidden="true">
+      <symbol id="icon-school" viewBox="0 0 24 24">
+        <path d="M22 10 12 5 2 10l10 5 10-5Z" />
+        <path d="M6 12v5c3 1.8 9 1.8 12 0v-5" />
+      </symbol>
+      <symbol id="icon-log-out" viewBox="0 0 24 24">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+        <path d="m16 17 5-5-5-5" />
+        <path d="M21 12H9" />
+      </symbol>
+      <symbol id="icon-key" viewBox="0 0 24 24">
+        <circle cx="7.5" cy="15.5" r="3.5" />
+        <path d="m10 13 9-9" />
+        <path d="m17 6 3 3" />
+        <path d="m14 9 2 2" />
+      </symbol>
+      <symbol id="icon-clipboard" viewBox="0 0 24 24">
+        <rect x="8" y="2" width="8" height="4" rx="1" />
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+        <path d="M9 12h6" />
+        <path d="M9 16h6" />
+      </symbol>
+      <symbol id="icon-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3.5 2" />
+      </symbol>
+      <symbol id="icon-cloud-check" viewBox="0 0 24 24">
+        <path d="M17.5 19H9a5 5 0 0 1-.9-9.9A7 7 0 0 1 21 10.5a4.5 4.5 0 0 1-.5 8.5" />
+        <path d="m9 14 2 2 4-4" />
+      </symbol>
+      <symbol id="icon-download" viewBox="0 0 24 24">
+        <path d="M12 3v12" />
+        <path d="m7 10 5 5 5-5" />
+        <path d="M5 21h14" />
+      </symbol>
+      <symbol id="icon-play" viewBox="0 0 24 24">
+        <path d="m6 4 14 8-14 8V4Z" />
+      </symbol>
+      <symbol id="icon-chevron-left" viewBox="0 0 24 24">
+        <path d="m15 18-6-6 6-6" />
+      </symbol>
+      <symbol id="icon-chevron-right" viewBox="0 0 24 24">
+        <path d="m9 18 6-6-6-6" />
+      </symbol>
+      <symbol id="icon-flag" viewBox="0 0 24 24">
+        <path d="M4 22V4" />
+        <path d="M4 4h12l-2 4 2 4H4" />
+      </symbol>
+      <symbol id="icon-alert" viewBox="0 0 24 24">
+        <path d="m12 3 10 18H2L12 3Z" />
+        <path d="M12 9v4" />
+        <path d="M12 17h.01" />
+      </symbol>
+      <symbol id="icon-inbox" viewBox="0 0 24 24">
+        <path d="M22 12h-6l-2 3h-4l-2-3H2" />
+        <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11Z" />
+      </symbol>
+      <symbol id="icon-refresh" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+        <path d="M21 3v6h-6" />
+      </symbol>
+      <symbol id="icon-save" viewBox="0 0 24 24">
+        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z" />
+        <path d="M17 21v-8H7v8" />
+        <path d="M7 3v5h8" />
+      </symbol>
+      <symbol id="icon-calendar" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4" />
+        <path d="M8 2v4" />
+        <path d="M3 10h18" />
+      </symbol>
+      <symbol id="icon-lock" viewBox="0 0 24 24">
+        <rect x="3" y="11" width="18" height="11" rx="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </symbol>
+      <symbol id="icon-check-circle" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8 12 2.5 2.5L16 9" />
+      </symbol>
+      <symbol id="icon-circle-dashed" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" stroke-dasharray="4 4" />
+      </symbol>
+      <symbol id="icon-loader" viewBox="0 0 24 24">
+        <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+      </symbol>
+    </svg>
+
+    <header class="preview-bar">
+      <div class="preview-title">
+        <span class="preview-mark" aria-hidden="true"></span>
+        Mockup Mobile UI
+        <span class="mock-tag">Data contoh</span>
+      </div>
+      <div class="preview-controls">
+        <div class="segmented" role="group" aria-label="Tema pratinjau">
+          <button type="button" data-theme-set="light" aria-pressed="true">Terang</button>
+          <button type="button" data-theme-set="dark" aria-pressed="false">Gelap</button>
+        </div>
+        <label class="preview-select">
+          State daftar ujian
+          <select id="exam-state" disabled title="Buka layar Daftar ujian untuk mengubah state">
+            <option value="default">Data contoh</option>
+            <option value="loading">Memuat</option>
+            <option value="empty">Kosong</option>
+            <option value="error">Gagal memuat</option>
+            <option value="ready">Semua siap offline</option>
+          </select>
+        </label>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div class="phone" id="phone" data-theme="light">
+        <div class="app">
+          <section class="screen active" data-screen="login" aria-labelledby="login-title">
+            <div class="login-body">
+              <div class="login-hero">
+                <div class="brand-row">
+                  <span class="brand-chip">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-school"></use></svg>
+                  </span>
+                  <span class="brand-name">Ruang Didik</span>
+                </div>
+                <h1 id="login-title">Masuk ke Ruang Didik</h1>
+                <p>Gunakan kode sekolah dan akun yang diberikan administrator.</p>
+              </div>
+              <div class="login-form-wrap">
+                <form class="form-card" id="login-form" novalidate>
+                  <div class="field">
+                    <label for="login-school">Kode sekolah</label>
+                    <input
+                      class="input"
+                      id="login-school"
+                      name="school"
+                      autocomplete="organization"
+                      placeholder="contoh: mts-01"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="login-username">Username</label>
+                    <input
+                      class="input"
+                      id="login-username"
+                      name="username"
+                      autocomplete="username"
+                      placeholder="nama.pengguna"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="login-password">Password</label>
+                    <input
+                      class="input"
+                      id="login-password"
+                      name="password"
+                      type="password"
+                      autocomplete="current-password"
+                    />
+                  </div>
+                  <div class="alert alert-danger" id="login-error" role="alert" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#icon-alert"></use></svg>
+                    <span id="login-error-text"></span>
+                  </div>
+                  <p class="field-hint">Akun siswa diberikan oleh administrator sekolah.</p>
+                  <div class="form-actions">
+                    <button class="btn btn-primary btn-lg btn-block" type="submit">Masuk</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </section>
+
+          <section
+            class="screen"
+            data-screen="change-password"
+            aria-labelledby="change-password-title"
+          >
+            <header class="appbar">
+              <button type="button" class="icon-btn" data-go="home" aria-label="Kembali">
+                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
+              </button>
+              <h1 class="appbar-title" id="change-password-title">Ganti password</h1>
+            </header>
+            <div class="content">
+              <div class="content-inner">
+                <div class="alert alert-warning">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-lock"></use></svg>
+                  <span>Password Anda masih sementara. Ganti dulu sebelum melanjutkan.</span>
+                </div>
+                <form class="card" id="change-password-form" novalidate>
+                  <div class="field">
+                    <label for="cp-current">Password saat ini</label>
+                    <input
+                      class="input"
+                      id="cp-current"
+                      type="password"
+                      autocomplete="current-password"
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="cp-new">Password baru</label>
+                    <input
+                      class="input"
+                      id="cp-new"
+                      type="password"
+                      autocomplete="new-password"
+                    />
+                    <p class="field-hint">Minimal 12 karakter.</p>
+                  </div>
+                  <div class="field">
+                    <label for="cp-confirm">Ulangi password baru</label>
+                    <input
+                      class="input"
+                      id="cp-confirm"
+                      type="password"
+                      autocomplete="new-password"
+                    />
+                  </div>
+                  <div class="alert alert-danger" id="cp-error" role="alert" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#icon-alert"></use></svg>
+                    <span id="cp-error-text"></span>
+                  </div>
+                  <div class="form-actions">
+                    <button class="btn btn-primary btn-block" type="submit">Simpan</button>
+                    <button class="btn btn-outline btn-block" type="button" data-go="login">
+                      Keluar
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="home" aria-labelledby="home-title">
+            <header class="appbar no-back">
+              <h1 class="appbar-title" id="home-title">Ruang Didik</h1>
+              <button
+                type="button"
+                class="icon-btn"
+                data-go="change-password"
+                aria-label="Ganti password"
+                title="Ganti password"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#icon-key"></use></svg>
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                data-go="login"
+                aria-label="Keluar"
+                title="Keluar"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#icon-log-out"></use></svg>
+              </button>
+            </header>
+            <div class="content">
+              <div class="content-inner">
+                <div class="card profile-card">
+                  <span class="avatar" aria-hidden="true">AS</span>
+                  <div class="stack-sm">
+                    <p class="profile-name">Aisyah Safitri</p>
+                    <p class="meta-sm">aisyah.safitri</p>
+                    <div class="chips">
+                      <span class="chip">Siswa</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="card card-warning">
+                  <div class="session-title">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-clock"></use></svg>
+                    <div class="stack-sm">
+                      <h2 class="card-title-sm">Ujian belum selesai</h2>
+                      <p class="meta">Matematika Wajib · Ujian Tengah Semester</p>
+                    </div>
+                  </div>
+                  <p class="meta-sm">Jawaban tersimpan di perangkat.</p>
+                  <button class="btn btn-primary" type="button" data-go="session">
+                    <svg class="icon" aria-hidden="true"><use href="#icon-play"></use></svg>
+                    Lanjutkan
+                  </button>
+                </div>
+
+                <div class="card">
+                  <div class="entry-row">
+                    <span class="icon-tile">
+                      <svg class="icon" aria-hidden="true"><use href="#icon-clipboard"></use></svg>
+                    </span>
+                    <div class="stack-sm">
+                      <h2 class="card-title">Ujian</h2>
+                      <p class="meta">
+                        Lihat daftar ujian yang diikuti, unduh paketnya, dan pastikan siap offline.
+                      </p>
+                    </div>
+                  </div>
+                  <button class="btn btn-primary btn-block" type="button" data-go="exams">
+                    Lihat ujian
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="exams" aria-labelledby="exams-title">
+            <header class="appbar">
+              <button type="button" class="icon-btn" data-go="home" aria-label="Kembali">
+                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
+              </button>
+              <h1 class="appbar-title" id="exams-title">Ujian saya</h1>
+            </header>
+            <div class="content">
+              <div class="content-inner">
+                <div class="exam-state" id="exam-state-container" aria-live="polite"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="screen" data-screen="session" aria-labelledby="session-title">
+            <header class="appbar">
+              <button
+                type="button"
+                class="icon-btn"
+                data-go="exams"
+                aria-label="Kembali ke daftar ujian"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
+              </button>
+              <h1 class="appbar-title" id="session-title">Ujian Tengah Semester</h1>
+            </header>
+            <div class="exam-bar">
+              <div class="exam-progress-row">
+                <p class="exam-progress" id="exam-progress">Soal 12 dari 40</p>
+                <span class="exam-timer" aria-label="Sisa waktu contoh">01:29:42</span>
+              </div>
+              <div class="progress" aria-hidden="true">
+                <span id="exam-progress-bar"></span>
+              </div>
+              <div class="exam-save-row">
+                <span class="badge badge-warning">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-save"></use></svg>
+                  Tersimpan di perangkat
+                </span>
+                <span class="meta-sm">Data contoh</span>
+              </div>
+            </div>
+            <div class="content">
+              <div class="card question-card">
+                <p class="question-kicker" id="question-kicker">Soal 12</p>
+                <p class="arabic" dir="rtl" lang="ar">مَا اسْمُكَ؟</p>
+                <p class="question-text">Apa arti kalimat di atas?</p>
+                <div class="option-list" role="radiogroup" aria-label="Pilihan jawaban">
+                  <label class="option">
+                    <input type="radio" name="answer" value="A" checked />
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="option-label"><strong>A.</strong> Siapa namamu?</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="answer" value="B" />
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="option-label"><strong>B.</strong> Di mana rumahmu?</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="answer" value="C" />
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="option-label"><strong>C.</strong> Berapa umurmu?</span>
+                  </label>
+                  <label class="option">
+                    <input type="radio" name="answer" value="D" />
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="option-label"><strong>D.</strong> Kapan kamu datang?</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <div class="exam-footer">
+              <button
+                class="btn btn-outline btn-toggle-warning"
+                id="flag-btn"
+                type="button"
+                aria-pressed="false"
+              >
+                <svg class="icon" aria-hidden="true"><use href="#icon-flag"></use></svg>
+                <span>Ragu-ragu</span>
+              </button>
+              <button class="btn btn-outline" id="prev-btn" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-left"></use></svg>
+                <span>Sebelumnya</span>
+              </button>
+              <button class="btn btn-primary" id="next-btn" type="button">
+                <span>Berikutnya</span>
+                <svg class="icon" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+              </button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
