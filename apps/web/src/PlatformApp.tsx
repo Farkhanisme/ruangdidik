@@ -35,6 +35,7 @@ import { downloadCsv } from './lib/csv.js';
 import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
+import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import { toast } from 'sonner';
 import {
   Table,
@@ -290,6 +291,7 @@ function SchoolsPage() {
   const [rows, setRows] = useState<School[]>([]);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [credential, setCredential] = useState<{ title: string; value: Credential } | null>(null);
   const [adminTarget, setAdminTarget] = useState<School | null>(null);
@@ -301,11 +303,14 @@ function SchoolsPage() {
     const params = new URLSearchParams({ limit: '100' });
     if (search.trim()) params.set('q', search.trim());
     if (status !== 'all') params.set('status', status);
+    setLoading(true);
+    setError('');
     try {
       setRows(await listSchools(params.toString()));
-      setError('');
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setLoading(false);
     }
   }, [search, status]);
 
@@ -406,7 +411,9 @@ function SchoolsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((school) => (
+                {loading && <TableLoadingRows columns={5} label="Memuat sekolah…" />}
+                {!loading &&
+                  rows.map((school) => (
                   <TableRow key={school.id}>
                     <TableCell>
                       <code>{school.code}</code>
@@ -443,7 +450,7 @@ function SchoolsPage() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {rows.length === 0 && (
+                {!loading && rows.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={5}>
                       <EmptyState

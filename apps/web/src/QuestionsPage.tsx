@@ -54,6 +54,7 @@ import {
 import { EmptyState } from './components/common/empty-state.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge, type StatusTone } from './components/common/status-badge.js';
+import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import { toast } from 'sonner';
 
 const errorText = (error: unknown) =>
@@ -375,6 +376,7 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
   const [subjectId, setSubjectId] = useState('');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<QuestionDetail | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -393,11 +395,14 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
     if (subjectId) params.set('subjectId', subjectId);
     if (status) params.set('status', status);
     if (search.trim()) params.set('q', search.trim());
+    setLoading(true);
+    setError('');
     try {
       setRows(await listQuestions(params.toString()));
-      setError('');
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setLoading(false);
     }
   }, [subjectId, status, search]);
 
@@ -553,7 +558,9 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((row) => (
+              {loading && <TableLoadingRows columns={5} label="Memuat bank soal…" />}
+              {!loading &&
+                rows.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell>
                     <div className="grid gap-0.5">
@@ -591,7 +598,7 @@ export function QuestionsPage({ canManage }: { canManage: boolean }) {
                   </TableCell>
                 </TableRow>
               ))}
-              {rows.length === 0 && (
+              {!loading && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5}>
                     <EmptyState

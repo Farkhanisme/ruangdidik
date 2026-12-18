@@ -41,8 +41,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
+import { EmptyState } from './components/common/empty-state.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge } from './components/common/status-badge.js';
+import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import {
   ApiError,
   approveFinanceExpense,
@@ -137,6 +139,7 @@ export function FinancePage({
   const [settings, setSettings] = useState<FinanceSettings | null>(null);
   const [threshold, setThreshold] = useState('');
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const [invoicesLoading, setInvoicesLoading] = useState(true);
   const [schedules, setSchedules] = useState<InvoiceSchedule[]>([]);
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [years, setYears] = useState<AcademicYear[]>([]);
@@ -159,6 +162,7 @@ export function FinancePage({
   const [generateOpen, setGenerateOpen] = useState(false);
   const [payTarget, setPayTarget] = useState<InvoiceRow | null>(null);
   const [expenses, setExpenses] = useState<FinanceExpense[]>([]);
+  const [expensesLoading, setExpensesLoading] = useState(false);
   const [expenseStatus, setExpenseStatus] = useState('');
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [expensePay, setExpensePay] = useState<FinanceExpense | null>(null);
@@ -199,10 +203,14 @@ export function FinancePage({
   });
 
   const loadExpenses = useCallback(async () => {
+    setExpensesLoading(true);
+    setError('');
     try {
       setExpenses(await listFinanceExpenses(expenseStatus ? expenseStatus : undefined));
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setExpensesLoading(false);
     }
   }, [expenseStatus]);
 
@@ -226,6 +234,8 @@ export function FinancePage({
   }, []);
 
   const loadInvoices = useCallback(async () => {
+    setInvoicesLoading(true);
+    setError('');
     try {
       setInvoices(
         await listFinanceInvoices({
@@ -235,6 +245,8 @@ export function FinancePage({
       );
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setInvoicesLoading(false);
     }
   }, [status, search]);
 
@@ -714,7 +726,11 @@ export function FinancePage({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {invoices.map((row) => (
+                {invoicesLoading && (
+                  <TableLoadingRows columns={7} label="Memuat tagihan siswa…" />
+                )}
+                {!invoicesLoading &&
+                  invoices.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell>
                       <div className="grid gap-0.5">
@@ -745,10 +761,14 @@ export function FinancePage({
                     <TableCell className="text-right">{rupiah(row.outstanding)}</TableCell>
                   </TableRow>
                 ))}
-                {invoices.length === 0 && (
+                {!invoicesLoading && invoices.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-muted-foreground">
-                      Belum ada tagihan.
+                    <TableCell colSpan={7}>
+                      <EmptyState
+                        icon={FileText}
+                        title="Belum ada tagihan"
+                        description="Buat skema atau generate tagihan untuk menampilkan daftar."
+                      />
                     </TableCell>
                   </TableRow>
                 )}
@@ -822,8 +842,12 @@ export function FinancePage({
                       ))}
                     {studentInvoices.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={5} className="text-muted-foreground">
-                          Tidak ada tagihan terbuka.
+                        <TableCell colSpan={5}>
+                          <EmptyState
+                            icon={FileText}
+                            title="Tidak ada tagihan terbuka"
+                            description="Siswa ini tidak punya tagihan yang perlu dibayar."
+                          />
                         </TableCell>
                       </TableRow>
                     )}
@@ -871,8 +895,12 @@ export function FinancePage({
                   ))}
                   {payments.length === 0 && (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-muted-foreground">
-                        Belum ada pembayaran.
+                      <TableCell colSpan={6}>
+                        <EmptyState
+                          icon={Receipt}
+                          title="Belum ada pembayaran"
+                          description="Pembayaran yang dicatat akan tampil di sini."
+                        />
                       </TableCell>
                     </TableRow>
                   )}
@@ -930,7 +958,11 @@ export function FinancePage({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {expenses.map((expense) => {
+                {expensesLoading && (
+                  <TableLoadingRows columns={7} label="Memuat pengeluaran…" />
+                )}
+                {!expensesLoading &&
+                  expenses.map((expense) => {
                   const above =
                     Number(expense.amount) > Number(settings?.principal_approval_threshold ?? 0);
                   return (
@@ -1052,10 +1084,14 @@ export function FinancePage({
                     </TableRow>
                   );
                 })}
-                {expenses.length === 0 && (
+                {!expensesLoading && expenses.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="text-muted-foreground">
-                      Belum ada pengeluaran.
+                    <TableCell colSpan={7}>
+                      <EmptyState
+                        icon={Receipt}
+                        title="Belum ada pengeluaran"
+                        description="Catat draft pengeluaran lalu ajukan untuk persetujuan."
+                      />
                     </TableCell>
                   </TableRow>
                 )}

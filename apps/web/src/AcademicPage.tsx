@@ -38,6 +38,7 @@ import { EmptyState } from './components/common/empty-state.js';
 import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge } from './components/common/status-badge.js';
+import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import { toast } from 'sonner';
 import { BookOpen, CalendarDays, CircleCheck, CircleMinus, Layers, School } from 'lucide-react';
 
@@ -52,6 +53,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
   const [terms, setTerms] = useState<Term[]>([]);
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -72,6 +74,8 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
   const [subjectName, setSubjectName] = useState('');
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
     try {
       const [yearRows, termRows, classRows, subjectRows] = await Promise.all([
         listAcademicYears(),
@@ -83,9 +87,10 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
       setTerms(termRows);
       setClasses(classRows);
       setSubjects(subjectRows);
-      setError('');
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -135,7 +140,9 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {years.map((year) => (
+              {loading && <TableLoadingRows columns={5} label="Memuat tahun ajaran…" />}
+              {!loading &&
+                years.map((year) => (
                 <TableRow key={year.id}>
                   <TableCell>{year.name}</TableCell>
                   <TableCell>{year.starts_on}</TableCell>
@@ -166,7 +173,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   </TableCell>
                 </TableRow>
               ))}
-              {years.length === 0 && (
+              {!loading && years.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5}>
                     <EmptyState
@@ -249,7 +256,9 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {terms.map((term) => (
+              {loading && <TableLoadingRows columns={4} label="Memuat semester…" />}
+              {!loading &&
+                terms.map((term) => (
                 <TableRow key={term.id}>
                   <TableCell>{yearName(years, term.academic_year_id)}</TableCell>
                   <TableCell>{term.name}</TableCell>
@@ -257,7 +266,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   <TableCell>{term.ends_on}</TableCell>
                 </TableRow>
               ))}
-              {terms.length === 0 && (
+              {!loading && terms.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4}>
                     <EmptyState
@@ -361,14 +370,16 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {classes.map((row) => (
+              {loading && <TableLoadingRows columns={3} label="Memuat kelas…" />}
+              {!loading &&
+                classes.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell>{row.academic_year_name}</TableCell>
                   <TableCell>{row.name}</TableCell>
                   <TableCell>{row.grade_level}</TableCell>
                 </TableRow>
               ))}
-              {classes.length === 0 && (
+              {!loading && classes.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={3}>
                     <EmptyState
@@ -461,7 +472,9 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {subjects.map((subject) => (
+              {loading && <TableLoadingRows columns={3} label="Memuat mata pelajaran…" />}
+              {!loading &&
+                subjects.map((subject) => (
                 <TableRow key={subject.id}>
                   <TableCell>
                     <code>{subject.code}</code>
@@ -477,7 +490,7 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
                   </TableCell>
                 </TableRow>
               ))}
-              {subjects.length === 0 && (
+              {!loading && subjects.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={3}>
                     <EmptyState

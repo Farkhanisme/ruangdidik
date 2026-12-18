@@ -52,7 +52,9 @@ import {
   type ExamResults,
   type MonitorParticipant,
 } from './api.js';
+import { EmptyState } from './components/common/empty-state.js';
 import { StatusBadge, type StatusTone } from './components/common/status-badge.js';
+import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import { toast } from 'sonner';
 
 const errorText = (error: unknown) =>
@@ -101,6 +103,8 @@ export function ExamResultsDialog({
   const [tab, setTab] = useState<'results' | 'monitor'>('results');
   const [results, setResults] = useState<ExamResults | null>(null);
   const [monitor, setMonitor] = useState<ExamMonitor | null>(null);
+  const [resultsLoading, setResultsLoading] = useState(true);
+  const [monitorLoading, setMonitorLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [extendTarget, setExtendTarget] = useState<MonitorParticipant | null>(null);
@@ -112,26 +116,35 @@ export function ExamResultsDialog({
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const loadResults = useCallback(async () => {
+    setError('');
     try {
       setResults(await getExamResults(examId));
-      setError('');
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setResultsLoading(false);
     }
   }, [examId]);
 
   const loadMonitor = useCallback(async () => {
+    setError('');
     try {
       setMonitor(await getExamMonitor(examId));
-      setError('');
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setMonitorLoading(false);
     }
   }, [examId]);
 
   useEffect(() => {
-    if (tab === 'results') void loadResults();
-    else void loadMonitor();
+    if (tab === 'results') {
+      setResultsLoading(true);
+      void loadResults();
+    } else {
+      setMonitorLoading(true);
+      void loadMonitor();
+    }
   }, [tab, loadResults, loadMonitor]);
 
   useEffect(() => {
@@ -278,7 +291,15 @@ export function ExamResultsDialog({
         </Alert>
       )}
 
-      {tab === 'results' && results && (
+      {tab === 'results' && resultsLoading && (
+        <Table>
+          <TableBody>
+            <TableLoadingRows columns={7} label="Memuat hasil ujian…" />
+          </TableBody>
+        </Table>
+      )}
+
+      {tab === 'results' && !resultsLoading && results && (
         <div className="grid gap-4">
           <div className="grid gap-2 text-sm sm:grid-cols-3">
             <div className="rounded-lg border border-border p-3">
@@ -349,8 +370,12 @@ export function ExamResultsDialog({
               ))}
               {results.rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-muted-foreground">
-                    Belum ada peserta.
+                  <TableCell colSpan={7}>
+                    <EmptyState
+                      icon={ClipboardList}
+                      title="Belum ada peserta"
+                      description="Peserta akan muncul setelah siswa diundang atau mulai mengerjakan."
+                    />
                   </TableCell>
                 </TableRow>
               )}
@@ -359,7 +384,15 @@ export function ExamResultsDialog({
         </div>
       )}
 
-      {tab === 'monitor' && monitor && (
+      {tab === 'monitor' && monitorLoading && (
+        <Table>
+          <TableBody>
+            <TableLoadingRows columns={8} label="Memuat monitor ujian…" />
+          </TableBody>
+        </Table>
+      )}
+
+      {tab === 'monitor' && !monitorLoading && monitor && (
         <div className="grid gap-4">
           <div className="flex flex-wrap gap-2 text-sm">
             <StatusBadge tone="outline" icon={ClipboardList}>
@@ -471,8 +504,12 @@ export function ExamResultsDialog({
               ))}
               {monitor.participants.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={8} className="text-muted-foreground">
-                    Belum ada peserta.
+                  <TableCell colSpan={8}>
+                    <EmptyState
+                      icon={ClipboardList}
+                      title="Belum ada peserta"
+                      description="Peserta yang mulai mengerjakan akan tampil di monitor ini."
+                    />
                   </TableCell>
                 </TableRow>
               )}
