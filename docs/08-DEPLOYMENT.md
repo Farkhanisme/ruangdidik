@@ -541,9 +541,9 @@ Simpan `ruangdidik-release.jks` di tempat aman (di luar server). Tanpa file itu,
 git tag v1.0.1 && git push origin v1.0.1
 ```
 
-Workflow menulis `android/key.properties` dari Secrets, membangun
-`flutter build apk --release --dart-define=API_BASE_URL=https://ruangdidik.mtsmaariftieng.sch.id`,
-memverifikasi tanda tangan dengan `apksigner`, mengunggah artifact `ruangdidik-apk`, dan (untuk tag) melampirkan APK ke GitHub Release.
+Workflow menulis `android/key.properties` dari Secrets, membangun APK universal ARM dengan
+`flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=API_BASE_URL=https://ruangdidik.mtsmaariftieng.sch.id`,
+memverifikasi tanda tangan dengan `apksigner`, mengunggah artifact `ruangdidik-apk`, dan (untuk tag) melampirkan APK ke GitHub Release. Satu APK ini melayani HP ARM 32-bit dan 64-bit tanpa library emulator `x86_64`, sehingga pengguna tetap cukup mengunduh satu file.
 
 **Memasang di HP pilot**: unduh APK, izinkan "instal dari sumber tidak dikenal", pasang. Setiap rilis harus memakai keystore dan `versionCode` yang naik.
 
