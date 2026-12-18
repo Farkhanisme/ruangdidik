@@ -13,6 +13,13 @@ import {
 } from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
+import {
   Table,
   TableBody,
   TableCell,
@@ -22,7 +29,6 @@ import {
 } from '@/components/ui/table.js';
 import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge } from './components/common/status-badge.js';
-import { selectClass } from './lib/ui.js';
 import {
   ApiError,
   approveFinanceExpense,
@@ -629,18 +635,21 @@ export function FinancePage({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
-              <select
-                className={`${selectClass} w-full sm:w-auto`}
-                aria-label="Status tagihan"
-                value={status}
-                onChange={(event) => setStatus(event.target.value)}
+              <Select
+                value={status || 'all'}
+                onValueChange={(value) => setStatus(value === 'all' ? '' : value)}
               >
-                <option value="">Semua status</option>
-                <option value="open">Open</option>
-                <option value="partial">Partial</option>
-                <option value="overdue">Overdue</option>
-                <option value="paid">Paid</option>
-              </select>
+                <SelectTrigger className="w-full sm:w-auto" aria-label="Status tagihan">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua status</SelectItem>
+                  <SelectItem value="open">Open</SelectItem>
+                  <SelectItem value="partial">Partial</SelectItem>
+                  <SelectItem value="overdue">Overdue</SelectItem>
+                  <SelectItem value="paid">Paid</SelectItem>
+                </SelectContent>
+              </Select>
               {canManage && (
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-2">
                   <Button
@@ -735,19 +744,22 @@ export function FinancePage({
                 >
                   Siswa
                 </label>
-                <select
-                  id="pay-student"
-                  className={selectClass}
-                  value={studentId}
-                  onChange={(event) => void selectStudent(event.target.value)}
+                <Select
+                  value={studentId || 'none'}
+                  onValueChange={(value) => void selectStudent(value === 'none' ? '' : value)}
                 >
-                  <option value="">Pilih siswa</option>
-                  {students.map((student) => (
-                    <option key={student.id} value={student.id}>
-                      {student.full_name} · {student.class_name ?? 'tanpa kelas'}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="pay-student" aria-label="Siswa">
+                    <SelectValue placeholder="Pilih siswa" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih siswa</SelectItem>
+                    {students.map((student) => (
+                      <SelectItem key={student.id} value={student.id}>
+                        {student.full_name} · {student.class_name ?? 'tanpa kelas'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               {studentId && (
                 <Table>
@@ -846,20 +858,23 @@ export function FinancePage({
           <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <CardTitle className="text-base">Pengeluaran</CardTitle>
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-              <select
-                className={`${selectClass} w-full sm:w-auto`}
-                aria-label="Status pengeluaran"
-                value={expenseStatus}
-                onChange={(event) => setExpenseStatus(event.target.value)}
+              <Select
+                value={expenseStatus || 'all'}
+                onValueChange={(value) => setExpenseStatus(value === 'all' ? '' : value)}
               >
-                <option value="">Semua status</option>
-                <option value="draft">Draft</option>
-                <option value="submitted">Diajukan</option>
-                <option value="approved">Disetujui</option>
-                <option value="rejected">Ditolak</option>
-                <option value="paid">Dibayar</option>
-                <option value="void">Batal</option>
-              </select>
+                <SelectTrigger className="w-full sm:w-auto" aria-label="Status pengeluaran">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua status</SelectItem>
+                  <SelectItem value="draft">Draft</SelectItem>
+                  <SelectItem value="submitted">Diajukan</SelectItem>
+                  <SelectItem value="approved">Disetujui</SelectItem>
+                  <SelectItem value="rejected">Ditolak</SelectItem>
+                  <SelectItem value="paid">Dibayar</SelectItem>
+                  <SelectItem value="void">Batal</SelectItem>
+                </SelectContent>
+              </Select>
               {canRecord && (
                 <Button
                   type="button"
@@ -1146,73 +1161,99 @@ export function FinancePage({
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="grid gap-1 text-xs">
                 Komponen dana
-                <select
-                  className={selectClass}
-                  value={scheduleForm.fundComponentId}
-                  onChange={(event) =>
-                    setScheduleForm({ ...scheduleForm, fundComponentId: event.target.value })
+                <Select
+                  value={scheduleForm.fundComponentId || 'none'}
+                  onValueChange={(value) =>
+                    setScheduleForm({
+                      ...scheduleForm,
+                      fundComponentId: value === 'none' ? '' : value,
+                    })
                   }
-                  required
                 >
-                  <option value="">Pilih komponen</option>
-                  {funds.map((fund) => (
-                    <option key={fund.id} value={fund.id}>
-                      {fund.code} · {fund.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Komponen dana">
+                    <SelectValue placeholder="Pilih komponen" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih komponen</SelectItem>
+                    {funds.map((fund) => (
+                      <SelectItem key={fund.id} value={fund.id}>
+                        {fund.code} · {fund.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1 text-xs">
                 Tahun ajaran
-                <select
-                  className={selectClass}
-                  value={scheduleForm.academicYearId}
-                  onChange={(event) =>
-                    setScheduleForm({ ...scheduleForm, academicYearId: event.target.value })
+                <Select
+                  value={scheduleForm.academicYearId || 'none'}
+                  onValueChange={(value) =>
+                    setScheduleForm({
+                      ...scheduleForm,
+                      academicYearId: value === 'none' ? '' : value,
+                    })
                   }
-                  required
                 >
-                  <option value="">Pilih tahun</option>
-                  {years.map((year) => (
-                    <option key={year.id} value={year.id}>
-                      {year.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Tahun ajaran">
+                    <SelectValue placeholder="Pilih tahun" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih tahun</SelectItem>
+                    {years.map((year) => (
+                      <SelectItem key={year.id} value={year.id}>
+                        {year.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1 text-xs">
                 Semester (opsional)
-                <select
-                  className={selectClass}
-                  value={scheduleForm.termId}
-                  onChange={(event) =>
-                    setScheduleForm({ ...scheduleForm, termId: event.target.value })
+                <Select
+                  value={scheduleForm.termId || 'none'}
+                  onValueChange={(value) =>
+                    setScheduleForm({
+                      ...scheduleForm,
+                      termId: value === 'none' ? '' : value,
+                    })
                   }
                 >
-                  <option value="">—</option>
-                  {terms.map((term) => (
-                    <option key={term.id} value={term.id}>
-                      {term.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Semester (opsional)">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Tidak dipilih</SelectItem>
+                    {terms.map((term) => (
+                      <SelectItem key={term.id} value={term.id}>
+                        {term.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1 text-xs">
                 Kelas (opsional)
-                <select
-                  className={selectClass}
-                  value={scheduleForm.classId}
-                  onChange={(event) =>
-                    setScheduleForm({ ...scheduleForm, classId: event.target.value })
+                <Select
+                  value={scheduleForm.classId || 'none'}
+                  onValueChange={(value) =>
+                    setScheduleForm({
+                      ...scheduleForm,
+                      classId: value === 'none' ? '' : value,
+                    })
                   }
                 >
-                  <option value="">Semua tingkat</option>
-                  {classes.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Kelas (opsional)">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Semua tingkat</SelectItem>
+                    {classes.map((option) => (
+                      <SelectItem key={option.id} value={option.id}>
+                        {option.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1 text-xs">
                 Nominal
@@ -1241,26 +1282,33 @@ export function FinancePage({
               </label>
               <label className="grid gap-1 text-xs">
                 Pola
-                <select
-                  className={selectClass}
+                <Select
                   value={scheduleForm.recurrence}
-                  onChange={(event) =>
+                  onValueChange={(value) =>
                     setScheduleForm({
                       ...scheduleForm,
-                      recurrence: event.target.value as 'monthly' | 'once',
+                      recurrence: value as 'monthly' | 'once',
                     })
                   }
                 >
-                  <option value="monthly">Bulanan</option>
-                  <option value="once">Sekali per semester</option>
-                </select>
+                  <SelectTrigger aria-label="Pola">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="monthly">Bulanan</SelectItem>
+                    <SelectItem value="once">Sekali per semester</SelectItem>
+                  </SelectContent>
+                </Select>
               </label>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setScheduleOpen(false)}>
                 Tutup
               </Button>
-              <Button type="submit" disabled={busy}>
+              <Button
+                type="submit"
+                disabled={busy || !scheduleForm.fundComponentId || !scheduleForm.academicYearId}
+              >
                 Simpan skema
               </Button>
             </DialogFooter>
@@ -1294,21 +1342,28 @@ export function FinancePage({
             </DialogHeader>
             <label className="grid gap-1 text-xs">
               Skema
-              <select
-                className={selectClass}
-                value={generateForm.scheduleId}
-                onChange={(event) =>
-                  setGenerateForm({ ...generateForm, scheduleId: event.target.value })
+              <Select
+                value={generateForm.scheduleId || 'none'}
+                onValueChange={(value) =>
+                  setGenerateForm({
+                    ...generateForm,
+                    scheduleId: value === 'none' ? '' : value,
+                  })
                 }
-                required
               >
-                <option value="">Pilih skema</option>
-                {schedules.map((schedule) => (
-                  <option key={schedule.id} value={schedule.id}>
-                    {schedule.fund_code} · {schedule.grade_level ?? schedule.class_name ?? 'semua'}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Skema">
+                  <SelectValue placeholder="Pilih skema" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih skema</SelectItem>
+                  {schedules.map((schedule) => (
+                    <SelectItem key={schedule.id} value={schedule.id}>
+                      {schedule.fund_code} ·{' '}
+                      {schedule.grade_level ?? schedule.class_name ?? 'semua'}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="grid gap-1 text-xs">
               Periode
@@ -1335,7 +1390,7 @@ export function FinancePage({
               <Button type="button" variant="outline" onClick={() => setGenerateOpen(false)}>
                 Batal
               </Button>
-              <Button type="submit" disabled={busy}>
+              <Button type="submit" disabled={busy || !generateForm.scheduleId}>
                 Generate
               </Button>
             </DialogFooter>
@@ -1366,38 +1421,50 @@ export function FinancePage({
             </label>
             <label className="grid gap-1 text-xs">
               Metode
-              <select
-                className={selectClass}
+              <Select
                 value={payForm.method}
-                onChange={(event) =>
+                onValueChange={(value) =>
                   setPayForm({
                     ...payForm,
-                    method: event.target.value as 'cash' | 'transfer' | 'other',
+                    method: value as 'cash' | 'transfer' | 'other',
                   })
                 }
               >
-                <option value="cash">Tunai</option>
-                <option value="transfer">Transfer</option>
-                <option value="other">Lain</option>
-              </select>
+                <SelectTrigger aria-label="Metode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Tunai</SelectItem>
+                  <SelectItem value="transfer">Transfer</SelectItem>
+                  <SelectItem value="other">Lain</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <label className="grid gap-1 text-xs">
               Akun kas/bank
-              <select
-                className={selectClass}
-                value={payForm.cashAccountId}
-                onChange={(event) => setPayForm({ ...payForm, cashAccountId: event.target.value })}
-                required
+              <Select
+                value={payForm.cashAccountId || 'none'}
+                onValueChange={(value) =>
+                  setPayForm({
+                    ...payForm,
+                    cashAccountId: value === 'none' ? '' : value,
+                  })
+                }
               >
-                <option value="">Pilih akun</option>
-                {accounts
-                  .filter((account) => account.is_cash)
-                  .map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.code} · {account.name}
-                    </option>
-                  ))}
-              </select>
+                <SelectTrigger aria-label="Akun kas/bank">
+                  <SelectValue placeholder="Pilih akun" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih akun</SelectItem>
+                  {accounts
+                    .filter((account) => account.is_cash)
+                    .map((account) => (
+                      <SelectItem key={account.id} value={account.id}>
+                        {account.code} · {account.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </label>
             <Input
               placeholder="Catatan (opsional)"
@@ -1425,21 +1492,27 @@ export function FinancePage({
             </DialogHeader>
             <label className="grid gap-1 text-xs">
               Komponen dana
-              <select
-                className={selectClass}
-                value={expenseForm.fundComponentId}
-                onChange={(event) =>
-                  setExpenseForm({ ...expenseForm, fundComponentId: event.target.value })
+              <Select
+                value={expenseForm.fundComponentId || 'none'}
+                onValueChange={(value) =>
+                  setExpenseForm({
+                    ...expenseForm,
+                    fundComponentId: value === 'none' ? '' : value,
+                  })
                 }
-                required
               >
-                <option value="">Pilih komponen</option>
-                {funds.map((fund) => (
-                  <option key={fund.id} value={fund.id}>
-                    {fund.code} · {fund.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Komponen dana">
+                  <SelectValue placeholder="Pilih komponen" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih komponen</SelectItem>
+                  {funds.map((fund) => (
+                    <SelectItem key={fund.id} value={fund.id}>
+                      {fund.code} · {fund.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="grid gap-1 text-xs">
               Judul
@@ -1452,21 +1525,25 @@ export function FinancePage({
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="grid gap-1 text-xs">
                 Kategori
-                <select
-                  className={selectClass}
+                <Select
                   value={expenseForm.category}
-                  onChange={(event) =>
+                  onValueChange={(value) =>
                     setExpenseForm({
                       ...expenseForm,
-                      category: event.target.value as typeof expenseForm.category,
+                      category: value as typeof expenseForm.category,
                     })
                   }
                 >
-                  <option value="operasional">Operasional</option>
-                  <option value="kegiatan">Kegiatan</option>
-                  <option value="konsumsi">Konsumsi</option>
-                  <option value="lain">Lain</option>
-                </select>
+                  <SelectTrigger aria-label="Kategori">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="operasional">Operasional</SelectItem>
+                    <SelectItem value="kegiatan">Kegiatan</SelectItem>
+                    <SelectItem value="konsumsi">Konsumsi</SelectItem>
+                    <SelectItem value="lain">Lain</SelectItem>
+                  </SelectContent>
+                </Select>
               </label>
               <label className="grid gap-1 text-xs">
                 Tanggal
@@ -1522,21 +1599,24 @@ export function FinancePage({
             </DialogHeader>
             <label className="grid gap-1 text-xs">
               Akun kas/bank
-              <select
-                className={selectClass}
-                value={expensePayAccount}
-                onChange={(event) => setExpensePayAccount(event.target.value)}
-                required
+              <Select
+                value={expensePayAccount || 'none'}
+                onValueChange={(value) => setExpensePayAccount(value === 'none' ? '' : value)}
               >
-                <option value="">Pilih akun</option>
-                {accounts
-                  .filter((account) => account.is_cash)
-                  .map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.code} · {account.name}
-                    </option>
-                  ))}
-              </select>
+                <SelectTrigger aria-label="Akun kas/bank">
+                  <SelectValue placeholder="Pilih akun" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih akun</SelectItem>
+                  {accounts
+                    .filter((account) => account.is_cash)
+                    .map((account) => (
+                      <SelectItem key={account.id} value={account.id}>
+                        {account.code} · {account.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </label>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setExpensePay(null)}>
