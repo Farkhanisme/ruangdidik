@@ -6,11 +6,14 @@ import {
   Ban,
   CircleCheck,
   CircleDashed,
+  CircleDollarSign,
   CircleDot,
   CircleX,
   Clock,
   FileText,
   HandCoins,
+  Lock,
+  LockOpen,
   Plus,
   Receipt,
   RefreshCw,
@@ -49,9 +52,11 @@ import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge } from './components/common/status-badge.js';
 import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import {
+  adjustFinanceCash,
   ApiError,
   approveFinanceExpense,
   approveFinanceLoan,
+  closeFinancePeriod,
   createFinanceExpense,
   createFinanceLoan,
   createInvoiceSchedule,
@@ -65,16 +70,19 @@ import {
   listAcademicYears,
   listClasses,
   listFinanceAccounts,
+  listFinanceCashBalances,
   listFinanceExpenses,
   listFinanceInvoices,
   listFinanceLoans,
   listFinancePayments,
+  listFinancePeriods,
   listFundComponents,
   listInvoiceSchedules,
   listStudents,
   listTerms,
   payFinanceExpense,
   recordFinancePayment,
+  reopenFinancePeriod,
   rejectFinanceExpense,
   repayFinanceLoan,
   setupFinance,
@@ -82,12 +90,14 @@ import {
   updateFinanceSettings,
   voidFinanceExpense,
   type AcademicYear,
+  type CashBalanceRow,
   type CashBook,
   type ClassOption,
   type FinanceAccount,
   type FinanceExpense,
   type FinanceLoan,
   type FinancePaymentRow,
+  type FinancePeriod,
   type FinanceSettings,
   type FinanceSummary,
   type FundComponent,
@@ -140,18 +150,20 @@ const monthRange = (month: string): [string, string] => {
   return [`${month}-01`, `${month}-${String(last).padStart(2, '0')}`];
 };
 
-type Tab = 'summary' | 'invoices' | 'payments' | 'expenses' | 'loans' | 'reports';
+type Tab = 'summary' | 'invoices' | 'payments' | 'expenses' | 'loans' | 'closing' | 'reports';
 
 export function FinancePage({
   canManage,
   canRecord,
   canApprove,
   canReport,
+  canClosePeriod,
 }: {
   canManage: boolean;
   canRecord: boolean;
   canApprove: boolean;
   canReport: boolean;
+  canClosePeriod: boolean;
 }) {
   const [tab, setTab] = useState<Tab>('summary');
   const [error, setError] = useState('');
@@ -213,6 +225,19 @@ export function FinancePage({
     dueDate: addDays(30),
     purpose: '',
   });
+  const [periods, setPeriods] = useState<FinancePeriod[]>([]);
+  const [periodsLoading, setPeriodsLoading] = useState(false);
+  const [cashBalances, setCashBalances] = useState<CashBalanceRow[]>([]);
+  const [periodClose, setPeriodClose] = useState<FinancePeriod | null>(null);
+  const [periodReopen, setPeriodReopen] = useState<FinancePeriod | null>(null);
+  const [periodReason, setPeriodReason] = useState('');
+  const [cashOpen, setCashOpen] = useState(false);
+  const [cashForm, setCashForm] = useState({
+    cashAccountId: '',
+    fundComponentId: '',
+    actualBalance: '',
+    reason: '',
+  });
   const [busy, setBusy] = useState(false);
 
   const [scheduleForm, setScheduleForm] = useState({
@@ -258,6 +283,23 @@ export function FinancePage({
       setError(errorText(err));
     } finally {
       setLoansLoading(false);
+    }
+  }, []);
+
+  const loadClosing = useCallback(async () => {
+    setPeriodsLoading(true);
+    setError('');
+    try {
+      const [periodRows, cashRows] = await Promise.all([
+        listFinancePeriods(),
+        listFinanceCashBalances(),
+      ]);
+      setPeriods(periodRows);
+      setCashBalances(cashRows);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setPeriodsLoading(false);
     }
   }, []);
 
@@ -328,6 +370,7 @@ export function FinancePage({
   useEffect(() => {
     if (tab === 'expenses') void loadExpenses();
     if (tab === 'loans') void loadLoans();
+    if (tab === 'closing') void loadClosing();
     if (tab === 'invoices') void loadInvoices();
     if (tab === 'payments')
       void listFinancePayments({})
@@ -343,7 +386,7 @@ export function FinancePage({
         })
         .catch((err: unknown) => setError(errorText(err)));
     }
-  }, [tab, month, canReport, loadInvoices, loadExpenses, loadLoans]);
+  }, [tab, month, canReport, loadInvoices, loadExpenses, loadLoans, loadClosing]);
 
   const runSetup = async () => {
     setBusy(true);
@@ -554,6 +597,99 @@ export function FinancePage({
     }
   };
 
+  const openPeriodClose = (period: FinancePeriod) => {
+    setPeriodClose(period);
+    setPeriodReason('');
+    setError('');
+  };
+
+  const openPeriodReopen = (period: FinancePeriod) => {
+    setPeriodReopen(period);
+    setPeriodReason('');
+    setError('');
+  };
+
+  const submitPeriodClose = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!periodClose) return;
+    setBusy(true);
+    setError('');
+    try {
+      await closeFinancePeriod(periodClose.id, periodReason.trim());
+      toast.success('Periode ditutup');
+      setPeriodClose(null);
+      setPeriodReason('');
+      await loadClosing();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitPeriodReopen = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!periodReopen) return;
+    setBusy(true);
+    setError('');
+    try {
+      await reopenFinancePeriod(periodReopen.id, periodReason.trim());
+      toast.success('Periode dibuka kembali');
+      setPeriodReopen(null);
+      setPeriodReason('');
+      await loadClosing();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openCashDialog = () => {
+    setCashForm({
+      cashAccountId: cashBalances[0]?.id ?? '',
+      fundComponentId: '',
+      actualBalance: '',
+      reason: '',
+    });
+    setError('');
+    setCashOpen(true);
+  };
+
+  const submitCashAdjust = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const actualBalance = Number(cashForm.actualBalance);
+    if (!Number.isInteger(actualBalance) || actualBalance < 0) {
+      setError('Saldo fisik harus berupa rupiah bulat tidak negatif.');
+      return;
+    }
+    if (!cashForm.cashAccountId || !cashForm.fundComponentId || !cashForm.reason.trim()) {
+      setError('Akun kas, komponen dana, dan alasan wajib diisi.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const result = await adjustFinanceCash({
+        cashAccountId: cashForm.cashAccountId,
+        fundComponentId: cashForm.fundComponentId,
+        actualBalance,
+        reason: cashForm.reason.trim(),
+      });
+      toast.success(
+        `Penyesuaian kas dicatat (${result.difference > 0 ? 'lebih' : 'kurang'} ${rupiah(
+          Math.abs(result.difference),
+        )})`,
+      );
+      setCashOpen(false);
+      await Promise.all([loadClosing(), loadBase()]);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submitSchedule = async (event: React.FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -700,6 +836,7 @@ export function FinancePage({
             ['payments', 'Pembayaran'],
             ...(canRecord || canApprove ? ([['expenses', 'Pengeluaran']] as [Tab, string][]) : []),
             ['loans', 'Pinjaman'],
+            ['closing', 'Tutup Buku'],
             ['reports', 'Laporan'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -1372,6 +1509,176 @@ export function FinancePage({
             </Table>
           </CardContent>
         </Card>
+      )}
+
+      {tab === 'closing' && (
+        <div className="grid gap-4">
+          <Card>
+            <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <CircleDollarSign className="size-4" /> Saldo kas dan bank
+              </CardTitle>
+              {canManage && (
+                <Button
+                  type="button"
+                  className="w-full sm:w-auto"
+                  onClick={openCashDialog}
+                >
+                  <Plus /> Penyesuaian kas
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Kode</TableHead>
+                    <TableHead>Akun</TableHead>
+                    <TableHead className="text-right">Saldo sistem</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {periodsLoading && (
+                    <TableLoadingRows columns={3} label="Memuat saldo kas…" />
+                  )}
+                  {!periodsLoading &&
+                    cashBalances.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell className="font-medium">{row.code}</TableCell>
+                        <TableCell>{row.name}</TableCell>
+                        <TableCell className="text-right">{rupiah(row.balance)}</TableCell>
+                      </TableRow>
+                    ))}
+                  {!periodsLoading && cashBalances.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={3}>
+                        <EmptyState
+                          icon={CircleDollarSign}
+                          title="Belum ada akun kas"
+                          description="Siapkan keuangan untuk membuat akun kas standar."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Lock className="size-4" /> Periode fiskal
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Periode</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Keterangan</TableHead>
+                    <TableHead className="text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {periodsLoading && (
+                    <TableLoadingRows columns={4} label="Memuat periode fiskal…" />
+                  )}
+                  {!periodsLoading &&
+                    periods.map((period) => (
+                      <TableRow key={period.id}>
+                        <TableCell className="text-xs">
+                          {String(period.period_start).slice(0, 10)} s.d.{' '}
+                          {String(period.period_end).slice(0, 10)}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge
+                            tone={period.status === 'open' ? 'success' : 'neutral'}
+                            icon={period.status === 'open' ? CircleCheck : Lock}
+                          >
+                            {period.status === 'open' ? 'open' : 'closed'}
+                          </StatusBadge>
+                        </TableCell>
+                        <TableCell>
+                          {period.status === 'closed' ? (
+                            <div className="grid max-w-[320px] gap-0.5 text-xs">
+                              <span>
+                                Ditutup {period.closed_by_name ?? 'sistem'}
+                                {period.closed_at
+                                  ? ` · ${String(period.closed_at).slice(0, 10)}`
+                                  : ''}
+                              </span>
+                              {period.close_reason && (
+                                <span className="text-muted-foreground">
+                                  {period.close_reason}
+                                </span>
+                              )}
+                            </div>
+                          ) : period.reopened_at ? (
+                            <div className="grid max-w-[320px] gap-0.5 text-xs">
+                              <span>
+                                Dibuka kembali {period.reopened_by_name ?? 'sistem'}
+                                {period.reopened_at
+                                  ? ` · ${String(period.reopened_at).slice(0, 10)}`
+                                  : ''}
+                              </span>
+                              {period.reopen_reason && (
+                                <span className="text-muted-foreground">
+                                  {period.reopen_reason}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">
+                              Belum ditutup
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex justify-end">
+                            {period.status === 'open' && canClosePeriod && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() => openPeriodClose(period)}
+                              >
+                                <Lock /> Tutup buku
+                              </Button>
+                            )}
+                            {period.status === 'closed' && canClosePeriod && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() => openPeriodReopen(period)}
+                              >
+                                <LockOpen /> Buka kembali
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  {!periodsLoading && periods.length === 0 && (
+                    <TableRow>
+                      <TableCell colSpan={4}>
+                        <EmptyState
+                          icon={Lock}
+                          title="Belum ada periode fiskal"
+                          description="Siapkan keuangan untuk membuat periode bulan berjalan."
+                        />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       {tab === 'reports' && canReport && (
@@ -2184,6 +2491,183 @@ export function FinancePage({
               </Button>
               <Button type="submit" disabled={busy || !loanAmount}>
                 Bayar
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(periodClose)}
+        onOpenChange={(open) => !open && setPeriodClose(null)}
+      >
+        <DialogContent>
+          <form onSubmit={submitPeriodClose} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Tutup buku periode?</DialogTitle>
+              <DialogDescription>
+                {periodClose
+                  ? `${String(periodClose.period_start).slice(0, 10)} s.d. ${String(
+                      periodClose.period_end,
+                    ).slice(0, 10)}. Posting baru ke periode ini akan ditolak.`
+                  : ''}
+              </DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Alasan penutupan
+              <Input
+                value={periodReason}
+                maxLength={500}
+                onChange={(event) => setPeriodReason(event.target.value)}
+                required
+              />
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setPeriodClose(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy || !periodReason.trim()}>
+                Tutup buku
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(periodReopen)}
+        onOpenChange={(open) => !open && setPeriodReopen(null)}
+      >
+        <DialogContent>
+          <form onSubmit={submitPeriodReopen} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Buka kembali periode?</DialogTitle>
+              <DialogDescription>
+                Hanya untuk koreksi. Alasan buka kembali tercatat di audit.
+              </DialogDescription>
+            </DialogHeader>
+            <label className="grid gap-1 text-xs">
+              Alasan buka kembali
+              <Input
+                value={periodReason}
+                maxLength={500}
+                onChange={(event) => setPeriodReason(event.target.value)}
+                required
+              />
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setPeriodReopen(null)}>
+                Batal
+              </Button>
+              <Button type="submit" disabled={busy || !periodReason.trim()}>
+                Buka kembali
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={cashOpen} onOpenChange={setCashOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto">
+          <form onSubmit={submitCashAdjust} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Penyesuaian kas</DialogTitle>
+              <DialogDescription>
+                Masukkan saldo fisik hasil hitung. Selisih terhadap saldo sistem dicatat sebagai
+                jurnal penyesuaian.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1 text-xs">
+                Akun kas/bank
+                <Select
+                  value={cashForm.cashAccountId || 'none'}
+                  onValueChange={(value) =>
+                    setCashForm({
+                      ...cashForm,
+                      cashAccountId: value === 'none' ? '' : value,
+                    })
+                  }
+                >
+                  <SelectTrigger aria-label="Akun kas atau bank">
+                    <SelectValue placeholder="Pilih akun kas" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih akun kas</SelectItem>
+                    {cashBalances.map((row) => (
+                      <SelectItem key={row.id} value={row.id}>
+                        {row.code} · {row.name} ({rupiah(row.balance)})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Komponen dana
+                <Select
+                  value={cashForm.fundComponentId || 'none'}
+                  onValueChange={(value) =>
+                    setCashForm({
+                      ...cashForm,
+                      fundComponentId: value === 'none' ? '' : value,
+                    })
+                  }
+                >
+                  <SelectTrigger aria-label="Komponen dana">
+                    <SelectValue placeholder="Pilih komponen dana" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Pilih komponen dana</SelectItem>
+                    {funds
+                      .filter((fund) => fund.is_active)
+                      .map((fund) => (
+                        <SelectItem key={fund.id} value={fund.id}>
+                          {fund.code} · {fund.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <label className="grid gap-1 text-xs">
+                Saldo fisik (Rp)
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={cashForm.actualBalance}
+                  onChange={(event) =>
+                    setCashForm({ ...cashForm, actualBalance: event.target.value })
+                  }
+                  required
+                />
+              </label>
+            </div>
+            <label className="grid gap-1 text-xs">
+              Alasan
+              <Textarea
+                maxLength={500}
+                value={cashForm.reason}
+                onChange={(event) =>
+                  setCashForm({ ...cashForm, reason: event.target.value })
+                }
+                required
+              />
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCashOpen(false)}>
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  busy ||
+                  !cashForm.cashAccountId ||
+                  !cashForm.fundComponentId ||
+                  cashForm.actualBalance === '' ||
+                  !cashForm.reason.trim()
+                }
+              >
+                Simpan penyesuaian
               </Button>
             </DialogFooter>
           </form>

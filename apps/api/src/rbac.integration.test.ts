@@ -91,7 +91,7 @@ describe('can()', () => {
   it('membaca permission dari role dan menolak peran tanpa izin', async () => {
     expect(await fresh({ schoolId, userId: adminId }, 'user.create')).toBe(true);
     expect(await fresh({ schoolId, userId: teacherId }, 'user.create')).toBe(false);
-    expect(await fresh({ schoolId, userId: adminId }, 'finance.period.close')).toBe(false);
+    expect(await fresh({ schoolId, userId: adminId }, 'finance.expense.approve')).toBe(false);
   });
 
   it('menghormati assignment grant dan deny, serta masa berlaku', async () => {

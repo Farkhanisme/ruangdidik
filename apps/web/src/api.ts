@@ -974,3 +974,63 @@ export const repayFinanceLoan = (id: string, amount: number) =>
       body: JSON.stringify({ amount }),
     },
   );
+
+export interface FinancePeriod {
+  id: string;
+  period_start: string;
+  period_end: string;
+  status: 'open' | 'closed';
+  closed_at: string | null;
+  close_reason: string | null;
+  reopened_at: string | null;
+  reopen_reason: string | null;
+  closed_by_name: string | null;
+  reopened_by_name: string | null;
+}
+
+export const listFinancePeriods = () => call<FinancePeriod[]>('/v1/finance/periods');
+
+export const closeFinancePeriod = (id: string, reason: string) =>
+  call<{ id: string; status: string; closedAt: string; reason: string }>(
+    `/v1/finance/periods/${id}/close`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    },
+  );
+
+export const reopenFinancePeriod = (id: string, reason: string) =>
+  call<{ id: string; status: string; reopenedAt: string; reason: string }>(
+    `/v1/finance/periods/${id}/reopen`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    },
+  );
+
+export interface CashBalanceRow {
+  id: string;
+  code: string;
+  name: string;
+  balance: string;
+}
+
+export const listFinanceCashBalances = () => call<CashBalanceRow[]>('/v1/finance/cash-balances');
+
+export const adjustFinanceCash = (input: {
+  cashAccountId: string;
+  fundComponentId: string;
+  actualBalance: number;
+  reason: string;
+}) =>
+  call<{
+    journalEntryId: string;
+    entryDate: string;
+    periodKey: string;
+    bookBalance: number;
+    actualBalance: number;
+    difference: number;
+  }>('/v1/finance/cash-adjustments', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });

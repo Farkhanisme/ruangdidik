@@ -760,8 +760,13 @@ export function registerFinanceRoutes(app: FastifyInstance, deps: FinanceDeps): 
     await authorize(deps.can, request, 'finance.read');
     const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const { rows } = await client.query(
-        `select id, period_start, period_end, status, closed_at
-           from fiscal_periods order by period_start desc`,
+        `select p.id, p.period_start, p.period_end, p.status, p.closed_at,
+                p.close_reason, p.reopened_at, p.reopen_reason,
+                cu.full_name as closed_by_name, ru.full_name as reopened_by_name
+           from fiscal_periods p
+           left join users cu on cu.id = p.closed_by
+           left join users ru on ru.id = p.reopened_by
+          order by p.period_start desc`,
       );
       return rows;
     });
