@@ -140,7 +140,7 @@ export function AppShell({
           >
             <div
               className={cn(
-                'flex h-16 shrink-0 items-center gap-3 border-b border-sidebar-line px-4',
+                'flex h-14 shrink-0 items-center gap-3 border-b border-sidebar-line px-4',
                 collapsed && 'justify-center px-2',
               )}
             >
@@ -208,7 +208,7 @@ export function AppShell({
                 menuRef.current?.focus();
               }}
             >
-              <SheetHeader className="h-16 flex-row items-center gap-3 border-b border-sidebar-line px-5 py-0">
+              <SheetHeader className="h-14 flex-row items-center gap-3 border-b border-sidebar-line px-5 py-0">
                 <img
                   src="/logo-ruang-didik-v4.svg"
                   alt=""
