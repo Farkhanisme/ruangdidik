@@ -456,16 +456,11 @@ class AppTheme {
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
       ),
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor: p.text,
-        contentTextStyle: TextStyle(
-          color: p.surface,
-          fontFamily: fontFamily,
-          fontSize: 14,
-          height: 1.4,
-        ),
+      snackBarTheme: const SnackBarThemeData(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
         behavior: SnackBarBehavior.floating,
-        shape: rounded10,
+        shape: RoundedRectangleBorder(),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: p.surface2,

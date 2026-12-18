@@ -9,6 +9,7 @@ import '../storage/media_cache.dart';
 import '../exams/submission.dart';
 import '../storage/local_db.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_ui.dart';
 import 'change_password_screen.dart';
 import 'exam_list_screen.dart';
@@ -55,10 +56,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (active == null || _submittingPending) return;
     final token = active.token;
     if (token == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Buka ujian untuk melanjutkan sebelum mengirim.'),
-        ),
+      AppToast.show(
+        context,
+        'Buka ujian untuk melanjutkan sebelum mengirim.',
+        tone: AppToastTone.warning,
       );
       return;
     }
@@ -75,20 +76,17 @@ class _HomeScreenState extends State<HomeScreen> {
       await localDb.clearExam(active.examId);
       if (!mounted) return;
       setState(() => _active = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result.released
-                ? 'Jawaban terkirim. Skor ${result.score.toStringAsFixed(2)} '
-                      '(${result.correctCount}/${result.totalCount})'
-                : 'Jawaban terkirim. Hasil menunggu rilis.',
-          ),
-        ),
+      AppToast.show(
+        context,
+        result.released
+            ? 'Jawaban terkirim. Skor ${result.score.toStringAsFixed(2)} '
+                  '(${result.correctCount}/${result.totalCount})'
+            : 'Jawaban terkirim. Hasil menunggu rilis.',
+        tone: AppToastTone.success,
       );
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        AppToast.show(context, error.message, tone: AppToastTone.danger);
       }
     } finally {
       if (mounted) setState(() => _submittingPending = false);

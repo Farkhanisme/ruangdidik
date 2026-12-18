@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../exams/clock.dart';
 import 'models.dart';
 import 'participant_models.dart';
 
@@ -128,7 +129,9 @@ class ApiClient {
     return _decode(await _authorized(method, path, body));
   }
 
-  Future<List<dynamic>> _requestList(String path) async {
+  Future<({List<dynamic> rows, Map<String, dynamic> meta})> _requestList(
+    String path,
+  ) async {
     final res = await _authorized('GET', path, null);
     final body = res.body.isEmpty
         ? <String, dynamic>{}
@@ -141,15 +144,29 @@ class ApiClient {
         res.statusCode,
       );
     }
-    return body['data'] as List<dynamic>? ?? const [];
+    return (
+      rows: body['data'] as List<dynamic>? ?? const [],
+      meta: body['meta'] as Map<String, dynamic>? ?? const {},
+    );
   }
 
-  Future<List<ParticipantExam>> participantExams() async {
-    final rows = await _requestList('/api/v1/participant/exams');
-    return rows
-        .cast<Map<String, dynamic>>()
-        .map(ParticipantExam.fromJson)
-        .toList(growable: false);
+  Future<({List<ParticipantExam> exams, Duration clockOffset})>
+  participantExams() async {
+    final sentAt = DateTime.now().toUtc();
+    final page = await _requestList('/api/v1/participant/exams');
+    final receivedAt = DateTime.now().toUtc();
+    final serverNow = DateTime.parse(page.meta['serverNow'] as String).toUtc();
+    return (
+      exams: page.rows
+          .cast<Map<String, dynamic>>()
+          .map(ParticipantExam.fromJson)
+          .toList(growable: false),
+      clockOffset: serverClockOffset(
+        serverNow: serverNow,
+        sentAt: sentAt,
+        receivedAt: receivedAt,
+      ),
+    );
   }
 
   Future<DownloadedPackage> downloadPackage(String examId) async {

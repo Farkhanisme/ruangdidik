@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_text_field.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_ui.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
@@ -51,8 +52,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         newPassword: _next.text,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Password diperbarui')));
+      AppToast.show(context, 'Password diperbarui', tone: AppToastTone.success);
       widget.onChanged();
     } on ApiException catch (error) {
       setState(() => _error = error.toString());

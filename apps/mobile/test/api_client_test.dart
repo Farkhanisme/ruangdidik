@@ -14,7 +14,10 @@ void main() {
         final path = request.url.path;
         paths.add(path);
         final data = switch (path) {
-          _ when path.endsWith('/exams') => {'data': []},
+          _ when path.endsWith('/exams') => {
+            'data': [],
+            'meta': {'serverNow': '2026-12-15T00:00:00.000Z'},
+          },
           _ when path.endsWith('/package') => {
             'data': {
               'raw': '{}',
@@ -51,6 +54,30 @@ void main() {
       '/api/v1/participant/exams/e1/submit',
       '/api/v1/participant/exams/e1/session',
     ]);
+  });
+
+  test('daftar ujian mengambil offset jam dari meta.serverNow', () async {
+    const serverNow = '2030-01-01T00:00:00.000Z';
+    final api = ApiClient(
+      baseUrl: 'https://sekolah.test',
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'data': [],
+            'meta': {'serverNow': serverNow},
+          }),
+          200,
+        ),
+      ),
+    );
+
+    final page = await api.participantExams();
+    final estimatedServerNow = DateTime.now().toUtc().add(page.clockOffset);
+
+    expect(
+      estimatedServerNow.difference(DateTime.parse(serverNow)).abs(),
+      lessThan(const Duration(seconds: 2)),
+    );
   });
 
   test('POST tanpa body tidak mengirim content-type JSON', () async {

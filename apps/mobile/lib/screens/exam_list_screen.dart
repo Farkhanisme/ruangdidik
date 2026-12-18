@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -8,6 +10,7 @@ import '../session/session_store.dart';
 import '../storage/exam_store.dart';
 import '../storage/media_cache.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_ui.dart';
 import 'exam_session_screen.dart';
 
@@ -35,6 +38,8 @@ class _ExamListScreenState extends State<ExamListScreen> {
   final Set<String> _starting = {};
   final Set<String> _ready = {};
   String? _error;
+  Duration _clockOffset = Duration.zero;
+  Timer? _startTimer;
 
   @override
   void initState() {
@@ -42,21 +47,58 @@ class _ExamListScreenState extends State<ExamListScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _startTimer?.cancel();
+    super.dispose();
+  }
+
+  DateTime _serverNow() => serverNowAt(DateTime.now(), _clockOffset);
+
+  bool _notStarted(ParticipantExam exam) =>
+      _serverNow().isBefore(DateTime.parse(exam.scheduledStartAt).toUtc());
+
+  void _scheduleNextStart() {
+    _startTimer?.cancel();
+    final exams = _exams;
+    if (exams == null) return;
+    final now = _serverNow();
+    DateTime? next;
+    for (final exam in exams) {
+      final start = DateTime.parse(exam.scheduledStartAt).toUtc();
+      if (start.isAfter(now) && (next == null || start.isBefore(next))) {
+        next = start;
+      }
+    }
+    if (next == null) return;
+    _startTimer = Timer(
+      next.difference(now) + const Duration(milliseconds: 100),
+      () {
+        if (!mounted) return;
+        setState(() {});
+        _scheduleNextStart();
+      },
+    );
+  }
+
   Future<void> _load() async {
     try {
-      final exams = await widget.api.participantExams();
+      final page = await widget.api.participantExams();
+      final exams = page.exams;
       final ready = <String>{};
       for (final exam in exams) {
         if (await widget.store.isReady(exam.examId)) ready.add(exam.examId);
       }
       if (!mounted) return;
       setState(() {
+        _clockOffset = page.clockOffset;
         _exams = exams;
         _ready
           ..clear()
           ..addAll(ready);
         _error = null;
       });
+      _scheduleNextStart();
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.toString());
     } catch (_) {
@@ -81,25 +123,21 @@ class _ExamListScreenState extends State<ExamListScreen> {
       );
       if (!mounted) return;
       setState(() => _ready.add(exam.examId));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            failed == 0
-                ? '${exam.title} siap offline (versi ${package.version})'
-                : '${exam.title} tersimpan, tetapi $failed gambar gagal diunduh. '
-                      'Buka lagi saat jaringan stabil.',
-          ),
-        ),
+      AppToast.show(
+        context,
+        failed == 0
+            ? '${exam.title} siap offline (versi ${package.version})'
+            : '${exam.title} tersimpan, tetapi $failed gambar gagal diunduh. '
+                  'Buka lagi saat jaringan stabil.',
+        tone: failed == 0 ? AppToastTone.success : AppToastTone.warning,
       );
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        AppToast.show(context, error.toString(), tone: AppToastTone.danger);
       }
     } on PackageIntegrityException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        AppToast.show(context, error.toString(), tone: AppToastTone.danger);
       }
     } finally {
       if (mounted) setState(() => _downloading.remove(exam.examId));
@@ -142,8 +180,7 @@ class _ExamListScreenState extends State<ExamListScreen> {
       );
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        AppToast.show(context, error.toString(), tone: AppToastTone.danger);
       }
     } finally {
       if (mounted) setState(() => _starting.remove(exam.examId));
@@ -265,6 +302,7 @@ class _ExamListScreenState extends State<ExamListScreen> {
     final ready = _ready.contains(exam.examId);
     final downloading = _downloading.contains(exam.examId);
     final starting = _starting.contains(exam.examId);
+    final notStarted = _notStarted(exam);
     final canDownload = exam.canDownload && !downloading;
 
     Widget metaRow(IconData icon, String label) {
@@ -291,9 +329,18 @@ class _ExamListScreenState extends State<ExamListScreen> {
     }
 
     final startButton = FilledButton.icon(
-      onPressed: ready && !starting ? () => _start(exam) : null,
-      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-      label: Text(starting ? 'Memulai…' : 'Mulai'),
+      onPressed: ready && !starting && !notStarted ? () => _start(exam) : null,
+      icon: Icon(
+        notStarted ? Icons.schedule_rounded : Icons.play_arrow_rounded,
+        size: 18,
+      ),
+      label: Text(
+        notStarted
+            ? 'Belum dimulai'
+            : starting
+            ? 'Memulai…'
+            : 'Mulai',
+      ),
     );
     final downloadButton = FilledButton.icon(
       onPressed: canDownload ? () => _download(exam) : null,
@@ -313,8 +360,11 @@ class _ExamListScreenState extends State<ExamListScreen> {
     );
     final disabledStartButton = OutlinedButton.icon(
       onPressed: null,
-      icon: const Icon(Icons.play_arrow_rounded, size: 18),
-      label: const Text('Mulai'),
+      icon: Icon(
+        notStarted ? Icons.schedule_rounded : Icons.play_arrow_rounded,
+        size: 18,
+      ),
+      label: Text(notStarted ? 'Belum dimulai' : 'Mulai'),
     );
 
     return AppSectionCard(

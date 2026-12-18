@@ -8,6 +8,7 @@ import '../api/api_client.dart';
 import '../api/participant_models.dart';
 import '../exams/clock.dart';
 import '../exams/package_model.dart';
+import '../exams/question_map.dart';
 import '../exams/shuffle.dart';
 import '../storage/exam_store.dart';
 import '../session/active_session.dart';
@@ -17,7 +18,9 @@ import '../storage/media_cache.dart';
 import '../exams/submission.dart';
 import '../exams/uuid.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_toast.dart';
 import '../widgets/app_ui.dart';
+import '../widgets/question_map_sheet.dart';
 
 class ExamSessionScreen extends StatefulWidget {
   const ExamSessionScreen({
@@ -231,10 +234,10 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
         ).encode(),
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Belum terkirim: ${error.message}. Coba lagi nanti.'),
-          ),
+        AppToast.show(
+          context,
+          'Belum terkirim: ${error.message}. Coba lagi nanti.',
+          tone: AppToastTone.warning,
         );
       }
     } finally {
@@ -351,58 +354,28 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
   }
 
   void _openNavigator() {
+    final statuses = buildQuestionMapStatuses(
+      [for (final question in _questions) question.id],
+      optionOf: _optionOf,
+      flaggedOf: _flaggedOf,
+    );
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Nomor soal', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: List.generate(_questions.length, (position) {
-                final question = _questions[position];
-                final answered = _optionOf(question.id) != null;
-                final flagged = _flaggedOf(question.id);
-                final current = position == _index;
-                return SizedBox(
-                  width: 48,
-                  height: 48,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      backgroundColor: current
-                          ? Theme.of(context).colorScheme.primary
-                          : flagged
-                          ? Theme.of(context).colorScheme.tertiaryContainer
-                          : answered
-                          ? Theme.of(context).colorScheme.primaryContainer
-                          : null,
-                      foregroundColor: current
-                          ? Theme.of(context).colorScheme.onPrimary
-                          : null,
-                    ),
-                    onPressed: () {
-                      setState(() => _index = position);
-                      Navigator.of(context).pop();
-                    },
-                    child: Text('${position + 1}'),
-                  ),
-                );
-              }),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '${_local.values.where((answer) => answer.optionId != null).length} dari '
-              '${_questions.length} soal terjawab · ${_local.values.where((answer) => answer.isFlagged).length} ragu',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.82,
+          ),
+          child: QuestionMapSheet(
+            statuses: statuses,
+            currentIndex: _index,
+            onSelected: (index) {
+              if (mounted) setState(() => _index = index);
+            },
+          ),
         ),
       ),
     );
@@ -575,9 +548,10 @@ class _ExamSessionScreenState extends State<ExamSessionScreen>
                         label: const Text('Sebelum'),
                       ),
                       const Spacer(),
-                      TextButton(
+                      TextButton.icon(
                         onPressed: _openNavigator,
-                        child: Text('${_index + 1} / ${_questions.length}'),
+                        icon: const Icon(Icons.grid_view_rounded, size: 18),
+                        label: const Text('Peta soal'),
                       ),
                       const Spacer(),
                       FilledButton.icon(

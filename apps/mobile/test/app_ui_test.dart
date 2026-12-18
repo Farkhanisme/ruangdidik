@@ -302,7 +302,10 @@ void main() {
         baseUrl: 'https://sekolah.test',
         client: MockClient(
           (_) async => http.Response(
-            jsonEncode({'data': exams}),
+            jsonEncode({
+              'data': exams,
+              'meta': {'serverNow': '2026-12-18T04:00:00Z'},
+            }),
             200,
             headers: {'content-type': 'application/json'},
           ),
