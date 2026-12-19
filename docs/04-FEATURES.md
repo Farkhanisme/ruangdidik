@@ -395,6 +395,7 @@ LCD hanya teks: 4 baris × 20 kolom, tanpa grafis/warna. Semua umpan balik harus
 - `GET /v1/attendance/month-locks` (`attendance.read`), `POST /v1/attendance/month-locks/:month`, `DELETE /v1/attendance/month-locks/:month` (`attendance.manage`): kunci/buka bulan `YYYY-MM`, menandai `attendance_daily.locked`; koreksi dan job `absent` menolak/melewati bulan terkunci (`409 ATTENDANCE_LOCKED` / skip `MONTH_LOCKED`).
 - `GET /v1/attendance/reports/daily?date=&classId=&format=json|xlsx` (`attendance.read`): rekap per kelas dan per siswa untuk satu tanggal.
 - `GET /v1/attendance/reports/monthly?month=&classId=&format=json|xlsx` (`attendance.read`): rekap bulanan per siswa (`present/late/absent/excused/sick` dan total tercatat); ekspor XLSX dicatat audit `attendance.report_exported`.
+- Web: tab **Absensi** (`attendance.read`) berisi sub-tab **Rekap & Koreksi** (harian/bulanan, filter kelas, unduh XLSX, modal koreksi untuk `attendance.correct`, status/kunci bulan untuk `attendance.manage`) dan **Perangkat** (`device.manage`: daftar status/terakhir terlihat, daftar/edit perangkat, aktif/nonaktif, rotasi kunci, serial + secret sekali tampil).
 - Job `absent` berjalan di API setiap 5 menit; memakai zona waktu sekolah, melewati hari `holiday`, serta Sabtu/Minggu tanpa penanda `school_day`; membuat `attendance_daily` `absent`/`system` untuk siswa aktif tanpa baris, dan menulis outbox `attendance.recorded` (origin `absent_job`). Idempoten saat dijalankan ulang.
 
 ## P2.5 Face Recognition (Opsional, setelah QR stabil)

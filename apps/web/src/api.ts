@@ -1230,3 +1230,198 @@ export const postFinanceOpening = (input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
+
+export type AttendanceDeviceMode = 'qr' | 'face' | 'hybrid';
+export type AttendanceDeviceStatus = 'active' | 'inactive' | 'retired';
+
+export interface AttendanceDevice {
+  id: string;
+  serial: string;
+  name: string;
+  location: string | null;
+  mode: AttendanceDeviceMode;
+  status: AttendanceDeviceStatus;
+  key_version: number;
+  firmware_version: string | null;
+  last_seen_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AttendanceDeviceWithSecret extends AttendanceDevice {
+  secret: string;
+}
+
+export const listDevices = (params: { status?: string; q?: string } = {}) => {
+  const query = new URLSearchParams();
+  if (params.status) query.set('status', params.status);
+  if (params.q?.trim()) query.set('q', params.q.trim());
+  const suffix = query.toString() ? `?${query.toString()}` : '';
+  return call<AttendanceDevice[]>(`/v1/devices${suffix}`);
+};
+
+export const createDevice = (input: {
+  serial: string;
+  name: string;
+  location?: string;
+  mode: AttendanceDeviceMode;
+}) =>
+  call<AttendanceDeviceWithSecret>('/v1/devices', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const updateDevice = (
+  id: string,
+  input: { name?: string; location?: string | null; mode?: AttendanceDeviceMode },
+) =>
+  call<AttendanceDevice>(`/v1/devices/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+
+export const setDeviceStatus = (id: string, status: AttendanceDeviceStatus) =>
+  call<AttendanceDevice>(`/v1/devices/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+
+export const rotateDeviceKey = (id: string) =>
+  call<AttendanceDeviceWithSecret>(`/v1/devices/${id}/rotate-key`, { method: 'POST' });
+
+export interface AttendanceClassSummary {
+  classId: string;
+  className: string;
+  academicYearName: string;
+  total: number;
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  sick: number;
+  notRecorded: number;
+}
+
+export interface AttendanceDailyStudent {
+  studentId: string;
+  fullName: string;
+  nisn: string | null;
+  classId: string;
+  className: string;
+  academicYearName: string;
+  status: string | null;
+  source: string | null;
+  checkInAt: string | null;
+  note: string | null;
+  locked: boolean;
+}
+
+export interface DailyAttendanceReport {
+  schoolName: string;
+  date: string;
+  classId: string | null;
+  classes: AttendanceClassSummary[];
+  students: AttendanceDailyStudent[];
+}
+
+export interface AttendanceMonthlyStudent {
+  studentId: string;
+  fullName: string;
+  nisn: string | null;
+  classId: string;
+  className: string;
+  academicYearName: string;
+  recorded: number;
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  sick: number;
+}
+
+export interface MonthlyAttendanceReport {
+  schoolName: string;
+  month: string;
+  classId: string | null;
+  students: AttendanceMonthlyStudent[];
+}
+
+export const getDailyAttendance = (date: string, classId?: string) => {
+  const query = new URLSearchParams({ date });
+  if (classId) query.set('classId', classId);
+  return call<DailyAttendanceReport>(`/v1/attendance/reports/daily?${query.toString()}`);
+};
+
+export const getMonthlyAttendance = (month: string, classId?: string) => {
+  const query = new URLSearchParams({ month });
+  if (classId) query.set('classId', classId);
+  return call<MonthlyAttendanceReport>(`/v1/attendance/reports/monthly?${query.toString()}`);
+};
+
+export async function downloadAttendanceReport(
+  mode: 'daily' | 'monthly',
+  value: string,
+  classId?: string,
+) {
+  const query = new URLSearchParams();
+  if (mode === 'daily') query.set('date', value);
+  else query.set('month', value);
+  if (classId) query.set('classId', classId);
+  query.set('format', 'xlsx');
+  const res = await sendWithAuth(`/v1/attendance/reports/${mode}?${query.toString()}`, {});
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: { code?: string; message?: string };
+    };
+    throw new ApiError(
+      body.error?.code ?? 'ERROR',
+      body.error?.message ?? 'Gagal mengunduh rekap absensi',
+      res.status,
+    );
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `rekap-absensi-${mode === 'daily' ? 'harian' : 'bulanan'}-${value}.xlsx`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export const correctAttendance = (input: {
+  studentId: string;
+  date: string;
+  status: 'present' | 'late' | 'absent' | 'excused' | 'sick';
+  reason: string;
+}) =>
+  call<{
+    daily: {
+      id: string;
+      student_id: string;
+      attendance_date: string;
+      status: string;
+      source: string;
+      note: string | null;
+      locked: boolean;
+    };
+    correction: { id: string; old_status: string; new_status: string; reason: string };
+  }>('/v1/attendance/corrections', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export interface AttendanceMonthLock {
+  month: string;
+  locked_by: string | null;
+  locked_by_name: string | null;
+  locked_at: string;
+}
+
+export const listAttendanceMonthLocks = () =>
+  call<AttendanceMonthLock[]>('/v1/attendance/month-locks');
+
+export const lockAttendanceMonth = (month: string) =>
+  call<AttendanceMonthLock>(`/v1/attendance/month-locks/${month}`, { method: 'POST' });
+
+export const unlockAttendanceMonth = (month: string) =>
+  call<AttendanceMonthLock>(`/v1/attendance/month-locks/${month}`, { method: 'DELETE' });

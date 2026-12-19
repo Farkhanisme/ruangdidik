@@ -40,6 +40,7 @@ import {
 } from '@/components/ui/table.js';
 import {
   BookOpen,
+  CalendarCheck,
   CircleCheck,
   CircleMinus,
   ClipboardList,
@@ -72,6 +73,7 @@ import { QuestionsPage } from './QuestionsPage.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
 import { FinancePage } from './FinancePage.js';
+import { AttendancePage } from './AttendancePage.js';
 import { RolesPage } from './RolesPage.js';
 import { UserAssignments } from './components/rbac/user-assignments.js';
 import { downloadCsv } from './lib/csv.js';
@@ -1140,7 +1142,7 @@ function TenantApp() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [page, setPage] = useState<
-    'users' | 'roles' | 'academic' | 'questions' | 'exams' | 'students' | 'finance'
+    'users' | 'roles' | 'academic' | 'questions' | 'exams' | 'students' | 'attendance' | 'finance'
   >('users');
 
   const refreshMe = useCallback(async () => {
@@ -1188,6 +1190,7 @@ function TenantApp() {
   const canQuestions = user.permissions.includes('exam.read');
   const canExams = user.permissions.includes('exam.read');
   const canStudents = user.permissions.includes('student.read');
+  const canAttendance = user.permissions.includes('attendance.read');
   const canFinance =
     user.permissions.includes('finance.read') ||
     user.permissions.includes('finance.report.read') ||
@@ -1200,6 +1203,7 @@ function TenantApp() {
     ...(canQuestions ? [{ id: 'questions', label: 'Bank Soal', icon: FileText }] : []),
     ...(canExams ? [{ id: 'exams', label: 'Ujian', icon: ClipboardList }] : []),
     ...(canStudents ? [{ id: 'students', label: 'Siswa', icon: GraduationCap }] : []),
+    ...(canAttendance ? [{ id: 'attendance', label: 'Absensi', icon: CalendarCheck }] : []),
     ...(canFinance ? [{ id: 'finance', label: 'Keuangan', icon: Wallet }] : []),
   ];
   const current = tabs.some((tab) => tab.id === page) ? page : tabs[0]?.id;
@@ -1211,7 +1215,15 @@ function TenantApp() {
       current={current}
       onSelect={(id) =>
         setPage(
-          id as 'users' | 'roles' | 'academic' | 'questions' | 'exams' | 'students' | 'finance',
+          id as
+            | 'users'
+            | 'roles'
+            | 'academic'
+            | 'questions'
+            | 'exams'
+            | 'students'
+            | 'attendance'
+            | 'finance',
         )
       }
       onLogout={() => {
@@ -1234,6 +1246,12 @@ function TenantApp() {
         />
       ) : current === 'students' ? (
         <StudentsPage canManage={user.permissions.includes('student.manage')} />
+      ) : current === 'attendance' ? (
+        <AttendancePage
+          canManageDevices={user.permissions.includes('device.manage')}
+          canCorrect={user.permissions.includes('attendance.correct')}
+          canManage={user.permissions.includes('attendance.manage')}
+        />
       ) : current === 'academic' ? (
         <AcademicPage canManage={user.permissions.includes('academic.manage')} />
       ) : current === 'questions' ? (
