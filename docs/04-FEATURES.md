@@ -318,7 +318,7 @@ Flag dihitung (`integrity_flag_count`) dan ditampilkan ke pengawas. **Tidak** me
 ## P2.1 Registrasi & Manajemen Perangkat
 
 **Input**: serial, nama, lokasi, mode (`qr|face|hybrid`).
-**Proses**: buat secret acak → hash di DB; secret asli di-flash ke NVS; tampilkan sekali.
+**Proses**: buat secret acak → enkripsi AES-256-GCM di DB (kunci master `ATTENDANCE_SECRET_KEY`, envelope `v1:iv:tag:ciphertext`, `key_version` naik saat rotasi); secret asli di-flash ke NVS; tampilkan sekali.
 **Output/API**: `POST /v1/devices`, `POST /v1/devices/:id/rotate-key`, `PATCH /v1/devices/:id/status`, `GET /v1/devices`.
 **Edge case**: serial duplikat global → 409; perangkat nonaktif → semua batch ditolak `DEVICE_INACTIVE`; rotasi kunci → perangkat harus menerima kunci baru (mekanisme pairing ulang).
 

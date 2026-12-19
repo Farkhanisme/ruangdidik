@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidDeviceSecretKey } from './attendance/crypto.js';
 
 const schema = z
   .object({
@@ -15,6 +16,10 @@ const schema = z
     REDIS_URL: z.string().min(1),
     // Direktori media (gambar soal, foto). Disajikan Caddy lewat /media/*.
     MEDIA_ROOT: z.string().min(1).default('/data/media'),
+    // Kunci AES-256-GCM untuk secret perangkat absensi (32 byte hex/base64).
+    ATTENDANCE_SECRET_KEY: z
+      .string()
+      .refine(isValidDeviceSecretKey, 'ATTENDANCE_SECRET_KEY harus 32 byte (64 hex atau base64)'),
     // Cloudflare Access untuk rute platform. Kosong = rute platform tidak didaftarkan.
     CF_ACCESS_TEAM_DOMAIN: z.string().url().optional(),
     CF_ACCESS_AUD: z
