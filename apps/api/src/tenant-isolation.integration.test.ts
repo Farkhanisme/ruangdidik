@@ -31,6 +31,7 @@ const expiring = "now() + interval '1 hour'";
 
 let userA: string;
 let userB: string;
+let subRoleId: string;
 
 beforeAll(async () => {
   await owner.query(
@@ -95,10 +96,13 @@ beforeAll(async () => {
     "insert into audit_logs (school_id, action, entity_type) values (null, 'test.platform', 'test')",
   );
 
-  // Katalog global (dibuat lewat migrasi di produksi).
-  await owner.query(
-    `insert into sub_role_catalog (code, name) values ('${SUB_ROLE}', 'Bendahara') on conflict do nothing`,
-  );
+  // Sub-role kustom milik tenant A.
+  subRoleId = (
+    await owner.query(
+      `insert into sub_roles (school_id, code, name) values ($1, $2, 'Bendahara') returning id`,
+      [tenantA, SUB_ROLE],
+    )
+  ).rows[0].id;
   await owner.query(
     `insert into permissions (code, module) values ('${PERMISSION}', 'finance') on conflict do nothing`,
   );
@@ -117,13 +121,19 @@ afterAll(async () => {
   await owner.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
   await owner.query('delete from assignments where school_id = any($1::uuid[])', ids);
   await owner.query('delete from user_sub_roles where school_id = any($1::uuid[])', ids);
-  await owner.query('delete from user_sub_roles where sub_role_code = $1', [SUB_ROLE]);
+  await owner.query(
+    'delete from user_sub_roles where sub_role_id in (select id from sub_roles where code = $1)',
+    [SUB_ROLE],
+  );
   await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
   // Sisa dari run yang gagal sebelumnya bisa masih mereferensikan katalog global.
   await owner.query('delete from assignments where permission_code = $1', [PERMISSION]);
   await owner.query('delete from sub_role_permissions where permission_code = $1', [PERMISSION]);
+  await owner.query('delete from sub_roles where school_id = $1 and code = $2', [
+    tenantA,
+    SUB_ROLE,
+  ]);
   await owner.query('delete from permissions where code = $1', [PERMISSION]);
-  await owner.query('delete from sub_role_catalog where code = $1', [SUB_ROLE]);
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from outbox_events where school_id = any($1::uuid[])', ids);
   await owner.query("delete from audit_logs where school_id is null and action = 'test.platform'");
@@ -295,8 +305,8 @@ describe('identitas & RBAC (RLS)', () => {
         [tenantA, userA],
       );
       await client.query(
-        'insert into user_sub_roles (school_id, user_id, sub_role_code) values ($1, $2, $3)',
-        [tenantA, userA, SUB_ROLE],
+        `insert into user_sub_roles (school_id, user_id, sub_role_id) values ($1, $2, $3)`,
+        [tenantA, userA, subRoleId],
       );
       await client.query(
         `insert into assignments (school_id, user_id, permission_code, resource_type)

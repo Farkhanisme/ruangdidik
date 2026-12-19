@@ -33,6 +33,7 @@ const code = `K${id}`;
 const otherCode = `L${id}`;
 const PERMISSION = `finance.expense.${id}`;
 const SUB_ROLE = `bendahara_${id}`;
+let subRoleId: string;
 
 const app = buildApp({ db, redis });
 const can = createCan({ pool: db, ttlSeconds: 60 });
@@ -96,16 +97,19 @@ beforeAll(async () => {
     [schoolId, adminId, teacherId, otherSchoolId, outsiderId],
   );
   await owner.query(
-    "insert into sub_role_catalog (code, name, applies_to) values ($1, 'Bendahara', 'teacher_staff') on conflict do nothing",
+    "insert into sub_roles (code, name, applies_to) values ($1, 'Bendahara', 'teacher_staff') on conflict do nothing",
     [SUB_ROLE],
   );
+  subRoleId = (
+    await owner.query('select id from sub_roles where code = $1 and school_id is null', [SUB_ROLE])
+  ).rows[0].id;
   await owner.query(
     "insert into permissions (code, module) values ($1, 'finance') on conflict do nothing",
     [PERMISSION],
   );
   await owner.query(
-    'insert into sub_role_permissions (sub_role_code, permission_code) values ($1, $2) on conflict do nothing',
-    [SUB_ROLE, PERMISSION],
+    'insert into sub_role_permissions (sub_role_id, permission_code) values ($1, $2) on conflict do nothing',
+    [subRoleId, PERMISSION],
   );
 
   adminToken = await login(code, `api_admin_${id}`);
@@ -125,7 +129,7 @@ afterAll(async () => {
   await owner.query('delete from users where school_id = any($1::uuid[])', ids);
   await owner.query('delete from schools where id = any($1::uuid[])', ids);
   await owner.query('delete from sub_role_permissions where permission_code = $1', [PERMISSION]);
-  await owner.query('delete from sub_role_catalog where code = $1', [SUB_ROLE]);
+  await owner.query('delete from sub_roles where code = $1 and school_id is null', [SUB_ROLE]);
   await owner.query('delete from permissions where code = $1', [PERMISSION]);
 
   await app.close();
@@ -158,11 +162,17 @@ describe('katalog sub-role', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json().data).toContainEqual({
-      code: SUB_ROLE,
-      name: 'Bendahara',
-      applies_to: 'teacher_staff',
-    });
+    expect(res.json().data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          code: SUB_ROLE,
+          name: 'Bendahara',
+          applies_to: 'teacher_staff',
+          scope: 'global',
+          permissions: [PERMISSION],
+        }),
+      ]),
+    );
   });
 });
 

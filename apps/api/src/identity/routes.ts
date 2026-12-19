@@ -135,12 +135,14 @@ export function registerUserRoutes(app: FastifyInstance, deps: IdentityDeps): vo
     await authorize(can, { schoolId, userId }, 'user.create');
 
     const created = await withTenant(deps.pool, schoolId, async (client) => {
+      const subRoleIds = new Map<string, string>();
       if (subRoles?.length) {
-        const { rows } = await client.query<{ code: string }>(
-          'select code from sub_role_catalog where code = any($1::text[]) and applies_to = $2',
+        const { rows } = await client.query<{ id: string; code: string }>(
+          'select id, code from sub_roles where code = any($1::text[]) and applies_to = $2',
           [subRoles, role],
         );
-        const unknown = subRoles.filter((code) => !rows.some((row) => row.code === code));
+        for (const row of rows) subRoleIds.set(row.code, row.id);
+        const unknown = subRoles.filter((code) => !subRoleIds.has(code));
         if (unknown.length) {
           throw new DomainError(
             'SUB_ROLE_UNKNOWN',
@@ -178,8 +180,8 @@ export function registerUserRoutes(app: FastifyInstance, deps: IdentityDeps): vo
       );
       for (const code of subRoles ?? []) {
         await client.query(
-          'insert into user_sub_roles (school_id, user_id, sub_role_code, created_by) values ($1, $2, $3, $4)',
-          [schoolId, id, code, userId],
+          'insert into user_sub_roles (school_id, user_id, sub_role_id, created_by) values ($1, $2, $3, $4)',
+          [schoolId, id, subRoleIds.get(code), userId],
         );
       }
       await client.query(

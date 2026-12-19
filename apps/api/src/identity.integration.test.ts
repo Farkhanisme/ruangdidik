@@ -87,7 +87,7 @@ beforeAll(async () => {
     [schoolId, adminId, staffId, otherSchoolId, outsiderId],
   );
   await owner.query(
-    "insert into sub_role_catalog (code, name) values ('bendahara', 'Bendahara') on conflict do nothing",
+    "insert into sub_roles (code, name) values ('bendahara', 'Bendahara') on conflict do nothing",
   );
 });
 

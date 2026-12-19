@@ -98,8 +98,9 @@ beforeAll(async () => {
   wakaToken = await login(`exp_waka_${id}`);
 
   await owner.query(
-    `insert into user_sub_roles (school_id, user_id, sub_role_code, created_by)
-     values ($1, $2, 'waka_pengembangan', $3)`,
+    `insert into user_sub_roles (school_id, user_id, sub_role_id, created_by)
+     select $1, $2, sr.id, $3 from sub_roles sr
+      where sr.code = 'waka_pengembangan' and sr.school_id is null`,
     [schoolId, wakaId, adminId],
   );
 

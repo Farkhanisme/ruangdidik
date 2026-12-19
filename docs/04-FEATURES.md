@@ -92,29 +92,35 @@ Setiap modul ditulis dengan pola: **Input → Proses/Validasi → Output/API/Eve
 ## F.3 RBAC + Assignment Dinamis
 
 **Input**
+- Sub-role global (dikelola platform) atau kustom sekolah + mapping izin sub-role.
 - `user_sub_roles` (banyak), `assignments` (permission + resource + effect + masa berlaku).
 
 **Proses**
 1. `can(actor, permission, resource)`:
    - deny assignment aktif → false;
    - grant assignment aktif → true;
-   - permission dari sub-role → true;
+   - permission dari sub-role (global atau sekolah) → true;
    - permission dari role → true;
    - selain itu false.
-2. Hasil di-cache ≤ 60 detik per `(userId, permission, resourceId)`, invalidasi saat assignment berubah.
+2. Hasil di-cache ≤ 60 detik per `(userId, permission, resourceId)`, invalidasi saat assignment atau mapping izin sub-role berubah.
 3. Middleware route mendeklarasikan permission yang dibutuhkan; tidak ada pengecekan role ad-hoc.
 
 **Output/API**
-- `GET /v1/users/:id/permissions` (efektif, untuk UI).
-- `POST /v1/users/:id/sub-roles`, `DELETE /v1/users/:id/sub-roles/:code`.
+- `GET /v1/users/:id/permissions` (efektif, untuk UI, termasuk detail sub-role).
+- `GET /v1/roles`, `GET /v1/permissions` (matriks peran dasar + katalog izin, read-only).
+- CRUD sub-role sekolah: `POST /v1/sub-roles`, `PATCH /v1/sub-roles/:id`, `DELETE /v1/sub-roles/:id`.
+- CRUD sub-role global: `/v1/platform/sub-roles` (platform admin, termasuk mapping izin).
+- `POST /v1/users/:id/sub-roles` (body `subRoleId` atau `code`), `DELETE /v1/users/:id/sub-roles/:code` (`:code` boleh ID sub-role).
 - `POST /v1/assignments`, `DELETE /v1/assignments/:id`.
-- `GET /v1/permissions` (katalog).
 
 **Edge case**
 - Assignment untuk resource yang bukan milik sekolah → 400.
 - `deny` + `grant` pada permission sama → deny menang.
 - Assignment kedaluwarsa → tidak dihitung (tes waktu).
-- Perubahan sub-role langsung berlaku pada request berikutnya.
+- Perubahan mapping izin sub-role langsung berlaku pada request berikutnya.
+- Kode sub-role unik di cakupannya (global atau per sekolah); tenant tidak boleh memakai kode yang sama dengan sub-role global.
+- Tenant hanya bisa membaca sub-role global; ubah/hapus ditolak 403.
+- Sub-role yang masih dipakai pengguna tidak dapat dihapus (409 `SUB_ROLE_IN_USE`).
 
 ## F.4 Pendaftaran Siswa & Wali
 

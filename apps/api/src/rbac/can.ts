@@ -28,7 +28,7 @@ export async function loadGrants(client: PoolClient, userId: string): Promise<Gr
   const subRole = await client.query<{ permission_code: string }>(
     `select srp.permission_code
        from user_sub_roles usr
-       join sub_role_permissions srp on srp.sub_role_code = usr.sub_role_code
+       join sub_role_permissions srp on srp.sub_role_id = usr.sub_role_id
       where usr.user_id = $1`,
     [userId],
   );
@@ -70,6 +70,7 @@ export interface CanDeps {
 export interface Can {
   (actor: Actor, permission: string, resource?: Resource): Promise<boolean>;
   invalidate(userId: string): void;
+  invalidateAll(): void;
 }
 
 /**
@@ -114,6 +115,9 @@ export function createCan(deps: CanDeps): Can {
     for (const key of cache.keys()) {
       if (key.startsWith(`${userId}:`)) cache.delete(key);
     }
+  };
+  can.invalidateAll = () => {
+    cache.clear();
   };
 
   return can;
