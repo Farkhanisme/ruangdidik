@@ -390,6 +390,8 @@ LCD hanya teks: 4 baris × 20 kolom, tanpa grafis/warna. Semua umpan balik harus
 **Output/API pengaturan, kalender, job**
 - `GET/PATCH /v1/attendance/settings`: zona waktu sekolah (`schools.timezone`), `checkInOpen`, `lateAfter`, `absentAfter`, `faceThreshold`; GET butuh `attendance.read`, PATCH butuh `attendance.manage`. Urutan waktu wajib `checkInOpen < lateAfter < absentAfter`.
 - `GET /v1/attendance/calendar?from=&to=`, `PUT /v1/attendance/calendar/:day` (`school_day|holiday|event`), `DELETE /v1/attendance/calendar/:day`; perubahan butuh `attendance.manage`.
+- `POST /v1/attendance/corrections` `{studentId, date, status, reason}` butuh `attendance.correct`: menyimpan `attendance_corrections` (`old_status`, `new_status`, alasan, pelaku), memperbarui `attendance_daily` menjadi `source='manual'` (atau membuat baris manual bila belum ada), menulis outbox `attendance.recorded` (`origin: correction`), dan audit `attendance.corrected`.
+- `GET /v1/attendance/month-locks` (`attendance.read`), `POST /v1/attendance/month-locks/:month`, `DELETE /v1/attendance/month-locks/:month` (`attendance.manage`): kunci/buka bulan `YYYY-MM`, menandai `attendance_daily.locked`; koreksi dan job `absent` menolak/melewati bulan terkunci (`409 ATTENDANCE_LOCKED` / skip `MONTH_LOCKED`).
 - Job `absent` berjalan di API setiap 5 menit; memakai zona waktu sekolah, melewati hari `holiday`, serta Sabtu/Minggu tanpa penanda `school_day`; membuat `attendance_daily` `absent`/`system` untuk siswa aktif tanpa baris, dan menulis outbox `attendance.recorded` (origin `absent_job`). Idempoten saat dijalankan ulang.
 
 ## P2.5 Face Recognition (Opsional, setelah QR stabil)

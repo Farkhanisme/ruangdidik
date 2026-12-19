@@ -3,7 +3,7 @@ import { withPlatform, withTenant } from '../db.js';
 import { DomainError } from '../errors.js';
 import { localDateTime } from './protocol.js';
 
-export type AbsentJobSkip = 'BEFORE_ABSENT_AFTER' | 'HOLIDAY' | 'WEEKEND';
+export type AbsentJobSkip = 'BEFORE_ABSENT_AFTER' | 'HOLIDAY' | 'WEEKEND' | 'MONTH_LOCKED';
 
 function isWeekend(date: string): boolean {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -46,6 +46,14 @@ async function runForSchool(
   const local = localDateTime(now.toISOString(), settings.timezone);
   if (local.time <= settings.absent_after) {
     return { schoolId, date: local.date, inserted: 0, skipped: 'BEFORE_ABSENT_AFTER' };
+  }
+
+  const { rows: lockRows } = await client.query(
+    "select 1 from attendance_month_locks where month = date_trunc('month', $1::date)::date",
+    [local.date],
+  );
+  if (lockRows[0]) {
+    return { schoolId, date: local.date, inserted: 0, skipped: 'MONTH_LOCKED' };
   }
 
   const { rows: calendarRows } = await client.query<{ kind: string }>(
