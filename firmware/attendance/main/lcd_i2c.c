@@ -33,16 +33,14 @@ static esp_err_t pcf_write(uint8_t value) {
   return err;
 }
 
-static void pulse_enable(uint8_t value) {
-  pcf_write((uint8_t)(value | LCD_ENABLE));
-  esp_rom_delay_us(2);
-  pcf_write((uint8_t)(value & ~LCD_ENABLE));
-  esp_rom_delay_us(60);
-}
-
 static void send_nibble(uint8_t nibble, bool rs) {
   uint8_t value = (uint8_t)(((nibble & 0x0f) << 4) | LCD_BACKLIGHT | (rs ? LCD_RS : 0));
-  pulse_enable(value);
+  pcf_write(value);
+  esp_rom_delay_us(5);
+  pcf_write((uint8_t)(value | LCD_ENABLE));
+  esp_rom_delay_us(5);
+  pcf_write((uint8_t)(value & ~LCD_ENABLE));
+  esp_rom_delay_us(60);
 }
 
 static void send_byte(uint8_t value, bool rs) {
