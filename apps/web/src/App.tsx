@@ -13,7 +13,13 @@ import {
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -43,6 +49,7 @@ import {
   GraduationCap,
   KeyRound,
   Lock,
+  Plus,
   RefreshCw,
   Search,
   Users,
@@ -238,18 +245,14 @@ function LoginPage({ onDone }: { onDone: (user: SessionUser) => void }) {
   );
 }
 
-function ChangePassword({
+function ChangePasswordForm({
   onDone,
   onCancel,
   cancelLabel = 'Batal',
-  intro,
-  title = 'Ganti password',
 }: {
   onDone: () => void;
   onCancel: () => void;
   cancelLabel?: string;
-  intro?: React.ReactNode;
-  title?: string | null;
 }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -271,60 +274,91 @@ function ChangePassword({
   };
 
   return (
-    <form onSubmit={submit}>
-      <Card>
-        <CardHeader>
-          {intro}
-          {title !== null && <CardTitle className="text-lg">{title}</CardTitle>}
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <div className="grid gap-2">
-            <Label htmlFor="current-password">Password saat ini</Label>
-            <Input
-              id="current-password"
-              type="password"
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-              autoComplete="current-password"
-              required
-              autoFocus
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor="new-password">Password baru (minimal 12 karakter)</Label>
-            <Input
-              id="new-password"
-              type="password"
-              value={next}
-              onChange={(e) => setNext(e.target.value)}
-              autoComplete="new-password"
-              minLength={12}
-              required
-            />
-          </div>
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <div className="flex gap-2">
-            <Button type="submit" disabled={busy}>
-              Simpan
-            </Button>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              {cancelLabel}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+    <form onSubmit={submit} className="grid gap-4">
+      <div className="grid gap-2">
+        <Label htmlFor="current-password">Password saat ini</Label>
+        <Input
+          id="current-password"
+          type="password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          autoComplete="current-password"
+          required
+          autoFocus
+        />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="new-password">Password baru (minimal 12 karakter)</Label>
+        <Input
+          id="new-password"
+          type="password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          autoComplete="new-password"
+          minLength={12}
+          required
+        />
+      </div>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Menyimpan…' : 'Simpan'}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          {cancelLabel}
+        </Button>
+      </div>
     </form>
   );
 }
 
-function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void }) {
+function ChangePassword({
+  onDone,
+  onCancel,
+  cancelLabel = 'Batal',
+  intro,
+  title = 'Ganti password',
+}: {
+  onDone: () => void;
+  onCancel: () => void;
+  cancelLabel?: string;
+  intro?: React.ReactNode;
+  title?: string | null;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        {intro}
+        {title !== null && <CardTitle className="text-lg">{title}</CardTitle>}
+      </CardHeader>
+      <CardContent>
+        <ChangePasswordForm
+          onDone={onDone}
+          onCancel={onCancel}
+          cancelLabel={cancelLabel}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function SubRolePanel({
+  user,
+  onClose,
+  returnFocusRef,
+}: {
+  user: UserRow;
+  onClose: () => void;
+  returnFocusRef: React.RefObject<HTMLButtonElement | null>;
+}) {
   const [catalog, setCatalog] = useState<SubRole[]>([]);
   const [current, setCurrent] = useState<UserPermissions | null>(null);
   const [funds, setFunds] = useState<FundComponent[]>([]);
+  const [busyRole, setBusyRole] = useState<string | null>(null);
   const [busyFund, setBusyFund] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -352,11 +386,14 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
 
   const toggle = async (code: string, assigned: boolean) => {
     setError('');
+    setBusyRole(code);
     try {
       await (assigned ? removeSubRole(user.id, code) : addSubRole(user.id, code));
       await load();
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setBusyRole(null);
     }
   };
 
@@ -408,19 +445,28 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
   };
 
   return (
-    <Card className="mt-3">
-      <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
-        <CardTitle className="text-lg">Sub-role: {user.full_name}</CardTitle>
-        <Button
-          type="button"
-          variant="outline"
-          className="w-full sm:w-auto"
-          onClick={onClose}
-        >
-          Tutup
-        </Button>
-      </CardHeader>
-      <CardContent className="grid gap-3">
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        className="max-h-[92vh] overflow-y-auto sm:max-w-2xl"
+        onCloseAutoFocus={(event) => {
+          if (returnFocusRef.current) {
+            event.preventDefault();
+            returnFocusRef.current.focus();
+          }
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle className="break-words">Sub-role: {user.full_name}</DialogTitle>
+          <DialogDescription>
+            {user.username} · {roleLabel(user.role)}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -446,9 +492,10 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
                     type="button"
                     size="sm"
                     variant={assigned ? 'outline' : 'default'}
+                    disabled={busyRole === role.code}
                     onClick={() => void toggle(role.code, assigned)}
                   >
-                    {assigned ? 'Lepas' : 'Tambah'}
+                    {busyRole === role.code ? 'Memproses…' : assigned ? 'Lepas' : 'Tambah'}
                   </Button>
                 </li>
               );
@@ -514,12 +561,24 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
             )}
           </div>
         )}
-      </CardContent>
-    </Card>
+        </div>
+        <div className="flex justify-end border-t border-border pt-3">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function CreateUser({ onCreated }: { onCreated: (user: CreatedUser) => void }) {
+function CreateUser({
+  onCreated,
+  onCancel,
+}: {
+  onCreated: (user: CreatedUser) => void;
+  onCancel: () => void;
+}) {
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState('teacher_staff');
   const [email, setEmail] = useState('');
@@ -548,55 +607,50 @@ function CreateUser({ onCreated }: { onCreated: (user: CreatedUser) => void }) {
   };
 
   return (
-    <form onSubmit={submit}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Buat pengguna</CardTitle>
-          <CardDescription>
-            Akun baru memakai password sementara yang hanya tampil sekali.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <FormField label="Nama lengkap" htmlFor="new-full-name">
-            <Input
-              id="new-full-name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              required
-            />
-          </FormField>
-          <FormField label="Peran" htmlFor="new-role">
-            <Select value={role} onValueChange={setRole}>
-              <SelectTrigger id="new-role" aria-label="Peran">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROLES.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
-          <FormField label="Email (opsional)" htmlFor="new-email">
-            <Input
-              id="new-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </FormField>
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <Button type="submit" disabled={busy} className="w-full">
-            {busy ? 'Menyimpan…' : 'Buat pengguna'}
-          </Button>
-        </CardContent>
-      </Card>
+    <form onSubmit={submit} className="grid gap-4">
+      <FormField label="Nama lengkap" htmlFor="new-full-name">
+        <Input
+          id="new-full-name"
+          value={fullName}
+          onChange={(e) => setFullName(e.target.value)}
+          required
+        />
+      </FormField>
+      <FormField label="Peran" htmlFor="new-role">
+        <Select value={role} onValueChange={setRole}>
+          <SelectTrigger id="new-role" aria-label="Peran">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ROLES.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </FormField>
+      <FormField label="Email (opsional)" htmlFor="new-email">
+        <Input
+          id="new-email"
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </FormField>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Menyimpan…' : 'Buat pengguna'}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          Batal
+        </Button>
+      </div>
     </form>
   );
 }
@@ -610,8 +664,12 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   const [credential, setCredential] = useState<CreatedUser | null>(null);
   const [selected, setSelected] = useState<UserRow | null>(null);
   const [changing, setChanging] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null);
   const resetReturnRef = useRef<HTMLButtonElement | null>(null);
+  const subRoleReturnRef = useRef<HTMLButtonElement | null>(null);
+  const passwordReturnRef = useRef<HTMLButtonElement | null>(null);
+  const createReturnRef = useRef<HTMLButtonElement | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -653,26 +711,31 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   const hasFilter = Boolean(search.trim() || role !== 'all');
 
   return (
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid gap-4">
       <section className="grid min-w-0 gap-4">
         <PageHeader
           title="Pengguna"
           description="Kelola akun sekolah, kredensial sekali tampil, dan sub-role pengguna."
         >
-          <Button type="button" size="sm" variant="outline" onClick={() => setChanging(true)}>
+          <Button
+            ref={createReturnRef}
+            type="button"
+            size="sm"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus aria-hidden="true" /> Buat pengguna
+          </Button>
+          <Button
+            ref={passwordReturnRef}
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setChanging(true)}
+          >
             Ganti password saya
           </Button>
         </PageHeader>
 
-        {changing && (
-          <ChangePassword
-            onDone={() => {
-              setChanging(false);
-              onSessionChange();
-            }}
-            onCancel={() => setChanging(false)}
-          />
-        )}
         {credential && (
           <CredentialCard credential={credential} onClose={() => setCredential(null)} />
         )}
@@ -823,7 +886,13 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                           <RowActions
                             label={`Aksi untuk ${row.username}`}
                             items={[
-                              { label: 'Sub-role', onSelect: () => setSelected(row) },
+                              {
+                                label: 'Sub-role',
+                                onSelect: (trigger) => {
+                                  subRoleReturnRef.current = trigger;
+                                  setSelected(row);
+                                },
+                              },
                               {
                                 label: 'Reset password',
                                 onSelect: (trigger) => {
@@ -847,7 +916,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                         description={
                           hasFilter
                             ? 'Coba kata kunci lain atau pilih semua peran.'
-                            : 'Buat akun pertama lewat panel di samping.'
+                            : 'Buat akun pertama lewat tombol Buat pengguna.'
                         }
                       />
                     </TableCell>
@@ -858,7 +927,13 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
           </CardContent>
         </Card>
 
-        {selected && <SubRolePanel user={selected} onClose={() => setSelected(null)} />}
+        {selected && (
+          <SubRolePanel
+            user={selected}
+            returnFocusRef={subRoleReturnRef}
+            onClose={() => setSelected(null)}
+          />
+        )}
 
         <AlertDialog
           open={Boolean(resetTarget)}
@@ -891,14 +966,69 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
           </AlertDialogContent>
         </AlertDialog>
       </section>
-      <aside className="min-w-0 xl:sticky xl:top-20">
-        <CreateUser
-          onCreated={(created) => {
-            setCredential(created);
-            void load();
+
+      <Dialog
+        open={changing}
+        onOpenChange={(open) => {
+          if (!open) setChanging(false);
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (passwordReturnRef.current) {
+              event.preventDefault();
+              passwordReturnRef.current.focus();
+            }
           }}
-        />
-      </aside>
+        >
+          <DialogHeader>
+            <DialogTitle>Ganti password</DialogTitle>
+            <DialogDescription>
+              Perbarui password akun Anda. Minimal 12 karakter.
+            </DialogDescription>
+          </DialogHeader>
+          <ChangePasswordForm
+            onDone={() => {
+              setChanging(false);
+              onSessionChange();
+            }}
+            onCancel={() => setChanging(false)}
+          />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!open) setCreateOpen(false);
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (createReturnRef.current) {
+              event.preventDefault();
+              createReturnRef.current.focus();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Buat pengguna</DialogTitle>
+            <DialogDescription>
+              Akun baru memakai password sementara yang hanya tampil sekali.
+            </DialogDescription>
+          </DialogHeader>
+          <CreateUser
+            onCreated={(created) => {
+              setCreateOpen(false);
+              setCredential(created);
+              void load();
+            }}
+            onCancel={() => setCreateOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -966,7 +1096,7 @@ function ProfileCard({
           </Button>
         </div>
         {changing && (
-          <ChangePassword
+          <ChangePasswordForm
             onDone={() => {
               setChanging(false);
               onSessionChange();
