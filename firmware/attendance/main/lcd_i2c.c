@@ -11,7 +11,7 @@
 static const char *TAG = "lcd_i2c";
 
 #define LCD_I2C_PORT I2C_NUM_0
-#define LCD_BACKLIGHT 0x00
+#define LCD_BACKLIGHT 0x08
 #define LCD_ENABLE 0x04
 #define LCD_RS 0x01
 
