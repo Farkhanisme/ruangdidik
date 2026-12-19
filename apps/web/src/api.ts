@@ -170,12 +170,23 @@ export interface SubRole {
 
 export const listSubRoles = () => call<SubRole[]>('/v1/sub-roles');
 
+export interface UserAssignment {
+  id: string;
+  permission_code: string;
+  effect: 'grant' | 'deny';
+  resource_type: string;
+  resource_id: string | null;
+  valid_from: string;
+  valid_to: string | null;
+}
+
 export interface UserPermissions {
   userId: string;
   role: string;
   subRoles: string[];
   rolePermissions: string[];
   subRolePermissions: string[];
+  assignments: UserAssignment[];
 }
 
 export const getUserPermissions = (userId: string) =>
@@ -186,6 +197,23 @@ export const addSubRole = (userId: string, code: string) =>
 
 export const removeSubRole = (userId: string, code: string) =>
   call(`/v1/users/${userId}/sub-roles/${encodeURIComponent(code)}`, { method: 'DELETE' });
+
+export const createAssignment = (input: {
+  userId: string;
+  permission: string;
+  effect?: 'grant' | 'deny';
+  resourceType: 'school' | 'fund_component' | 'class' | 'subject';
+  resourceId?: string;
+  validFrom?: string;
+  validTo?: string;
+}) =>
+  call<{ id: string }>('/v1/assignments', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const deleteAssignment = (id: string) =>
+  call<{ id: string }>(`/v1/assignments/${id}`, { method: 'DELETE' });
 
 export interface StudentRow {
   id: string;

@@ -70,9 +70,12 @@ import {
   addSubRole,
   call,
   changePassword,
+  createAssignment,
   createUser,
+  deleteAssignment,
   getUserPermissions,
   hasSession,
+  listFundComponents,
   listSubRoles,
   listUsers,
   login,
@@ -81,6 +84,7 @@ import {
   resetPassword,
   restore,
   type CreatedUser,
+  type FundComponent,
   type SessionUser,
   type SubRole,
   type UserPermissions,
@@ -320,6 +324,8 @@ function ChangePassword({
 function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void }) {
   const [catalog, setCatalog] = useState<SubRole[]>([]);
   const [current, setCurrent] = useState<UserPermissions | null>(null);
+  const [funds, setFunds] = useState<FundComponent[]>([]);
+  const [busyFund, setBusyFund] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -327,6 +333,14 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
       const [roles, permissions] = await Promise.all([listSubRoles(), getUserPermissions(user.id)]);
       setCatalog(roles);
       setCurrent(permissions);
+      setFunds([]);
+      if (permissions.subRoles.includes('waka_pengembangan')) {
+        try {
+          setFunds(await listFundComponents());
+        } catch (err) {
+          setError(errorText(err));
+        }
+      }
     } catch (err) {
       setError(errorText(err));
     }
@@ -347,6 +361,51 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
   };
 
   const applicable = catalog.filter((role) => role.applies_to === user.role);
+  const now = Date.now();
+  const activeAssignments =
+    current?.assignments.filter(
+      (row) =>
+        new Date(row.valid_from).getTime() <= now &&
+        (row.valid_to === null || new Date(row.valid_to).getTime() > now),
+    ) ?? [];
+  const hasFundAccess = (fundId: string) =>
+    activeAssignments.some(
+      (row) =>
+        row.permission_code === 'finance.expense.record' &&
+        row.effect === 'grant' &&
+        row.resource_type === 'fund_component' &&
+        row.resource_id === fundId,
+    );
+
+  const toggleFund = async (fundId: string, granted: boolean) => {
+    setError('');
+    setBusyFund(fundId);
+    try {
+      if (granted) {
+        const matches = activeAssignments.filter(
+          (row) =>
+            row.permission_code === 'finance.expense.record' &&
+            row.effect === 'grant' &&
+            row.resource_type === 'fund_component' &&
+            row.resource_id === fundId,
+        );
+        await Promise.all(matches.map((row) => deleteAssignment(row.id)));
+      } else {
+        await createAssignment({
+          userId: user.id,
+          permission: 'finance.expense.record',
+          effect: 'grant',
+          resourceType: 'fund_component',
+          resourceId: fundId,
+        });
+      }
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusyFund(null);
+    }
+  };
 
   return (
     <Card className="mt-3">
@@ -401,7 +460,59 @@ function SubRolePanel({ user, onClose }: { user: UserRow; onClose: () => void })
             Izin dari peran: {current.rolePermissions.join(', ') || 'Belum ada'}
             <br />
             Izin dari sub-role: {current.subRolePermissions.join(', ') || 'Belum ada'}
+            <br />
+            Izin assignment aktif:{' '}
+            {activeAssignments.length === 0
+              ? 'Belum ada'
+              : activeAssignments
+                  .map((row) => {
+                    const fund = funds.find((item) => item.id === row.resource_id);
+                    const resource =
+                      row.resource_type === 'fund_component' ? ` (${fund?.code ?? 'dana'})` : '';
+                    return `${row.effect === 'deny' ? 'tolak' : 'izinkan'} ${row.permission_code}${resource}`;
+                  })
+                  .join(', ')}
           </p>
+        )}
+        {current?.subRoles.includes('waka_pengembangan') && (
+          <div className="grid gap-2 rounded-lg border border-border p-3">
+            <div>
+              <div className="text-sm font-medium">Akses dana pengeluaran</div>
+              <p className="text-xs text-muted-foreground">
+                Berikan izin finance.expense.record hanya pada dana yang boleh dicatat
+                pengeluarannya oleh waka pengembangan.
+              </p>
+            </div>
+            {funds.filter((fund) => fund.is_active).length === 0 ? (
+              <p className="text-xs text-muted-foreground">Belum ada komponen dana aktif.</p>
+            ) : (
+              <ul className="grid gap-2">
+                {funds
+                  .filter((fund) => fund.is_active)
+                  .map((fund) => {
+                    const granted = hasFundAccess(fund.id);
+                    const busy = busyFund === fund.id;
+                    return (
+                      <li key={fund.id} className="flex items-center justify-between gap-3">
+                        <span className="flex items-center gap-2 text-sm">
+                          {fund.name}
+                          <Badge variant="secondary">{fund.code}</Badge>
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={granted ? 'outline' : 'default'}
+                          disabled={busy}
+                          onClick={() => void toggleFund(fund.id, granted)}
+                        >
+                          {busy ? 'Memproses…' : granted ? 'Lepas akses' : 'Beri akses'}
+                        </Button>
+                      </li>
+                    );
+                  })}
+              </ul>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>
