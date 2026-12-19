@@ -73,3 +73,19 @@ export async function resolveSchoolId(pool: Pool, code: string): Promise<string 
   ]);
   return rows[0]?.id ?? null;
 }
+
+/**
+ * Batch IoT terjadi sebelum konteks tenant ada. Fungsi SECURITY DEFINER
+ * hanya memetakan serial perangkat ke school_id; detail perangkat tetap
+ * dibaca lewat withTenant sehingga RLS berlaku.
+ */
+export async function resolveAttendanceSchoolId(
+  pool: Pool,
+  serial: string,
+): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string | null }>(
+    'select attendance_school_by_device($1) as id',
+    [serial],
+  );
+  return rows[0]?.id ?? null;
+}

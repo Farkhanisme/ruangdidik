@@ -4,6 +4,7 @@ import { buildApp } from './app.js';
 import { registerAcademicRoutes } from './academic/routes.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { parseDeviceSecretKey } from './attendance/crypto.js';
+import { registerAttendanceIotRoutes } from './attendance/iot-routes.js';
 import { registerAttendanceRoutes } from './attendance/routes.js';
 import { env } from './config.js';
 import { appDatabaseUrl } from './db.js';
@@ -63,12 +64,14 @@ registerUserRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerRbacRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerAcademicRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerStudentRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+const deviceSecretKey = parseDeviceSecretKey(env.ATTENDANCE_SECRET_KEY);
 registerAttendanceRoutes(app, {
   pool: db,
   secret: env.AUTH_SECRET,
   can,
-  deviceSecretKey: parseDeviceSecretKey(env.ATTENDANCE_SECRET_KEY),
+  deviceSecretKey,
 });
+registerAttendanceIotRoutes(app, { pool: db, deviceSecretKey });
 registerMediaRoutes(app, {
   pool: db,
   secret: env.AUTH_SECRET,

@@ -342,6 +342,10 @@ Flag dihitung (`integrity_flag_count`) dan ditampilkan ke pengawas. **Tidak** me
 4. Respons per event: `accepted|duplicate|unknown|rejected`.
 
 **Output/API**: `POST /v1/iot/attendance/batch`.
+
+- Header wajib: `X-Device-Timestamp` (epoch detik) dan `X-Device-Key` (hex HMAC-SHA256 atas `deviceSerial|timestamp|rawBody`), toleransi selisih timestamp 5 menit.
+- Body maks 50 event per batch; respons berisi `batchId` dan `results` per `eventUuid`: `accepted | duplicate | unknown | rejected` (dengan alasan dan status kehadiran bila diterima).
+- Pemrosesan menulis `attendance_events`, memperbarui `attendance_daily` sesuai prioritas, dan menambah outbox `attendance.recorded` hanya saat baris dibuat atau dinaikkan dari `system`.
 **Edge case**
 - QR tidak dikenal → `unknown`, LCD "Kartu tidak dikenal", tanpa baris absensi.
 - Scan kedua hari sama → `duplicate`, tidak mengubah `check_in_at`.
