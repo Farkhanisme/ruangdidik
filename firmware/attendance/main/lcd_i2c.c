@@ -18,17 +18,26 @@ static const char *TAG = "lcd_i2c";
 static i2c_master_bus_handle_t s_bus = NULL;
 static i2c_master_dev_handle_t s_dev = NULL;
 static bool s_ready = false;
+static char s_shadow[LCD_ROWS][LCD_COLS + 1];
+static bool s_shadow_valid = false;
+static unsigned int s_errors = 0;
 
 static esp_err_t pcf_write(uint8_t value) {
   if (!s_dev) return ESP_ERR_INVALID_STATE;
-  return i2c_master_transmit(s_dev, &value, 1, 50);
+  esp_err_t err = i2c_master_transmit(s_dev, &value, 1, 50);
+  if (err != ESP_OK) {
+    if (s_errors++ % 25 == 0) {
+      ESP_LOGW(TAG, "tulis I2C gagal: %s", esp_err_to_name(err));
+    }
+  }
+  return err;
 }
 
 static void pulse_enable(uint8_t value) {
   pcf_write((uint8_t)(value | LCD_ENABLE));
-  esp_rom_delay_us(1);
+  esp_rom_delay_us(2);
   pcf_write((uint8_t)(value & ~LCD_ENABLE));
-  esp_rom_delay_us(50);
+  esp_rom_delay_us(60);
 }
 
 static void send_nibble(uint8_t nibble, bool rs) {
@@ -43,7 +52,7 @@ static void send_byte(uint8_t value, bool rs) {
 
 static void send_command(uint8_t command, bool slow) {
   send_byte(command, false);
-  if (slow) vTaskDelay(pdMS_TO_TICKS(2));
+  if (slow) vTaskDelay(pdMS_TO_TICKS(5));
 }
 
 esp_err_t lcd_init(void) {
@@ -81,7 +90,7 @@ esp_err_t lcd_init(void) {
   i2c_device_config_t dev_config = {
     .dev_addr_length = I2C_ADDR_BIT_LEN_7,
     .device_address = address,
-    .scl_speed_hz = 100000,
+    .scl_speed_hz = 50000,
   };
   err = i2c_master_bus_add_device(s_bus, &dev_config, &s_dev);
   if (err != ESP_OK) {
@@ -90,18 +99,20 @@ esp_err_t lcd_init(void) {
     return err;
   }
 
-  vTaskDelay(pdMS_TO_TICKS(50));
+  vTaskDelay(pdMS_TO_TICKS(100));
   pcf_write(LCD_BACKLIGHT);
   for (int i = 0; i < 3; i++) {
     send_nibble(0x03, false);
-    esp_rom_delay_us(5000);
+    vTaskDelay(pdMS_TO_TICKS(10));
   }
   send_nibble(0x02, false);
-  esp_rom_delay_us(200);
-  send_command(0x28, false); // 4-bit, 2 baris
-  send_command(0x0c, false); // display ON, cursor OFF
-  send_command(0x06, false); // increment, no shift
-  send_command(0x01, true);  // clear
+  vTaskDelay(pdMS_TO_TICKS(5));
+  send_command(0x28, true); // 4-bit, 2 baris
+  send_command(0x08, true); // display off
+  send_command(0x01, true); // clear
+  send_command(0x06, true); // increment, no shift
+  send_command(0x0c, true); // display on, cursor off
+  s_shadow_valid = false;
   s_ready = true;
   ESP_LOGI(TAG, "LCD siap di alamat 0x%02x", address);
   return ESP_OK;
@@ -114,6 +125,7 @@ bool lcd_is_ready(void) {
 void lcd_clear(void) {
   if (!s_ready) return;
   send_command(0x01, true);
+  s_shadow_valid = false;
 }
 
 static void set_cursor(uint8_t col, uint8_t row) {
@@ -139,7 +151,10 @@ void lcd_show(const char *line1, const char *line2, const char *line3, const cha
   char row[LCD_COLS + 1];
   for (uint8_t r = 0; r < LCD_ROWS; r++) {
     copy_line(row, lines[r]);
+    if (s_shadow_valid && strcmp(row, s_shadow[r]) == 0) continue;
     set_cursor(0, r);
     for (int i = 0; i < LCD_COLS; i++) send_byte((uint8_t)row[i], true);
+    memcpy(s_shadow[r], row, sizeof(s_shadow[r]));
   }
+  s_shadow_valid = true;
 }

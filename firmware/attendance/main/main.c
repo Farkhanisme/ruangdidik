@@ -37,7 +37,10 @@ void app_main(void) {
 
   bool lcd_ok = lcd_init() == ESP_OK;
   feedback_init();
-  if (lcd_ok) lcd_show("SIMOS ABSENSI", "BOOT...", "", "");
+  if (lcd_ok) {
+    lcd_show("SIMOS ABSENSI", "LCD 20x4 OK", "1234567890ABCDEFGHIJ", "Tes tampilan LCD");
+    vTaskDelay(pdMS_TO_TICKS(1200));
+  }
 
   bool queue_ok = event_queue_init() == ESP_OK;
   app_config_t config;
