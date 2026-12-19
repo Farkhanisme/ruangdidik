@@ -4,8 +4,10 @@ import { buildApp } from './app.js';
 import { registerAcademicRoutes } from './academic/routes.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { parseDeviceSecretKey } from './attendance/crypto.js';
+import { runAbsentJob } from './attendance/absent-job.js';
 import { registerAttendanceIotRoutes } from './attendance/iot-routes.js';
 import { registerAttendanceRoutes } from './attendance/routes.js';
+import { registerAttendanceSettingsRoutes } from './attendance/settings-routes.js';
 import { env } from './config.js';
 import { appDatabaseUrl } from './db.js';
 import { registerUserRoutes } from './identity/routes.js';
@@ -72,6 +74,7 @@ registerAttendanceRoutes(app, {
   deviceSecretKey,
 });
 registerAttendanceIotRoutes(app, { pool: db, deviceSecretKey });
+registerAttendanceSettingsRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerMediaRoutes(app, {
   pool: db,
   secret: env.AUTH_SECRET,
@@ -88,8 +91,28 @@ registerCustodyRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerLoanRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerPeriodRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 
+const ABSENT_JOB_INTERVAL_MS = 5 * 60_000;
+const runAbsentScheduled = () => {
+  void runAbsentJob(db)
+    .then((summary) => {
+      if (summary.inserted > 0) {
+        app.log.info(
+          { inserted: summary.inserted, schools: summary.schools },
+          'attendance absent job selesai',
+        );
+      }
+    })
+    .catch((error) => {
+      app.log.error({ err: error }, 'attendance absent job gagal');
+    });
+};
+runAbsentScheduled();
+const absentJobTimer = setInterval(runAbsentScheduled, ABSENT_JOB_INTERVAL_MS);
+absentJobTimer.unref();
+
 async function shutdown(signal: string): Promise<void> {
   app.log.info({ signal }, 'shutting down');
+  clearInterval(absentJobTimer);
   await app.close();
   await db.end();
   redis.disconnect();

@@ -387,6 +387,11 @@ LCD hanya teks: 4 baris × 20 kolom, tanpa grafis/warna. Semua umpan balik harus
 - Job harian menandai `absent` (`source='system'`) untuk siswa tanpa event setelah `absent_after` (kecuali libur). Baris `system` boleh dinaikkan oleh scan berikutnya (lihat P2.2).
 - **Edge case**: koreksi saat siswa sudah punya event → mengubah status, bukan menambah baris; koreksi ganda → yang terakhir + audit.
 
+**Output/API pengaturan, kalender, job**
+- `GET/PATCH /v1/attendance/settings`: zona waktu sekolah (`schools.timezone`), `checkInOpen`, `lateAfter`, `absentAfter`, `faceThreshold`; GET butuh `attendance.read`, PATCH butuh `attendance.manage`. Urutan waktu wajib `checkInOpen < lateAfter < absentAfter`.
+- `GET /v1/attendance/calendar?from=&to=`, `PUT /v1/attendance/calendar/:day` (`school_day|holiday|event`), `DELETE /v1/attendance/calendar/:day`; perubahan butuh `attendance.manage`.
+- Job `absent` berjalan di API setiap 5 menit; memakai zona waktu sekolah, melewati hari `holiday`, serta Sabtu/Minggu tanpa penanda `school_day`; membuat `attendance_daily` `absent`/`system` untuk siswa aktif tanpa baris, dan menulis outbox `attendance.recorded` (origin `absent_job`). Idempoten saat dijalankan ulang.
+
 ## P2.5 Face Recognition (Opsional, setelah QR stabil)
 
 - Enrollment: unggah 3 foto → Python menghasilkan 3 embedding → pilih kualitas terbaik → simpan 1 embedding aktif + consent.
