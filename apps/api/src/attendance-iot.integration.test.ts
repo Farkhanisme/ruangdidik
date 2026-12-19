@@ -264,6 +264,7 @@ describe('POST /v1/iot/attendance/batch', () => {
       eventUuid: firstEvent.eventUuid,
       result: 'accepted',
       attendanceStatus: 'present',
+      studentName: `iot_siswa_a1_${id}`,
     });
 
     const eventRow = await owner.query(
@@ -296,9 +297,10 @@ describe('POST /v1/iot/attendance/batch', () => {
 
     const repeat = await sendBatch(serial, device.secret, [firstEvent]);
     expect(repeat.statusCode).toBe(200);
-    expect(repeat.json().data.results[0]).toEqual({
+    expect(repeat.json().data.results[0]).toMatchObject({
       eventUuid: firstEvent.eventUuid,
       result: 'duplicate',
+      studentName: `iot_siswa_a1_${id}`,
     });
 
     const secondEvent = qrEvent(qrA1, at('07:30:00'));
@@ -371,9 +373,10 @@ describe('POST /v1/iot/attendance/batch', () => {
       result: 'accepted',
       attendanceStatus: 'late',
     });
-    expect(byUuid.get(manualEvent.eventUuid)).toEqual({
+    expect(byUuid.get(manualEvent.eventUuid)).toMatchObject({
       eventUuid: manualEvent.eventUuid,
       result: 'duplicate',
+      studentName: `iot_siswa_a3_${id}`,
     });
     expect(byUuid.get(unknownEvent.eventUuid)).toEqual({
       eventUuid: unknownEvent.eventUuid,

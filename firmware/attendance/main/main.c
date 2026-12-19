@@ -12,7 +12,9 @@
 #include "lcd_i2c.h"
 #include "nvs_flash.h"
 #include "qr_camera.h"
+#include "sync_manager.h"
 #include "time_service.h"
+#include "token_cache.h"
 #include "wifi_manager.h"
 
 static const char *TAG = "main";
@@ -68,9 +70,12 @@ void app_main(void) {
     while (true) vTaskDelay(pdMS_TO_TICKS(1000));
   }
 
+  sync_manager_start(&config);
+
   bool camera_ready = false;
   char last_message[LCD_COLS + 1] = "MENUNGGU WIFI";
   char last_token[APP_SECRET_MAX + 1] = "";
+  char last_display[LCD_COLS + 1] = "Arahkan kartu QR";
   TickType_t last_token_at = 0;
   TickType_t last_lcd_at = 0;
 
@@ -114,27 +119,37 @@ void app_main(void) {
           snprintf(last_token, sizeof(last_token), "%s", token);
           last_token_at = now;
           if (!app_token_safe(token, APP_SECRET_MAX)) {
+            snprintf(last_display, sizeof(last_display), "QR TIDAK VALID");
             snprintf(last_message, sizeof(last_message), "QR TIDAK VALID");
             feedback_scan_error();
-          } else if (!queue_ok) {
-            snprintf(last_message, sizeof(last_message), "FS GAGAL");
-            feedback_scan_error();
-          } else if (event_queue_full()) {
-            snprintf(last_message, sizeof(last_message), "ANTREAN PENUH");
-            feedback_scan_error();
           } else {
-            char captured_at[21];
-            char event_uuid[37];
-            time_service_now_iso(captured_at);
-            app_uuid_v4(event_uuid);
-            esp_err_t err = event_queue_push(token, captured_at, event_uuid);
-            if (err == ESP_OK) {
-              snprintf(last_message, sizeof(last_message), "TERSIMPAN");
-              feedback_scan_ok();
-              ESP_LOGI(TAG, "QR tersimpan: %s", event_uuid);
+            char cached_name[101];
+            if (token_cache_lookup(token, cached_name, sizeof(cached_name))) {
+              snprintf(last_display, sizeof(last_display), "%.20s", cached_name);
             } else {
-              snprintf(last_message, sizeof(last_message), "GAGAL SIMPAN");
+              snprintf(last_display, sizeof(last_display), "QR %.12s", token);
+            }
+            if (!queue_ok) {
+              snprintf(last_message, sizeof(last_message), "FS GAGAL");
               feedback_scan_error();
+            } else if (event_queue_full()) {
+              snprintf(last_message, sizeof(last_message), "ANTREAN PENUH");
+              feedback_scan_error();
+            } else {
+              char captured_at[21];
+              char event_uuid[37];
+              time_service_now_iso(captured_at);
+              app_uuid_v4(event_uuid);
+              esp_err_t err = event_queue_push(token, captured_at, event_uuid);
+              if (err == ESP_OK) {
+                snprintf(last_message, sizeof(last_message), "TERSIMPAN");
+                feedback_scan_ok();
+                sync_manager_notify();
+                ESP_LOGI(TAG, "QR tersimpan: %s", event_uuid);
+              } else {
+                snprintf(last_message, sizeof(last_message), "GAGAL SIMPAN");
+                feedback_scan_error();
+              }
             }
           }
         }
@@ -149,14 +164,19 @@ void app_main(void) {
     if (lcd_ok && (now - last_lcd_at) >= pdMS_TO_TICKS(200)) {
       last_lcd_at = now;
       char line2[LCD_COLS + 1];
-      char line4[LCD_COLS + 1];
       snprintf(line2, sizeof(line2), "%-8s Q:%03d", online ? "ONLINE" : "OFFLINE", event_queue_count());
-      if (last_token[0] != '\0') {
-        snprintf(line4, sizeof(line4), "QR %.12s", last_token);
-      } else {
-        snprintf(line4, sizeof(line4), "Arahkan kartu QR");
+      const char *status_message = last_message;
+      sync_state_t sync_state = sync_manager_state();
+      if (sync_state == SYNC_SENDING) {
+        status_message = "MENGIRIM...";
+      } else if (sync_state == SYNC_SUCCESS) {
+        status_message = "TERKIRIM";
+      } else if (sync_state == SYNC_ERROR) {
+        status_message = "GAGAL SINKRON";
+      } else if (sync_state == SYNC_WAIT_TIME) {
+        status_message = "MENUNGGU NTP";
       }
-      lcd_show(config.device_serial, line2, last_message, line4);
+      lcd_show(config.device_serial, line2, status_message, last_display);
     }
   }
 }

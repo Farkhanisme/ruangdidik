@@ -344,7 +344,7 @@ Flag dihitung (`integrity_flag_count`) dan ditampilkan ke pengawas. **Tidak** me
 **Output/API**: `POST /v1/iot/attendance/batch`.
 
 - Header wajib: `X-Device-Timestamp` (epoch detik) dan `X-Device-Key` (hex HMAC-SHA256 atas `deviceSerial|timestamp|rawBody`), toleransi selisih timestamp 5 menit.
-- Body maks 50 event per batch; respons berisi `batchId` dan `results` per `eventUuid`: `accepted | duplicate | unknown | rejected` (dengan alasan dan status kehadiran bila diterima).
+- Body maks 50 event per batch; respons berisi `batchId` dan `results` per `eventUuid`: `accepted | duplicate | unknown | rejected` (dengan alasan, `studentName` bila QR dikenali, dan status kehadiran bila diterima).
 - Pemrosesan menulis `attendance_events`, memperbarui `attendance_daily` sesuai prioritas, dan menambah outbox `attendance.recorded` hanya saat baris dibuat atau dinaikkan dari `system`.
 **Edge case**
 - QR tidak dikenal → `unknown`, LCD "Kartu tidak dikenal", tanpa baris absensi.
@@ -379,6 +379,7 @@ LCD hanya teks: 4 baris × 20 kolom, tanpa grafis/warna. Semua umpan balik harus
 - Hapus dari antrean hanya setelah status final per UUID.
 - Indikator LCD: `online/offline`, jumlah antrean, hasil scan terakhir.
 - **DoD**: uji offline 1 jam dengan 100 scan; setelah online semua tersinkron, nol duplikat.
+- Firmware T8.8 mengirim batch hingga 50 event ke `/api/v1/iot/attendance/batch` dengan header HMAC dan timestamp, menghapus event dari LittleFS hanya setelah status final, memakai backoff 1–60 detik + jitter, serta menyimpan nama siswa dari respons ke cache token lokal (`/littlefs/tokens.tsv`) untuk ditampilkan di LCD.
 
 ## P2.4 Rekap & Koreksi
 

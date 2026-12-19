@@ -44,9 +44,17 @@ Buzzer dan LED belum terpasang; driver opsional tersedia dengan `CONFIG_SIMOS_BU
   - baris 3: status hasil scan/portal;
   - baris 4: prefix token QR terakhir.
 - Antrean event durable di LittleFS (`/littlefs/queue/NNNNNNNNNN.json`, maksimal 1000 event, FIFO), disimpan dengan write sementara + `fsync` + rename.
+- Sinkronisasi batch T8.8:
+  - mengirim maksimal 50 event FIFO ke `POST {api_base_url}/api/v1/iot/attendance/batch`;
+  - header `X-Device-Timestamp` dan `X-Device-Key` (HMAC-SHA256);
+  - HTTPS dengan certificate bundle ESP-IDF;
+  - event dihapus dari antrean hanya setelah respons berisi status final;
+  - backoff eksponensial 1–60 detik + jitter;
+  - cache nama siswa di `/littlefs/tokens.tsv` dari respons `studentName` dan ditampilkan di LCD;
+  - indikator LCD: `MENGIRIM...`, `TERKIRIM`, `GAGAL SINKRON`, `MENUNGGU NTP`, serta jumlah antrean.
 - Kamera dan LCD tidak memakai buzzer/LED; feedback suara/cahaya opsional.
 
-Pengiriman batch ke server (`/v1/iot/attendance/batch`), backoff, dan cache token siswa dikerjakan pada T8.8.
+Pengujian end-to-end pengiriman batch dan provisioning WiFi dilakukan pada T8.10 setelah perangkat diberi kredensial server.
 
 ## Build
 
@@ -82,4 +90,4 @@ Jika kamera gagal inisialisasi, LCD menampilkan `KAMERA GAGAL` dan mencoba ulang
 - Board terdeteksi sebagai ESP32-S3 QFN56 rev v0.2, 16 MB flash, 8 MB PSRAM octal.
 - Build ESP-IDF v5.5.7 berhasil; firmware flashed via `/dev/ttyACM0`.
 - Log boot: LCD 2004 terdeteksi di alamat I2C `0x27`, LittleFS terpasang, SoftAP `SIMOS-2369` aktif, kamera `OV5640` terdeteksi pada SCCB `0x3c` (PID `0x5640`) dengan mapping pin default.
-- Provisioning WiFi dan scan QR nyata belum diuji sampai kredensial WiFi dan device secret dimasukkan lewat portal.
+- Provisioning WiFi, pengiriman batch HTTP, dan scan QR nyata belum diuji sampai kredensial WiFi dan device secret dimasukkan lewat portal.

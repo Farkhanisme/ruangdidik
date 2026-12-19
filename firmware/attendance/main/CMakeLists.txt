@@ -8,6 +8,8 @@ idf_component_register(
     "time_service.c"
     "qr_camera.c"
     "event_queue.c"
+    "token_cache.c"
+    "sync_manager.c"
     "feedback.c"
   INCLUDE_DIRS "."
   REQUIRES
@@ -16,11 +18,14 @@ idf_component_register(
     esp_event
     esp_netif
     esp_http_server
+    esp_http_client
     esp_timer
     driver
     esp_driver_i2c
     esp_driver_gpio
     lwip
+    mbedtls
+    json
     espressif__esp32-camera
     espressif__quirc
     joltwallet__littlefs

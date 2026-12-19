@@ -54,6 +54,7 @@ interface EventOutcome {
   result: EventResult;
   reason?: string;
   attendanceStatus?: 'present' | 'late';
+  studentName?: string;
 }
 
 export interface AttendanceIotDeps {
@@ -135,6 +136,7 @@ async function recordAttendanceEvent(
     result: 'unknown' | 'rejected',
     reason: string,
     studentId: string | null = null,
+    studentName?: string,
   ): Promise<EventOutcome> => {
     const stored = await insertEvent(client, {
       schoolId: input.schoolId,
@@ -144,8 +146,19 @@ async function recordAttendanceEvent(
       result,
       raw: { ...raw, reason },
     });
-    if (!stored) return { eventUuid: event.eventUuid, result: 'duplicate' };
-    return { eventUuid: event.eventUuid, result, reason };
+    if (!stored) {
+      return {
+        eventUuid: event.eventUuid,
+        result: 'duplicate',
+        ...(studentName ? { studentName } : {}),
+      };
+    }
+    return {
+      eventUuid: event.eventUuid,
+      result,
+      reason,
+      ...(studentName ? { studentName } : {}),
+    };
   };
 
   if (event.source !== 'qr') return precheck('rejected', 'SOURCE_UNSUPPORTED');
@@ -167,10 +180,11 @@ async function recordAttendanceEvent(
 
   const { rows: students } = await client.query<{
     id: string;
+    full_name: string;
     status: string;
     user_status: string;
   }>(
-    `select s.id, s.status, u.status as user_status
+    `select s.id, s.full_name, s.status, u.status as user_status
        from students s
        join users u on u.id = s.user_id
       where s.qr_token = $1`,
@@ -179,7 +193,7 @@ async function recordAttendanceEvent(
   const student = students[0];
   if (!student) return precheck('unknown', 'QR_UNKNOWN');
   if (student.status !== 'active' || student.user_status !== 'active') {
-    return precheck('rejected', 'STUDENT_INACTIVE', student.id);
+    return precheck('rejected', 'STUDENT_INACTIVE', student.id, student.full_name);
   }
 
   const inserted = await insertEvent(client, {
@@ -190,7 +204,9 @@ async function recordAttendanceEvent(
     result: 'accepted',
     raw,
   });
-  if (!inserted) return { eventUuid: event.eventUuid, result: 'duplicate' };
+  if (!inserted) {
+    return { eventUuid: event.eventUuid, result: 'duplicate', studentName: student.full_name };
+  }
 
   const arrival = classifyArrival(
     local.time,
@@ -233,11 +249,20 @@ async function recordAttendanceEvent(
     if (!existing) throw new Error('attendance_daily conflict row tidak ditemukan');
     if (existing.locked) {
       await markEventResult(client, inserted.id, 'rejected', 'ATTENDANCE_LOCKED');
-      return { eventUuid: event.eventUuid, result: 'rejected', reason: 'ATTENDANCE_LOCKED' };
+      return {
+        eventUuid: event.eventUuid,
+        result: 'rejected',
+        reason: 'ATTENDANCE_LOCKED',
+        studentName: student.full_name,
+      };
     }
     if (existing.source !== 'system') {
       await markEventResult(client, inserted.id, 'duplicate', 'ALREADY_RECORDED');
-      return { eventUuid: event.eventUuid, result: 'duplicate' };
+      return {
+        eventUuid: event.eventUuid,
+        result: 'duplicate',
+        studentName: student.full_name,
+      };
     }
     upgradedFrom = existing.source;
     const { rows: updatedRows } = await client.query<{ id: string }>(
@@ -250,7 +275,12 @@ async function recordAttendanceEvent(
     dailyId = updatedRows[0]?.id;
     if (!dailyId) {
       await markEventResult(client, inserted.id, 'rejected', 'ATTENDANCE_LOCKED');
-      return { eventUuid: event.eventUuid, result: 'rejected', reason: 'ATTENDANCE_LOCKED' };
+      return {
+        eventUuid: event.eventUuid,
+        result: 'rejected',
+        reason: 'ATTENDANCE_LOCKED',
+        studentName: student.full_name,
+      };
     }
   }
 
@@ -277,6 +307,7 @@ async function recordAttendanceEvent(
     eventUuid: event.eventUuid,
     result: 'accepted',
     attendanceStatus: arrival.status,
+    studentName: student.full_name,
   };
 }
 
