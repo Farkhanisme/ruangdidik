@@ -237,11 +237,16 @@ export interface UserPermissions {
 export const getUserPermissions = (userId: string) =>
   call<UserPermissions>(`/v1/users/${userId}/permissions`);
 
-export const addSubRole = (userId: string, code: string) =>
-  call(`/v1/users/${userId}/sub-roles`, { method: 'POST', body: JSON.stringify({ code }) });
+export const addSubRole = (userId: string, subRoleId: string) =>
+  call(`/v1/users/${userId}/sub-roles`, {
+    method: 'POST',
+    body: JSON.stringify({ subRoleId }),
+  });
 
-export const removeSubRole = (userId: string, code: string) =>
-  call(`/v1/users/${userId}/sub-roles/${encodeURIComponent(code)}`, { method: 'DELETE' });
+export const removeSubRole = (userId: string, subRoleId: string) =>
+  call(`/v1/users/${userId}/sub-roles/${encodeURIComponent(subRoleId)}`, {
+    method: 'DELETE',
+  });
 
 export const createAssignment = (input: {
   userId: string;

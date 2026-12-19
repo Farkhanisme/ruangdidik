@@ -450,6 +450,10 @@ export function registerRbacRoutes(app: FastifyInstance, deps: RbacDeps): void {
     }
     const actor = await authorize(deps.can, request, 'role.manage');
     const input = body.data;
+    const windowStart = input.validFrom ? new Date(input.validFrom) : new Date();
+    if (input.validTo && new Date(input.validTo).getTime() <= windowStart.getTime()) {
+      throw new DomainError('VALIDATION_ERROR', 'Waktu selesai harus setelah waktu mulai', 400);
+    }
 
     const created = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const user = await findUser(client, input.userId);

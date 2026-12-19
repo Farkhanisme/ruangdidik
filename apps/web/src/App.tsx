@@ -73,6 +73,7 @@ import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
 import { FinancePage } from './FinancePage.js';
 import { RolesPage } from './RolesPage.js';
+import { UserAssignments } from './components/rbac/user-assignments.js';
 import { downloadCsv } from './lib/csv.js';
 import { ROLES, roleLabel } from './lib/roles.js';
 import {
@@ -377,11 +378,13 @@ function SubRolePanel({
     void load();
   }, [load]);
 
-  const toggle = async (code: string, assigned: boolean) => {
+  const toggle = async (subRole: SubRole, assigned: boolean) => {
     setError('');
-    setBusyRole(code);
+    setBusyRole(subRole.id);
     try {
-      await (assigned ? removeSubRole(user.id, code) : addSubRole(user.id, code));
+      await (assigned
+        ? removeSubRole(user.id, subRole.id)
+        : addSubRole(user.id, subRole.id));
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -474,21 +477,24 @@ function SubRolePanel({
         ) : (
           <ul className="grid gap-2">
             {applicable.map((role) => {
-              const assigned = current.subRoles.includes(role.code);
+              const assigned = current.subRolesDetail.some((item) => item.id === role.id);
               return (
-                <li key={role.code} className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2 text-sm">
+                <li key={role.id} className="flex items-center justify-between gap-3">
+                  <span className="flex flex-wrap items-center gap-2 text-sm">
                     {role.name}
-                    <Badge variant="secondary">{role.code}</Badge>
+                    <code className="text-xs text-muted-foreground">{role.code}</code>
+                    <Badge variant={role.scope === 'global' ? 'secondary' : 'outline'}>
+                      {role.scope === 'global' ? 'Global' : 'Sekolah'}
+                    </Badge>
                   </span>
                   <Button
                     type="button"
                     size="sm"
                     variant={assigned ? 'outline' : 'default'}
-                    disabled={busyRole === role.code}
-                    onClick={() => void toggle(role.code, assigned)}
+                    disabled={busyRole === role.id}
+                    onClick={() => void toggle(role, assigned)}
                   >
-                    {busyRole === role.code ? 'Memproses…' : assigned ? 'Lepas' : 'Tambah'}
+                    {busyRole === role.id ? 'Memproses…' : assigned ? 'Lepas' : 'Tambah'}
                   </Button>
                 </li>
               );
@@ -500,18 +506,6 @@ function SubRolePanel({
             Izin dari peran: {current.rolePermissions.join(', ') || 'Belum ada'}
             <br />
             Izin dari sub-role: {current.subRolePermissions.join(', ') || 'Belum ada'}
-            <br />
-            Izin assignment aktif:{' '}
-            {activeAssignments.length === 0
-              ? 'Belum ada'
-              : activeAssignments
-                  .map((row) => {
-                    const fund = funds.find((item) => item.id === row.resource_id);
-                    const resource =
-                      row.resource_type === 'fund_component' ? ` (${fund?.code ?? 'dana'})` : '';
-                    return `${row.effect === 'deny' ? 'tolak' : 'izinkan'} ${row.permission_code}${resource}`;
-                  })
-                  .join(', ')}
           </p>
         )}
         {current?.subRoles.includes('waka_pengembangan') && (
@@ -554,6 +548,7 @@ function SubRolePanel({
             )}
           </div>
         )}
+        {current && <UserAssignments userId={user.id} current={current} onChanged={load} />}
         </div>
         <div className="flex justify-end border-t border-border pt-3">
           <Button type="button" variant="outline" onClick={onClose}>

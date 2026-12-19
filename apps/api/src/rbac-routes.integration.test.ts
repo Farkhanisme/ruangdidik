@@ -346,6 +346,21 @@ describe('assignment', () => {
     expect(unknownPermission.statusCode).toBe(400);
     expect(unknownPermission.json().error.code).toBe('PERMISSION_UNKNOWN');
 
+    const badWindow = await app.inject({
+      method: 'POST',
+      url: '/v1/assignments',
+      headers: bearer(adminToken),
+      payload: {
+        userId: teacherId,
+        permission: PERMISSION,
+        resourceType: 'school',
+        validFrom: '2026-01-02T00:00:00.000Z',
+        validTo: '2026-01-01T00:00:00.000Z',
+      },
+    });
+    expect(badWindow.statusCode).toBe(400);
+    expect(badWindow.json().error.code).toBe('VALIDATION_ERROR');
+
     const foreignFund = (
       await owner.query(
         "insert into fund_components (school_id, code, name, kind) values ($1, $2, 'Dana Tenant Lain', 'other_income') returning id",
