@@ -1,0 +1,27 @@
+idf_component_register(
+  SRCS
+    "main.c"
+    "app_util.c"
+    "lcd_i2c.c"
+    "config_store.c"
+    "wifi_manager.c"
+    "time_service.c"
+    "qr_camera.c"
+    "event_queue.c"
+    "feedback.c"
+  INCLUDE_DIRS "."
+  REQUIRES
+    nvs_flash
+    esp_wifi
+    esp_event
+    esp_netif
+    esp_http_server
+    esp_timer
+    driver
+    esp_driver_i2c
+    esp_driver_gpio
+    lwip
+    espressif__esp32-camera
+    espressif__quirc
+    joltwallet__littlefs
+)

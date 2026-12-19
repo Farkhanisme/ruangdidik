@@ -1,0 +1,15 @@
+menu "SIMOS Attendance Device"
+
+    config SIMOS_API_BASE_URL
+        string "Default API base URL"
+        default "https://ruangdidik.mtsmaariftieng.sch.id"
+
+    config SIMOS_BUZZER_GPIO
+        int "Buzzer GPIO (-1 = tidak terpasang)"
+        default -1
+
+    config SIMOS_LED_GPIO
+        int "LED GPIO (-1 = tidak terpasang)"
+        default -1
+
+endmenu

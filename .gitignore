@@ -3,6 +3,9 @@ samples/
 .pnpm-store/
 dist/
 build/
+managed_components/
+sdkconfig
+sdkconfig.old
 coverage/
 *.log
 .env
