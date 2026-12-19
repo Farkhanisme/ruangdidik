@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { CircleCheck, CircleMinus, Download, GraduationCap, Printer } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CircleCheck, CircleMinus, Download, GraduationCap, Plus, Printer } from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -13,6 +13,13 @@ import {
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import {
   Select,
@@ -147,7 +154,13 @@ function CredentialList({ student, onClose }: { student: CreatedStudent; onClose
   );
 }
 
-function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => void }) {
+function CreateStudent({
+  onCreated,
+  onCancel,
+}: {
+  onCreated: (student: CreatedStudent) => void;
+  onCancel: () => void;
+}) {
   const [classes, setClasses] = useState<ClassOption[]>([]);
   const [fullName, setFullName] = useState('');
   const [nisn, setNisn] = useState('');
@@ -204,12 +217,7 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
   };
 
   return (
-    <form onSubmit={submit}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Daftarkan siswa</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3">
+    <form onSubmit={submit} className="grid gap-4">
           <FormField label="Nama lengkap" htmlFor="student-name">
             <Input
               id="student-name"
@@ -289,16 +297,25 @@ function CreateStudent({ onCreated }: { onCreated: (student: CreatedStudent) => 
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
-          <Button type="submit" disabled={busy}>
-            {busy ? 'Menyimpan…' : 'Daftarkan'}
-          </Button>
-        </CardContent>
-      </Card>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>
+              {busy ? 'Menyimpan…' : 'Daftarkan'}
+            </Button>
+            <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+              Batal
+            </Button>
+          </div>
     </form>
   );
 }
 
-function ImportPanel({ onReport }: { onReport: (report: ImportReport) => void }) {
+function ImportPanel({
+  onReport,
+  onCancel,
+}: {
+  onReport: (report: ImportReport) => void;
+  onCancel: () => void;
+}) {
   const [fileName, setFileName] = useState('');
   const [csv, setCsv] = useState('');
   const [error, setError] = useState('');
@@ -334,29 +351,25 @@ function ImportPanel({ onReport }: { onReport: (report: ImportReport) => void })
   };
 
   return (
-    <form onSubmit={submit}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Import CSV</CardTitle>
-          <CardDescription>
-            Header wajib <code>nama</code>. Opsional: <code>nisn</code>, <code>kelas</code>,{' '}
-            <code>wali_nama</code>, <code>wali_telepon</code>, <code>wali_relasi</code>. Maks 200
-            baris, simpan sebagai CSV UTF-8.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-3">
-          <Input type="file" accept=".csv,text/csv" onChange={(event) => void pick(event)} />
-          {fileName && <p className="text-xs text-muted-foreground">{fileName}</p>}
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <Button type="submit" disabled={busy || !csv}>
-            {busy ? 'Mengunggah…' : 'Unggah'}
-          </Button>
-        </CardContent>
-      </Card>
+    <form onSubmit={submit} className="grid gap-4">
+      <label className="grid gap-2 text-sm font-medium">
+        Berkas CSV
+        <Input type="file" accept=".csv,text/csv" onChange={(event) => void pick(event)} />
+      </label>
+      {fileName && <p className="text-xs text-muted-foreground">{fileName}</p>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy || !csv}>
+          {busy ? 'Mengunggah…' : 'Unggah'}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          Batal
+        </Button>
+      </div>
     </form>
   );
 }
@@ -454,6 +467,10 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
   const [qrOpen, setQrOpen] = useState(false);
   const [qrClassId, setQrClassId] = useState('');
   const [qrBusy, setQrBusy] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const createReturnRef = useRef<HTMLButtonElement | null>(null);
+  const importReturnRef = useRef<HTMLButtonElement | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -551,12 +568,34 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
   };
 
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_336px]">
+    <div className="grid gap-4">
       <section className="grid min-w-0 gap-4">
         <PageHeader
           title="Siswa"
           description="Pendaftaran siswa, enrollment kelas, kredensial, dan kartu QR."
-        />
+        >
+          {canManage && (
+            <>
+              <Button
+                ref={createReturnRef}
+                type="button"
+                size="sm"
+                onClick={() => setCreateOpen(true)}
+              >
+                <Plus aria-hidden="true" /> Daftarkan siswa
+              </Button>
+              <Button
+                ref={importReturnRef}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setImportOpen(true)}
+              >
+                Import CSV
+              </Button>
+            </>
+          )}
+        </PageHeader>
         {created && <CredentialList student={created} onClose={() => setCreated(null)} />}
         {report && <ImportResult report={report} onClose={() => setReport(null)} />}
         {error && (
@@ -663,7 +702,7 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
                       <EmptyState
                         icon={GraduationCap}
                         title="Belum ada siswa"
-                        description="Daftarkan siswa lewat panel di samping atau impor CSV."
+                        description="Daftarkan siswa lewat tombol Daftarkan siswa atau impor CSV."
                       />
                     </TableCell>
                   </TableRow>
@@ -761,20 +800,74 @@ export function StudentsPage({ canManage }: { canManage: boolean }) {
         </AlertDialog>
       </section>
       {canManage && (
-        <aside className="grid min-w-0 gap-4">
-          <CreateStudent
-            onCreated={(student) => {
-              setCreated(student);
-              void load();
+        <>
+          <Dialog
+            open={createOpen}
+            onOpenChange={(open) => {
+              if (!open) setCreateOpen(false);
             }}
-          />
-          <ImportPanel
-            onReport={(result) => {
-              setReport(result);
-              void load();
+          >
+            <DialogContent
+              className="max-h-[92vh] overflow-y-auto sm:max-w-2xl"
+              onCloseAutoFocus={(event) => {
+                if (createReturnRef.current) {
+                  event.preventDefault();
+                  createReturnRef.current.focus();
+                }
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>Daftarkan siswa</DialogTitle>
+                <DialogDescription>
+                  Buat akun siswa, enrollment kelas, dan wali opsional. Kredensial sementara
+                  hanya tampil sekali.
+                </DialogDescription>
+              </DialogHeader>
+              <CreateStudent
+                onCreated={(student) => {
+                  setCreateOpen(false);
+                  setCreated(student);
+                  void load();
+                }}
+                onCancel={() => setCreateOpen(false)}
+              />
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
+            open={importOpen}
+            onOpenChange={(open) => {
+              if (!open) setImportOpen(false);
             }}
-          />
-        </aside>
+          >
+            <DialogContent
+              className="max-h-[92vh] overflow-y-auto"
+              onCloseAutoFocus={(event) => {
+                if (importReturnRef.current) {
+                  event.preventDefault();
+                  importReturnRef.current.focus();
+                }
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>Import CSV</DialogTitle>
+                <DialogDescription>
+                  Header wajib <code>nama</code>. Opsional: <code>nisn</code>,{' '}
+                  <code>kelas</code>, <code>wali_nama</code>, <code>wali_telepon</code>,{' '}
+                  <code>wali_relasi</code>. Maks 200 baris, simpan sebagai CSV UTF-8.
+                </DialogDescription>
+              </DialogHeader>
+              <ImportPanel
+                onReport={(result) => {
+                  setImportOpen(false);
+                  setReport(result);
+                  void load();
+                }}
+                onCancel={() => setImportOpen(false)}
+              />
+            </DialogContent>
+          </Dialog>
+        </>
       )}
     </div>
   );
