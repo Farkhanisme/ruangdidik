@@ -7,6 +7,7 @@ import { parseDeviceSecretKey } from './attendance/crypto.js';
 import { runAbsentJob } from './attendance/absent-job.js';
 import { registerAttendanceCorrectionRoutes } from './attendance/corrections-routes.js';
 import { registerAttendanceIotRoutes } from './attendance/iot-routes.js';
+import { registerAttendanceReportRoutes } from './attendance/report-routes.js';
 import { registerAttendanceRoutes } from './attendance/routes.js';
 import { registerAttendanceSettingsRoutes } from './attendance/settings-routes.js';
 import { env } from './config.js';
@@ -77,6 +78,7 @@ registerAttendanceRoutes(app, {
 registerAttendanceIotRoutes(app, { pool: db, deviceSecretKey });
 registerAttendanceSettingsRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerAttendanceCorrectionRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
+registerAttendanceReportRoutes(app, { pool: db, secret: env.AUTH_SECRET, can });
 registerMediaRoutes(app, {
   pool: db,
   secret: env.AUTH_SECRET,
