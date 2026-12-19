@@ -39,7 +39,7 @@ void app_main(void) {
   feedback_init();
   if (lcd_ok) {
     lcd_show("SIMOS ABSENSI", "LCD 20x4 OK", "1234567890ABCDEFGHIJ", "Tes tampilan LCD");
-    vTaskDelay(pdMS_TO_TICKS(1200));
+    vTaskDelay(pdMS_TO_TICKS(10000));
   }
 
   bool queue_ok = event_queue_init() == ESP_OK;
@@ -81,11 +81,19 @@ void app_main(void) {
   char last_display[LCD_COLS + 1] = "Arahkan kartu QR";
   TickType_t last_token_at = 0;
   TickType_t last_lcd_at = 0;
+  TickType_t last_lcd_retry_at = 0;
 
   if (lcd_ok) lcd_show(config.device_serial, "Menghubungkan", "WiFi...", "");
 
   while (true) {
     wifi_manager_tick();
+    if (!lcd_ok) {
+      TickType_t retry_now = xTaskGetTickCount();
+      if (last_lcd_retry_at == 0 || (retry_now - last_lcd_retry_at) >= pdMS_TO_TICKS(2000)) {
+        last_lcd_retry_at = retry_now;
+        lcd_ok = lcd_init() == ESP_OK;
+      }
+    }
     bool online = wifi_is_connected();
     bool synced = time_service_is_synced();
     feedback_set_online(online);

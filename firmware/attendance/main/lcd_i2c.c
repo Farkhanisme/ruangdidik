@@ -11,7 +11,7 @@
 static const char *TAG = "lcd_i2c";
 
 #define LCD_I2C_PORT I2C_NUM_0
-#define LCD_BACKLIGHT 0x08
+#define LCD_BACKLIGHT 0x00
 #define LCD_ENABLE 0x04
 #define LCD_RS 0x01
 
@@ -74,11 +74,14 @@ esp_err_t lcd_init(void) {
 
   uint8_t address = 0;
   const uint8_t candidates[] = { 0x27, 0x3f };
-  for (size_t i = 0; i < sizeof(candidates); i++) {
-    if (i2c_master_probe(s_bus, candidates[i], 100) == ESP_OK) {
-      address = candidates[i];
-      break;
+  for (int attempt = 0; attempt < 5 && address == 0; attempt++) {
+    for (size_t i = 0; i < sizeof(candidates); i++) {
+      if (i2c_master_probe(s_bus, candidates[i], 100) == ESP_OK) {
+        address = candidates[i];
+        break;
+      }
     }
+    if (address == 0) vTaskDelay(pdMS_TO_TICKS(100));
   }
   if (address == 0) {
     ESP_LOGE(TAG, "LCD I2C tidak ditemukan di 0x27/0x3f");
