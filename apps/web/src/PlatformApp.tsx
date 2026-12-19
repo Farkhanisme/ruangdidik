@@ -64,6 +64,7 @@ import {
   type School,
 } from './platformApi.js';
 import { ThemeToggle } from './ThemeToggle.js';
+import { PlatformRolesPage } from './PlatformRolesPage.js';
 
 const errorText = (error: unknown) =>
   error instanceof PlatformError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
@@ -742,6 +743,7 @@ function SystemHealth() {
 export function PlatformApp() {
   const [user, setUser] = useState<PlatformUser | null>(null);
   const [ready, setReady] = useState(false);
+  const [section, setSection] = useState<'schools' | 'roles'>('schools');
 
   useEffect(() => {
     // Sesi platform hanya dicek lewat refresh token; halaman ini selalu di balik Access.
@@ -798,8 +800,34 @@ export function PlatformApp() {
           Keluar
         </Button>
       </header>
-      <SystemHealth />
-      <SchoolsPage />
+      <nav aria-label="Navigasi platform" className="mb-4 flex flex-wrap gap-1 border-b border-border pb-2">
+        <Button
+          type="button"
+          size="sm"
+          variant={section === 'schools' ? 'default' : 'ghost'}
+          aria-current={section === 'schools' ? 'page' : undefined}
+          onClick={() => setSection('schools')}
+        >
+          Sekolah
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={section === 'roles' ? 'default' : 'ghost'}
+          aria-current={section === 'roles' ? 'page' : undefined}
+          onClick={() => setSection('roles')}
+        >
+          Peran &amp; Izin
+        </Button>
+      </nav>
+      {section === 'roles' ? (
+        <PlatformRolesPage />
+      ) : (
+        <>
+          <SystemHealth />
+          <SchoolsPage />
+        </>
+      )}
     </div>
   );
 }

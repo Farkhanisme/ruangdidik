@@ -162,3 +162,53 @@ export const setSchoolStatus = (schoolId: string, status: 'active' | 'suspended'
     method: 'PATCH',
     body: JSON.stringify({ status }),
   });
+
+export interface PlatformSubRole {
+  id: string;
+  code: string;
+  name: string;
+  applies_to: string;
+  scope: 'global';
+  permissions: string[];
+}
+
+export interface PlatformPermissionRow {
+  code: string;
+  module: string;
+  description: string | null;
+}
+
+export interface PlatformRolePermissions {
+  role: string;
+  permissions: string[];
+}
+
+export const listPlatformPermissions = () =>
+  call<PlatformPermissionRow[]>('/v1/platform/permissions');
+
+export const listPlatformRoles = () => call<PlatformRolePermissions[]>('/v1/platform/roles');
+
+export const listPlatformSubRoles = () => call<PlatformSubRole[]>('/v1/platform/sub-roles');
+
+export const createPlatformSubRole = (input: {
+  code: string;
+  name: string;
+  applies_to: string;
+  permissions: string[];
+}) =>
+  call<PlatformSubRole>('/v1/platform/sub-roles', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const updatePlatformSubRole = (
+  id: string,
+  input: { name?: string; permissions?: string[] },
+) =>
+  call<PlatformSubRole>(`/v1/platform/sub-roles/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+
+export const deletePlatformSubRole = (id: string) =>
+  call<PlatformSubRole>(`/v1/platform/sub-roles/${id}`, { method: 'DELETE' });

@@ -21,14 +21,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.js';
-import { Input } from '@/components/ui/input.js';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select.js';
 import {
   Table,
   TableBody,
@@ -38,9 +30,9 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import { EmptyState } from './components/common/empty-state.js';
-import { FormField } from './components/common/form-field.js';
 import { PageHeader } from './components/common/page-header.js';
 import { TableLoadingRows } from './components/common/table-loading-rows.js';
+import { SubRoleForm } from './components/rbac/sub-role-form.js';
 import { toast } from 'sonner';
 import { ROLES, roleLabel } from './lib/roles.js';
 import {
@@ -58,178 +50,6 @@ import {
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
-
-type PermissionGroup = [module: string, items: PermissionRow[]];
-
-function groupPermissions(permissions: PermissionRow[]): PermissionGroup[] {
-  const sorted = [...permissions].sort(
-    (a, b) => a.module.localeCompare(b.module) || a.code.localeCompare(b.code),
-  );
-  const groups = new Map<string, PermissionRow[]>();
-  for (const permission of sorted) {
-    const items = groups.get(permission.module) ?? [];
-    items.push(permission);
-    groups.set(permission.module, items);
-  }
-  return [...groups];
-}
-
-function SubRoleForm({
-  editing,
-  permissionGroups,
-  onSaved,
-  onCancel,
-  onBusyChange,
-}: {
-  editing: SubRole | null;
-  permissionGroups: PermissionGroup[];
-  onSaved: () => void;
-  onCancel: () => void;
-  onBusyChange: (busy: boolean) => void;
-}) {
-  const [code, setCode] = useState(editing?.code ?? '');
-  const [name, setName] = useState(editing?.name ?? '');
-  const [appliesTo, setAppliesTo] = useState(editing?.applies_to ?? 'teacher_staff');
-  const [selected, setSelected] = useState<string[]>(editing?.permissions ?? []);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const togglePermission = (permission: string, checked: boolean) => {
-    setSelected((current) =>
-      checked
-        ? [...new Set([...current, permission])]
-        : current.filter((item) => item !== permission),
-    );
-  };
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    onBusyChange(true);
-    setError('');
-    try {
-      if (editing) {
-        await updateSubRole(editing.id, { name: name.trim(), permissions: selected });
-        toast.success(`Sub-role ${name.trim()} disimpan`);
-      } else {
-        await createSubRole({
-          code: code.trim(),
-          name: name.trim(),
-          applies_to: appliesTo,
-          permissions: selected,
-        });
-        toast.success(`Sub-role ${name.trim()} ditambahkan`);
-      }
-      onSaved();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-      onBusyChange(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="grid gap-4">
-      <FormField
-        label="Kode sub-role"
-        htmlFor="sub-role-code"
-        hint="Huruf kecil, angka, atau underscore; 2 sampai 50 karakter. Kode tidak dapat diubah."
-      >
-        <Input
-          id="sub-role-code"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-          pattern="[a-z][a-z0-9_]{1,49}"
-          maxLength={50}
-          disabled={Boolean(editing)}
-          required
-        />
-      </FormField>
-      <FormField label="Nama sub-role" htmlFor="sub-role-name">
-        <Input
-          id="sub-role-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          maxLength={100}
-          required
-        />
-      </FormField>
-      <FormField
-        label="Berlaku untuk peran"
-        htmlFor="sub-role-role"
-        hint="Peran tujuan tidak dapat diubah setelah sub-role dibuat."
-      >
-        <Select value={appliesTo} onValueChange={setAppliesTo} disabled={Boolean(editing)}>
-          <SelectTrigger id="sub-role-role" aria-label="Berlaku untuk peran">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {ROLES.map((role) => (
-              <SelectItem key={role.value} value={role.value}>
-                {role.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </FormField>
-      <fieldset className="grid gap-3">
-        <div>
-          <legend className="text-sm font-medium">Izin sub-role</legend>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Boleh kosong. Izin yang dipilih berlaku untuk semua pengguna yang memegang sub-role ini.
-          </p>
-        </div>
-        {permissionGroups.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Katalog izin belum tersedia.</p>
-        ) : (
-          permissionGroups.map(([module, items]) => (
-            <div
-              key={module}
-              className="grid gap-1 border-t border-border pt-3 first:border-t-0 first:pt-0"
-            >
-              <p className="text-sm font-semibold">{module}</p>
-              {items.map((permission) => (
-                <label
-                  key={permission.code}
-                  className="flex min-h-10 cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50"
-                >
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    checked={selected.includes(permission.code)}
-                    onChange={(event) => togglePermission(permission.code, event.target.checked)}
-                  />
-                  <span className="grid gap-0.5">
-                    <code className="text-xs font-medium">{permission.code}</code>
-                    {permission.description && (
-                      <span className="text-xs text-muted-foreground">
-                        {permission.description}
-                      </span>
-                    )}
-                  </span>
-                </label>
-              ))}
-            </div>
-          ))
-        )}
-      </fieldset>
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={busy}>
-          {busy ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Tambah sub-role'}
-        </Button>
-        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
-          Batal
-        </Button>
-      </div>
-    </form>
-  );
-}
 
 export function RolesPage({ onSessionChange }: { onSessionChange: () => void }) {
   const [subRoles, setSubRoles] = useState<SubRole[]>([]);
@@ -270,7 +90,6 @@ export function RolesPage({ onSessionChange }: { onSessionChange: () => void }) 
     void load();
   }, [load]);
 
-  const permissionGroups = useMemo(() => groupPermissions(permissions), [permissions]);
   const sortedRoles = useMemo(() => {
     const order = new Map(ROLES.map((role, index) => [role.value, index]));
     return [...roles].sort(
@@ -509,7 +328,20 @@ export function RolesPage({ onSessionChange }: { onSessionChange: () => void }) 
           <SubRoleForm
             key={editing?.id ?? 'new'}
             editing={editing}
-            permissionGroups={permissionGroups}
+            permissions={permissions}
+            formatError={errorText}
+            onSubmit={async (values) => {
+              if (editing) {
+                await updateSubRole(editing.id, {
+                  name: values.name,
+                  permissions: values.permissions,
+                });
+                toast.success(`Sub-role ${values.name} disimpan`);
+              } else {
+                await createSubRole(values);
+                toast.success(`Sub-role ${values.name} ditambahkan`);
+              }
+            }}
             onSaved={() => {
               setFormOpen(false);
               void load();
