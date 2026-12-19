@@ -643,7 +643,17 @@ function CreateUser({
   );
 }
 
-function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
+function UsersPage({
+  onSessionChange,
+  canCreate,
+  canResetPassword,
+  canManageRoles,
+}: {
+  onSessionChange: () => void;
+  canCreate: boolean;
+  canResetPassword: boolean;
+  canManageRoles: boolean;
+}) {
   const [rows, setRows] = useState<UserRow[]>([]);
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('all');
@@ -697,6 +707,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
   };
 
   const hasFilter = Boolean(search.trim() || role !== 'all');
+  const canActOnUsers = canResetPassword || canManageRoles;
 
   return (
     <div className="grid gap-4">
@@ -705,14 +716,16 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
           title="Pengguna"
           description="Kelola akun sekolah, kredensial sekali tampil, dan sub-role pengguna."
         >
-          <Button
-            ref={createReturnRef}
-            type="button"
-            size="sm"
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus aria-hidden="true" /> Buat pengguna
-          </Button>
+          {canCreate && (
+            <Button
+              ref={createReturnRef}
+              type="button"
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus aria-hidden="true" /> Buat pengguna
+            </Button>
+          )}
           <Button
             ref={passwordReturnRef}
             type="button"
@@ -810,9 +823,11 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                   <TableHead>Pengguna</TableHead>
                   <TableHead>Peran</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>
-                    <span className="sr-only">Aksi</span>
-                  </TableHead>
+                  {canActOnUsers && (
+                    <TableHead>
+                      <span className="sr-only">Aksi</span>
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -828,9 +843,11 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                         <TableCell>
                           <Skeleton className="h-6 w-20 rounded-full" />
                         </TableCell>
-                        <TableCell>
-                          <Skeleton className="ml-auto size-8" />
-                        </TableCell>
+                        {canActOnUsers && (
+                          <TableCell>
+                            <Skeleton className="ml-auto size-8" />
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))
                   : rows.map((row) => (
@@ -870,32 +887,46 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell>
-                          <RowActions
-                            label={`Aksi untuk ${row.username}`}
-                            items={[
-                              {
-                                label: 'Sub-role',
-                                onSelect: (trigger) => {
-                                  subRoleReturnRef.current = trigger;
-                                  setSelected(row);
-                                },
-                              },
-                              {
-                                label: 'Reset password',
-                                onSelect: (trigger) => {
-                                  resetReturnRef.current = trigger;
-                                  setResetTarget(row);
-                                },
-                              },
-                            ]}
-                          />
-                        </TableCell>
+                        {canActOnUsers && (
+                          <TableCell>
+                            <RowActions
+                              label={`Aksi untuk ${row.username}`}
+                              items={[
+                                ...(canManageRoles
+                                  ? [
+                                      {
+                                        label: 'Sub-role',
+                                        onSelect: (
+                                          trigger: HTMLButtonElement | null,
+                                        ) => {
+                                          subRoleReturnRef.current = trigger;
+                                          setSelected(row);
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                                ...(canResetPassword
+                                  ? [
+                                      {
+                                        label: 'Reset password',
+                                        onSelect: (
+                                          trigger: HTMLButtonElement | null,
+                                        ) => {
+                                          resetReturnRef.current = trigger;
+                                          setResetTarget(row);
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                 {!loading && rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={4}>
+                    <TableCell colSpan={canActOnUsers ? 4 : 3}>
                       <EmptyState
                         icon={Users}
                         title={
@@ -904,7 +935,9 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
                         description={
                           hasFilter
                             ? 'Coba kata kunci lain atau pilih semua peran.'
-                            : 'Buat akun pertama lewat tombol Buat pengguna.'
+                            : canCreate
+                              ? 'Buat akun pertama lewat tombol Buat pengguna.'
+                              : 'Belum ada akun yang dapat ditampilkan.'
                         }
                       />
                     </TableCell>
@@ -915,7 +948,7 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
           </CardContent>
         </Card>
 
-        {selected && (
+        {selected && canManageRoles && (
           <SubRolePanel
             user={selected}
             returnFocusRef={subRoleReturnRef}
@@ -923,36 +956,38 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
           />
         )}
 
-        <AlertDialog
-          open={Boolean(resetTarget)}
-          onOpenChange={(open) => {
-            if (!open) setResetTarget(null);
-          }}
-        >
-          <AlertDialogContent
-            onCloseAutoFocus={(event) => {
-              if (resetReturnRef.current) {
-                event.preventDefault();
-                resetReturnRef.current.focus();
-              }
+        {canResetPassword && (
+          <AlertDialog
+            open={Boolean(resetTarget)}
+            onOpenChange={(open) => {
+              if (!open) setResetTarget(null);
             }}
           >
-            <AlertDialogHeader>
-              <AlertDialogTitle className="break-words">
-                Reset password {resetTarget?.username}?
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                Semua sesi pengguna ini dicabut dan password sementara baru hanya tampil sekali.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Batal</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={() => void confirmReset()}>
-                Reset
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+            <AlertDialogContent
+              onCloseAutoFocus={(event) => {
+                if (resetReturnRef.current) {
+                  event.preventDefault();
+                  resetReturnRef.current.focus();
+                }
+              }}
+            >
+              <AlertDialogHeader>
+                <AlertDialogTitle className="break-words">
+                  Reset password {resetTarget?.username}?
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  Semua sesi pengguna ini dicabut dan password sementara baru hanya tampil sekali.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Batal</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={() => void confirmReset()}>
+                  Reset
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
       </section>
 
       <Dialog
@@ -986,37 +1021,39 @@ function UsersPage({ onSessionChange }: { onSessionChange: () => void }) {
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={createOpen}
-        onOpenChange={(open) => {
-          if (!open) setCreateOpen(false);
-        }}
-      >
-        <DialogContent
-          className="max-h-[92vh] overflow-y-auto"
-          onCloseAutoFocus={(event) => {
-            if (createReturnRef.current) {
-              event.preventDefault();
-              createReturnRef.current.focus();
-            }
+      {canCreate && (
+        <Dialog
+          open={createOpen}
+          onOpenChange={(open) => {
+            if (!open) setCreateOpen(false);
           }}
         >
-          <DialogHeader>
-            <DialogTitle>Buat pengguna</DialogTitle>
-            <DialogDescription>
-              Akun baru memakai password sementara yang hanya tampil sekali.
-            </DialogDescription>
-          </DialogHeader>
-          <CreateUser
-            onCreated={(created) => {
-              setCreateOpen(false);
-              setCredential(created);
-              void load();
+          <DialogContent
+            className="max-h-[92vh] overflow-y-auto"
+            onCloseAutoFocus={(event) => {
+              if (createReturnRef.current) {
+                event.preventDefault();
+                createReturnRef.current.focus();
+              }
             }}
-            onCancel={() => setCreateOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
+          >
+            <DialogHeader>
+              <DialogTitle>Buat pengguna</DialogTitle>
+              <DialogDescription>
+                Akun baru memakai password sementara yang hanya tampil sekali.
+              </DialogDescription>
+            </DialogHeader>
+            <CreateUser
+              onCreated={(created) => {
+                setCreateOpen(false);
+                setCredential(created);
+                void load();
+              }}
+              onCancel={() => setCreateOpen(false)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -1209,7 +1246,12 @@ function TenantApp() {
       ) : current === 'roles' ? (
         <RolesPage onSessionChange={() => void refreshMe()} />
       ) : current === 'users' ? (
-        <UsersPage onSessionChange={() => void refreshMe()} />
+        <UsersPage
+          onSessionChange={() => void refreshMe()}
+          canCreate={user.permissions.includes('user.create')}
+          canResetPassword={user.permissions.includes('user.reset_password')}
+          canManageRoles={canManageRoles}
+        />
       ) : (
         <ProfileCard user={user} onSessionChange={() => void refreshMe()} />
       )}
