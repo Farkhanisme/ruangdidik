@@ -163,12 +163,50 @@ export const resetPassword = (userId: string) =>
   });
 
 export interface SubRole {
+  id: string;
   code: string;
   name: string;
   applies_to: string;
+  scope: 'global' | 'school';
+  permissions: string[];
 }
 
+export interface PermissionRow {
+  code: string;
+  module: string;
+  description: string | null;
+}
+
+export interface RolePermissions {
+  role: string;
+  permissions: string[];
+}
+
+export const listPermissions = () => call<PermissionRow[]>('/v1/permissions');
+
+export const listRoles = () => call<RolePermissions[]>('/v1/roles');
+
 export const listSubRoles = () => call<SubRole[]>('/v1/sub-roles');
+
+export const createSubRole = (input: {
+  code: string;
+  name: string;
+  applies_to: string;
+  permissions: string[];
+}) =>
+  call<SubRole>('/v1/sub-roles', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+export const updateSubRole = (id: string, input: { name?: string; permissions?: string[] }) =>
+  call<SubRole>(`/v1/sub-roles/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+
+export const deleteSubRole = (id: string) =>
+  call<SubRole>(`/v1/sub-roles/${id}`, { method: 'DELETE' });
 
 export interface UserAssignment {
   id: string;
@@ -184,6 +222,13 @@ export interface UserPermissions {
   userId: string;
   role: string;
   subRoles: string[];
+  subRolesDetail: {
+    id: string;
+    code: string;
+    name: string;
+    applies_to: string;
+    scope: 'global' | 'school';
+  }[];
   rolePermissions: string[];
   subRolePermissions: string[];
   assignments: UserAssignment[];

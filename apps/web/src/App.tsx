@@ -52,6 +52,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -71,7 +72,9 @@ import { QuestionsPage } from './QuestionsPage.js';
 import { AcademicPage } from './AcademicPage.js';
 import { StudentsPage } from './StudentsPage.js';
 import { FinancePage } from './FinancePage.js';
+import { RolesPage } from './RolesPage.js';
 import { downloadCsv } from './lib/csv.js';
+import { ROLES, roleLabel } from './lib/roles.js';
 import {
   ApiError,
   addSubRole,
@@ -97,16 +100,6 @@ import {
   type UserPermissions,
   type UserRow,
 } from './api.js';
-
-const ROLES: { value: string; label: string }[] = [
-  { value: 'school_admin', label: 'Administrator Sekolah' },
-  { value: 'principal', label: 'Kepala Sekolah' },
-  { value: 'teacher_staff', label: 'Guru / Staf' },
-  { value: 'student', label: 'Siswa' },
-  { value: 'guardian', label: 'Wali Murid' },
-];
-
-const roleLabel = (role: string) => ROLES.find((item) => item.value === role)?.label ?? role;
 
 const ACCOUNT_STATUS: Record<string, string> = {
   active: 'Aktif',
@@ -1115,7 +1108,7 @@ function TenantApp() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [page, setPage] = useState<
-    'users' | 'academic' | 'questions' | 'exams' | 'students' | 'finance'
+    'users' | 'roles' | 'academic' | 'questions' | 'exams' | 'students' | 'finance'
   >('users');
 
   const refreshMe = useCallback(async () => {
@@ -1158,6 +1151,7 @@ function TenantApp() {
   }
 
   const canUsers = user.permissions.includes('user.read');
+  const canManageRoles = user.permissions.includes('role.manage');
   const canAcademic = user.permissions.includes('academic.read');
   const canQuestions = user.permissions.includes('exam.read');
   const canExams = user.permissions.includes('exam.read');
@@ -1169,6 +1163,7 @@ function TenantApp() {
     user.permissions.includes('finance.expense.approve');
   const tabs: NavItem[] = [
     ...(canUsers ? [{ id: 'users', label: 'Pengguna', icon: Users }] : []),
+    ...(canManageRoles ? [{ id: 'roles', label: 'Peran & Izin', icon: ShieldCheck }] : []),
     ...(canAcademic ? [{ id: 'academic', label: 'Akademik', icon: BookOpen }] : []),
     ...(canQuestions ? [{ id: 'questions', label: 'Bank Soal', icon: FileText }] : []),
     ...(canExams ? [{ id: 'exams', label: 'Ujian', icon: ClipboardList }] : []),
@@ -1183,7 +1178,9 @@ function TenantApp() {
       items={tabs}
       current={current}
       onSelect={(id) =>
-        setPage(id as 'users' | 'academic' | 'questions' | 'exams' | 'students' | 'finance')
+        setPage(
+          id as 'users' | 'roles' | 'academic' | 'questions' | 'exams' | 'students' | 'finance',
+        )
       }
       onLogout={() => {
         void logout().then(() => setUser(null));
@@ -1214,6 +1211,8 @@ function TenantApp() {
           canManage={user.permissions.includes('exam.manage')}
           canPublish={user.permissions.includes('exam.publish')}
         />
+      ) : current === 'roles' ? (
+        <RolesPage onSessionChange={() => void refreshMe()} />
       ) : current === 'users' ? (
         <UsersPage onSessionChange={() => void refreshMe()} />
       ) : (
