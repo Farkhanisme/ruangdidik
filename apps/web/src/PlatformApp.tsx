@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import {
   AlertDialog,
@@ -10,7 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog.js';
-import { School as SchoolIcon } from 'lucide-react';
+import { Plus, School as SchoolIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -195,8 +195,10 @@ function CredentialBanner({
 
 function CreateSchool({
   onCreated,
+  onCancel,
 }: {
   onCreated: (school: School, credential: Credential | null) => void;
+  onCancel: () => void;
 }) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -229,60 +231,58 @@ function CreateSchool({
   };
 
   return (
-    <form onSubmit={submit}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Buat sekolah</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3">
-          <FormField label="Kode sekolah (3–8 huruf/angka)" htmlFor="school-code">
-            <Input
-              id="school-code"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              minLength={3}
-              maxLength={8}
-              required
-            />
-          </FormField>
-          <FormField label="Nama sekolah" htmlFor="school-name">
-            <Input
-              id="school-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </FormField>
-          <FormField label="Jenjang" htmlFor="school-level">
-            <Select value={level} onValueChange={setLevel}>
-              <SelectTrigger id="school-level" aria-label="Jenjang">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="MTs">MTs</SelectItem>
-                <SelectItem value="MA">MA</SelectItem>
-                <SelectItem value="SMP">SMP</SelectItem>
-                <SelectItem value="SMA">SMA</SelectItem>
-              </SelectContent>
-            </Select>
-          </FormField>
-          <FormField label="Nama admin pertama (opsional)" htmlFor="school-admin">
-            <Input
-              id="school-admin"
-              value={adminName}
-              onChange={(e) => setAdminName(e.target.value)}
-            />
-          </FormField>
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <Button type="submit" disabled={busy}>
-            {busy ? 'Menyimpan…' : 'Buat sekolah'}
-          </Button>
-        </CardContent>
-      </Card>
+    <form onSubmit={submit} className="grid gap-4">
+      <FormField label="Kode sekolah (3–8 huruf/angka)" htmlFor="school-code">
+        <Input
+          id="school-code"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          minLength={3}
+          maxLength={8}
+          required
+        />
+      </FormField>
+      <FormField label="Nama sekolah" htmlFor="school-name">
+        <Input
+          id="school-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+        />
+      </FormField>
+      <FormField label="Jenjang" htmlFor="school-level">
+        <Select value={level} onValueChange={setLevel}>
+          <SelectTrigger id="school-level" aria-label="Jenjang">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="MTs">MTs</SelectItem>
+            <SelectItem value="MA">MA</SelectItem>
+            <SelectItem value="SMP">SMP</SelectItem>
+            <SelectItem value="SMA">SMA</SelectItem>
+          </SelectContent>
+        </Select>
+      </FormField>
+      <FormField label="Nama admin pertama (opsional)" htmlFor="school-admin">
+        <Input
+          id="school-admin"
+          value={adminName}
+          onChange={(e) => setAdminName(e.target.value)}
+        />
+      </FormField>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Menyimpan…' : 'Buat sekolah'}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          Batal
+        </Button>
+      </div>
     </form>
   );
 }
@@ -298,6 +298,8 @@ function SchoolsPage() {
   const [adminName, setAdminName] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [statusTarget, setStatusTarget] = useState<School | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const createReturnRef = useRef<HTMLButtonElement | null>(null);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: '100' });
@@ -351,12 +353,21 @@ function SchoolsPage() {
   };
 
   return (
-    <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="grid gap-4">
       <section className="grid min-w-0 gap-4">
         <PageHeader
           title="Sekolah"
           description="Onboarding sekolah baru, admin pertama, dan status aktif."
-        />
+        >
+          <Button
+            ref={createReturnRef}
+            type="button"
+            size="sm"
+            onClick={() => setCreateOpen(true)}
+          >
+            <Plus aria-hidden="true" /> Buat sekolah
+          </Button>
+        </PageHeader>
         {credential && (
           <CredentialBanner
             title={credential.title}
@@ -456,7 +467,7 @@ function SchoolsPage() {
                       <EmptyState
                         icon={SchoolIcon}
                         title="Belum ada sekolah"
-                        description="Buat sekolah lewat panel di samping; admin pertama mendapat kredensial sekali."
+                        description="Buat sekolah lewat tombol Buat sekolah; admin pertama mendapat kredensial sekali."
                       />
                     </TableCell>
                   </TableRow>
@@ -466,14 +477,38 @@ function SchoolsPage() {
           </CardContent>
         </Card>
       </section>
-      <aside className="grid gap-4">
-        <CreateSchool
-          onCreated={(school, created) => {
-            if (created) setCredential({ title: `Admin ${school.code}`, value: created });
-            void load();
+
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!open) setCreateOpen(false);
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] overflow-y-auto sm:max-w-lg"
+          onCloseAutoFocus={(event) => {
+            if (createReturnRef.current) {
+              event.preventDefault();
+              createReturnRef.current.focus();
+            }
           }}
-        />
-      </aside>
+        >
+          <DialogHeader>
+            <DialogTitle>Buat sekolah</DialogTitle>
+            <DialogDescription>
+              Onboarding tenant baru. Admin pertama opsional mendapat kredensial sekali tampil.
+            </DialogDescription>
+          </DialogHeader>
+          <CreateSchool
+            onCreated={(school, created) => {
+              setCreateOpen(false);
+              if (created) setCredential({ title: `Admin ${school.code}`, value: created });
+              void load();
+            }}
+            onCancel={() => setCreateOpen(false)}
+          />
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={Boolean(adminTarget)}
