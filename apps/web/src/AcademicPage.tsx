@@ -1,7 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog.js';
 import { Input } from '@/components/ui/input.js';
 import {
   Select,
@@ -40,7 +47,15 @@ import { PageHeader } from './components/common/page-header.js';
 import { StatusBadge } from './components/common/status-badge.js';
 import { TableLoadingRows } from './components/common/table-loading-rows.js';
 import { toast } from 'sonner';
-import { BookOpen, CalendarDays, CircleCheck, CircleMinus, Layers, School } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  CircleCheck,
+  CircleMinus,
+  Layers,
+  Plus,
+  School,
+} from 'lucide-react';
 
 const errorText = (error: unknown) =>
   error instanceof ApiError ? `${error.message} (${error.code})` : 'Terjadi kesalahan';
@@ -73,6 +88,15 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
   const [subjectCode, setSubjectCode] = useState('');
   const [subjectName, setSubjectName] = useState('');
 
+  const [yearOpen, setYearOpen] = useState(false);
+  const [termOpen, setTermOpen] = useState(false);
+  const [classOpen, setClassOpen] = useState(false);
+  const [subjectOpen, setSubjectOpen] = useState(false);
+  const yearReturnRef = useRef<HTMLButtonElement | null>(null);
+  const termReturnRef = useRef<HTMLButtonElement | null>(null);
+  const classReturnRef = useRef<HTMLButtonElement | null>(null);
+  const subjectReturnRef = useRef<HTMLButtonElement | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -98,19 +122,23 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
     void load();
   }, [load]);
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setError('');
     try {
       await action();
       await load();
       toast.success('Perubahan tersimpan');
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setBusy(false);
     }
   };
+
+  const anyDialogOpen = yearOpen || termOpen || classOpen || subjectOpen;
 
   return (
     <div className="grid gap-4">
@@ -118,15 +146,29 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
         title="Akademik"
         description="Tahun ajaran, semester, kelas, dan mata pelajaran."
       />
-      {error && (
+      {error && !anyDialogOpen && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-lg">Tahun ajaran</CardTitle>
+          {canManage && (
+            <Button
+              ref={yearReturnRef}
+              type="button"
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => {
+                setError('');
+                setYearOpen(true);
+              }}
+            >
+              <Plus aria-hidden="true" /> Tambah tahun ajaran
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="grid gap-3">
           <Table>
@@ -186,64 +228,117 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               )}
             </TableBody>
           </Table>
-          {canManage && (
-            <form
-              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(async () => {
-                  await createAcademicYear({
-                    name: yearNameInput.trim(),
-                    startsOn: yearStart,
-                    endsOn: yearEnd,
-                  });
-                  setYearNameInput('');
-                  setYearStart('');
-                  setYearEnd('');
-                });
-              }}
-            >
-              <FormField label="Nama" htmlFor="year-name">
-                <Input
-                  id="year-name"
-                  className="w-full sm:max-w-40"
-                  placeholder="2026/2027"
-                  value={yearNameInput}
-                  onChange={(e) => setYearNameInput(e.target.value)}
-                  required
-                />
-              </FormField>
-              <FormField label="Mulai" htmlFor="year-start">
-                <Input
-                  id="year-start"
-                  className="w-full sm:max-w-40"
-                  type="date"
-                  value={yearStart}
-                  onChange={(e) => setYearStart(e.target.value)}
-                  required
-                />
-              </FormField>
-              <FormField label="Selesai" htmlFor="year-end">
-                <Input
-                  id="year-end"
-                  className="w-full sm:max-w-40"
-                  type="date"
-                  value={yearEnd}
-                  onChange={(e) => setYearEnd(e.target.value)}
-                  required
-                />
-              </FormField>
-              <Button type="submit" className="w-full sm:w-auto" disabled={busy}>
-                Tambah
-              </Button>
-            </form>
-          )}
         </CardContent>
       </Card>
 
+      <Dialog
+        open={yearOpen}
+        onOpenChange={(open) => {
+          if (!open && !busy) setYearOpen(false);
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (yearReturnRef.current) {
+              event.preventDefault();
+              yearReturnRef.current.focus();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Tambah tahun ajaran</DialogTitle>
+            <DialogDescription>
+              Buat rentang tahun ajaran baru. Aktifkan dari tabel setelah dibuat.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(async () => {
+                await createAcademicYear({
+                  name: yearNameInput.trim(),
+                  startsOn: yearStart,
+                  endsOn: yearEnd,
+                });
+                setYearNameInput('');
+                setYearStart('');
+                setYearEnd('');
+              }).then((ok) => {
+                if (ok) setYearOpen(false);
+              });
+            }}
+          >
+            <FormField label="Nama" htmlFor="year-name">
+              <Input
+                id="year-name"
+                placeholder="2026/2027"
+                value={yearNameInput}
+                onChange={(e) => setYearNameInput(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Mulai" htmlFor="year-start">
+              <Input
+                id="year-start"
+                type="date"
+                value={yearStart}
+                onChange={(e) => setYearStart(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Selesai" htmlFor="year-end">
+              <Input
+                id="year-end"
+                type="date"
+                value={yearEnd}
+                onChange={(e) => setYearEnd(e.target.value)}
+                required
+              />
+            </FormField>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Menyimpan…' : 'Tambah'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setYearOpen(false)}
+              >
+                Batal
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-lg">Semester</CardTitle>
+          {canManage && (
+            <Button
+              ref={termReturnRef}
+              type="button"
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => {
+                if (!termYear) {
+                  setTermYear(years.find((year) => year.is_active)?.id ?? '');
+                }
+                setError('');
+                setTermOpen(true);
+              }}
+            >
+              <Plus aria-hidden="true" /> Tambah semester
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="grid gap-3">
           <Table>
@@ -279,56 +374,80 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               )}
             </TableBody>
           </Table>
-          {canManage && (
-            <form
-              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(async () => {
-                  await createTerm({
-                    academicYearId: termYear,
-                    name: termName.trim(),
-                    startsOn: termStart,
-                    endsOn: termEnd,
-                  });
-                  setTermName('');
-                  setTermStart('');
-                  setTermEnd('');
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={termOpen}
+        onOpenChange={(open) => {
+          if (!open && !busy) setTermOpen(false);
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (termReturnRef.current) {
+              event.preventDefault();
+              termReturnRef.current.focus();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Tambah semester</DialogTitle>
+            <DialogDescription>
+              Semester harus berada di dalam rentang tahun ajaran.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(async () => {
+                await createTerm({
+                  academicYearId: termYear,
+                  name: termName.trim(),
+                  startsOn: termStart,
+                  endsOn: termEnd,
                 });
-              }}
-            >
-              <FormField label="Tahun ajaran" htmlFor="term-year">
-                <Select
-                  value={termYear || 'none'}
-                  onValueChange={(value) => setTermYear(value === 'none' ? '' : value)}
-                >
-                  <SelectTrigger id="term-year" className="w-full sm:w-56" aria-label="Tahun ajaran">
-                    <SelectValue placeholder="Pilih tahun ajaran" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Pilih tahun ajaran</SelectItem>
-                    {years.map((year) => (
-                      <SelectItem key={year.id} value={year.id}>
-                        {year.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
-              <FormField label="Nama" htmlFor="term-name">
-                <Input
-                  id="term-name"
-                  className="w-full sm:max-w-40"
-                  placeholder="Ganjil / Genap"
-                  value={termName}
-                  onChange={(e) => setTermName(e.target.value)}
-                  required
-                />
-              </FormField>
+                setTermName('');
+                setTermStart('');
+                setTermEnd('');
+              }).then((ok) => {
+                if (ok) setTermOpen(false);
+              });
+            }}
+          >
+            <FormField label="Tahun ajaran" htmlFor="term-year">
+              <Select
+                value={termYear || 'none'}
+                onValueChange={(value) => setTermYear(value === 'none' ? '' : value)}
+              >
+                <SelectTrigger id="term-year" aria-label="Tahun ajaran">
+                  <SelectValue placeholder="Pilih tahun ajaran" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih tahun ajaran</SelectItem>
+                  {years.map((year) => (
+                    <SelectItem key={year.id} value={year.id}>
+                      {year.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+            <FormField label="Nama" htmlFor="term-name">
+              <Input
+                id="term-name"
+                placeholder="Ganjil / Genap"
+                value={termName}
+                onChange={(e) => setTermName(e.target.value)}
+                required
+              />
+            </FormField>
+            <div className="grid gap-3 sm:grid-cols-2">
               <FormField label="Mulai" htmlFor="term-start">
                 <Input
                   id="term-start"
-                  className="w-full sm:max-w-40"
                   type="date"
                   value={termStart}
                   onChange={(e) => setTermStart(e.target.value)}
@@ -338,27 +457,55 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Selesai" htmlFor="term-end">
                 <Input
                   id="term-end"
-                  className="w-full sm:max-w-40"
                   type="date"
                   value={termEnd}
                   onChange={(e) => setTermEnd(e.target.value)}
                   required
                 />
               </FormField>
-              {!termYear && (
-                <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
-              )}
-              <Button type="submit" className="w-full sm:w-auto" disabled={busy || !termYear}>
-                Tambah
+            </div>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy || !termYear}>
+                {busy ? 'Menyimpan…' : 'Tambah'}
               </Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setTermOpen(false)}
+              >
+                Batal
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-lg">Kelas</CardTitle>
+          {canManage && (
+            <Button
+              ref={classReturnRef}
+              type="button"
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => {
+                if (!classYear) {
+                  setClassYear(years.find((year) => year.is_active)?.id ?? '');
+                }
+                setError('');
+                setClassOpen(true);
+              }}
+            >
+              <Plus aria-hidden="true" /> Tambah kelas
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="grid gap-3">
           <Table>
@@ -392,43 +539,68 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               )}
             </TableBody>
           </Table>
-          {canManage && (
-            <form
-              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(async () => {
-                  await createClass({
-                    academicYearId: classYear,
-                    gradeLevel: Number(classGrade),
-                    name: classNameInput.trim(),
-                  });
-                  setClassNameInput('');
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={classOpen}
+        onOpenChange={(open) => {
+          if (!open && !busy) setClassOpen(false);
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (classReturnRef.current) {
+              event.preventDefault();
+              classReturnRef.current.focus();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Tambah kelas</DialogTitle>
+            <DialogDescription>
+              Kelas membutuhkan tahun ajaran, jenjang, dan nama kelas.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(async () => {
+                await createClass({
+                  academicYearId: classYear,
+                  gradeLevel: Number(classGrade),
+                  name: classNameInput.trim(),
                 });
-              }}
-            >
-              <FormField label="Tahun ajaran" htmlFor="class-year">
-                <Select
-                  value={classYear || 'none'}
-                  onValueChange={(value) => setClassYear(value === 'none' ? '' : value)}
-                >
-                  <SelectTrigger id="class-year" className="w-full sm:w-56" aria-label="Tahun ajaran">
-                    <SelectValue placeholder="Pilih tahun ajaran" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Pilih tahun ajaran</SelectItem>
-                    {years.map((year) => (
-                      <SelectItem key={year.id} value={year.id}>
-                        {year.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
+                setClassNameInput('');
+              }).then((ok) => {
+                if (ok) setClassOpen(false);
+              });
+            }}
+          >
+            <FormField label="Tahun ajaran" htmlFor="class-year">
+              <Select
+                value={classYear || 'none'}
+                onValueChange={(value) => setClassYear(value === 'none' ? '' : value)}
+              >
+                <SelectTrigger id="class-year" aria-label="Tahun ajaran">
+                  <SelectValue placeholder="Pilih tahun ajaran" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Pilih tahun ajaran</SelectItem>
+                  {years.map((year) => (
+                    <SelectItem key={year.id} value={year.id}>
+                      {year.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+            <div className="grid gap-3 sm:grid-cols-2">
               <FormField label="Jenjang" htmlFor="class-grade">
                 <Input
                   id="class-grade"
-                  className="w-full sm:max-w-20"
                   type="number"
                   min={1}
                   max={12}
@@ -440,27 +612,52 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               <FormField label="Nama kelas" htmlFor="class-name">
                 <Input
                   id="class-name"
-                  className="w-full sm:max-w-40"
                   placeholder="VII A"
                   value={classNameInput}
                   onChange={(e) => setClassNameInput(e.target.value)}
                   required
                 />
               </FormField>
-              {!classYear && (
-                <span className="pb-2 text-xs text-muted-foreground">Pilih tahun ajaran dulu</span>
-              )}
-              <Button type="submit" className="w-full sm:w-auto" disabled={busy || !classYear}>
-                Tambah
+            </div>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy || !classYear}>
+                {busy ? 'Menyimpan…' : 'Tambah'}
               </Button>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setClassOpen(false)}
+              >
+                Batal
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-col items-stretch gap-3 space-y-0 sm:flex-row sm:items-center sm:justify-between">
           <CardTitle className="text-lg">Mata pelajaran</CardTitle>
+          {canManage && (
+            <Button
+              ref={subjectReturnRef}
+              type="button"
+              size="sm"
+              className="w-full sm:w-auto"
+              onClick={() => {
+                setError('');
+                setSubjectOpen(true);
+              }}
+            >
+              <Plus aria-hidden="true" /> Tambah mapel
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="grid gap-3">
           <Table>
@@ -503,45 +700,82 @@ export function AcademicPage({ canManage }: { canManage: boolean }) {
               )}
             </TableBody>
           </Table>
-          {canManage && (
-            <form
-              className="grid gap-3 sm:flex sm:flex-wrap sm:items-end"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(async () => {
-                  await createSubject({ code: subjectCode.trim(), name: subjectName.trim() });
-                  setSubjectCode('');
-                  setSubjectName('');
-                });
-              }}
-            >
-              <FormField label="Kode" htmlFor="subject-code">
-                <Input
-                  id="subject-code"
-                  className="w-full sm:max-w-24"
-                  placeholder="MTK"
-                  value={subjectCode}
-                  onChange={(e) => setSubjectCode(e.target.value)}
-                  required
-                />
-              </FormField>
-              <FormField label="Nama" htmlFor="subject-name">
-                <Input
-                  id="subject-name"
-                  className="w-full sm:max-w-60"
-                  placeholder="Matematika"
-                  value={subjectName}
-                  onChange={(e) => setSubjectName(e.target.value)}
-                  required
-                />
-              </FormField>
-              <Button type="submit" className="w-full sm:w-auto" disabled={busy}>
-                Tambah
-              </Button>
-            </form>
-          )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={subjectOpen}
+        onOpenChange={(open) => {
+          if (!open && !busy) setSubjectOpen(false);
+        }}
+      >
+        <DialogContent
+          className="max-h-[92vh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (subjectReturnRef.current) {
+              event.preventDefault();
+              subjectReturnRef.current.focus();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Tambah mata pelajaran</DialogTitle>
+            <DialogDescription>
+              Kode mapel harus unik dan nama dipakai di ujian serta laporan.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(async () => {
+                await createSubject({ code: subjectCode.trim(), name: subjectName.trim() });
+                setSubjectCode('');
+                setSubjectName('');
+              }).then((ok) => {
+                if (ok) setSubjectOpen(false);
+              });
+            }}
+          >
+            <FormField label="Kode" htmlFor="subject-code">
+              <Input
+                id="subject-code"
+                placeholder="MTK"
+                value={subjectCode}
+                onChange={(e) => setSubjectCode(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Nama" htmlFor="subject-name">
+              <Input
+                id="subject-name"
+                placeholder="Matematika"
+                value={subjectName}
+                onChange={(e) => setSubjectName(e.target.value)}
+                required
+              />
+            </FormField>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy}>
+                {busy ? 'Menyimpan…' : 'Tambah'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setSubjectOpen(false)}
+              >
+                Batal
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
