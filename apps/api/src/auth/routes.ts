@@ -561,6 +561,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
       };
     });
 
+    const now = new Date();
+    const assignedPermissions = grants.assignments
+      .filter(
+        (row) =>
+          row.effect === 'grant' &&
+          row.validFrom <= now &&
+          (row.validTo === null || row.validTo > now),
+      )
+      .map((row) => row.permissionCode);
     return reply.send({
       data: {
         id: auth.userId,
@@ -569,7 +578,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
         mustChangePassword: auth.mustChangePassword,
         schoolId: auth.schoolId,
         roles,
-        permissions: [...new Set([...grants.rolePermissions, ...grants.subRolePermissions])],
+        permissions: [
+          ...new Set([
+            ...grants.rolePermissions,
+            ...grants.subRolePermissions,
+            ...assignedPermissions,
+          ]),
+        ],
       },
     });
   });

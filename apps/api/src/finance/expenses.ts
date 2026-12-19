@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { writeAudit } from '../audit.js';
@@ -77,6 +77,63 @@ async function loadExpense(client: PoolClient, id: string): Promise<ExpenseRow |
   return rows[0] ?? null;
 }
 
+function actorOf(request: FastifyRequest) {
+  return { schoolId: request.auth.schoolId, userId: request.auth.userId };
+}
+
+async function authorizeExpenseFund(can: Can, request: FastifyRequest, fundId: string) {
+  const actor = actorOf(request);
+  if (!(await can(actor, 'finance.expense.record', { type: 'fund_component', id: fundId }))) {
+    throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+  }
+  return actor;
+}
+
+async function readableExpenseFundIds(
+  deps: ExpenseDeps,
+  actor: { schoolId: string; userId: string },
+): Promise<string[]> {
+  const rows = await withTenant(deps.pool, actor.schoolId, async (client) => {
+    const { rows } = await client.query<{ id: string }>('select id from fund_components');
+    return rows;
+  });
+  const allowed: string[] = [];
+  for (const row of rows) {
+    if (
+      await deps.can(actor, 'finance.expense.record', {
+        type: 'fund_component',
+        id: row.id,
+      })
+    ) {
+      allowed.push(row.id);
+    }
+  }
+  return allowed;
+}
+
+async function canRecordAnyExpense(deps: ExpenseDeps, request: FastifyRequest): Promise<boolean> {
+  const actor = actorOf(request);
+  if (await deps.can(actor, 'finance.expense.record')) return true;
+  return (await readableExpenseFundIds(deps, actor)).length > 0;
+}
+
+async function authorizeExistingExpense(
+  deps: ExpenseDeps,
+  request: FastifyRequest,
+  id: string,
+): Promise<string> {
+  const fundId = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+    const { rows } = await client.query<{ fund_component_id: string }>(
+      'select fund_component_id from expense_requests where id = $1',
+      [id],
+    );
+    return rows[0]?.fund_component_id ?? null;
+  });
+  if (!fundId) throw new DomainError('EXPENSE_NOT_FOUND', 'Pengeluaran tidak ada', 404);
+  await authorizeExpenseFund(deps.can, request, fundId);
+  return fundId;
+}
+
 async function assertOpenPeriod(
   client: PoolClient,
   schoolId: string,
@@ -98,35 +155,99 @@ export function registerExpenseRoutes(app: FastifyInstance, deps: ExpenseDeps): 
   const guard = requireAuth({ pool: deps.pool, secret: deps.secret });
 
   app.get('/v1/finance/expenses', { preHandler: guard }, async (request, reply) => {
-    await authorize(deps.can, request, 'finance.read');
+    const actor = actorOf(request);
     const parsed = listQuery.safeParse(request.query);
     if (!parsed.success) throw new DomainError('VALIDATION_ERROR', 'Filter tidak valid', 400);
+    const readAll = await deps.can(actor, 'finance.read');
+    let fundIds: string[] | null = null;
+    if (!readAll) {
+      fundIds = await readableExpenseFundIds(deps, actor);
+      if (fundIds.length === 0) {
+        throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+      }
+    }
     const rows = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const { rows } = await client.query(
         `select e.id, e.title, e.description, e.category, e.amount, e.expense_date,
                 e.status, e.fund_component_id, f.code as fund_code, f.name as fund_name,
                 e.cash_account_id, a.name as cash_account_name, e.journal_entry_id,
                 e.receipt_media_id, e.requested_by, u.full_name as requested_by_name,
-                e.approved_by, e.approved_at, e.paid_at, e.created_at
+                e.approved_by, e.approved_at, e.paid_at, e.created_at,
+                case when m.id is null then null else '/media/' || m.storage_key end as receipt_url
            from expense_requests e
            join fund_components f on f.id = e.fund_component_id
            left join accounts a on a.id = e.cash_account_id
+           left join media_files m on m.id = e.receipt_media_id
            join users u on u.id = e.requested_by
           where ($1::text is null or e.status::text = $1)
+            and ($3::uuid[] is null or e.fund_component_id = any($3::uuid[]))
           order by e.expense_date desc, e.created_at desc
           limit $2`,
-        [parsed.data.status ?? null, parsed.data.limit],
+        [parsed.data.status ?? null, parsed.data.limit, fundIds],
       );
       return rows;
     });
     return reply.send({ data: rows });
   });
 
+  app.get('/v1/finance/expense-context', { preHandler: guard }, async (request, reply) => {
+    const actor = actorOf(request);
+    const readAll =
+      (await deps.can(actor, 'finance.read')) || (await deps.can(actor, 'finance.expense.approve'));
+    const context = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
+      const funds = await client.query(
+        `select id, code, name, kind, is_restricted, is_active
+           from fund_components where is_active order by code`,
+      );
+      const accounts = await client.query(
+        `select id, code, name, type, normal_balance, is_cash, custodian_user_id,
+                is_system, is_active
+           from accounts where is_cash and is_active order by code`,
+      );
+      const settings = await client.query(
+        `select default_cash_account_id, default_bank_account_id, principal_approval_threshold
+           from finance_settings where school_id = $1`,
+        [request.auth.schoolId],
+      );
+      return {
+        funds: funds.rows,
+        accounts: accounts.rows,
+        settings: settings.rows[0] ?? {
+          default_cash_account_id: null,
+          default_bank_account_id: null,
+          principal_approval_threshold: '1000000.00',
+        },
+      };
+    });
+    if (!readAll) {
+      const allowed = [];
+      for (const fund of context.funds as { id: string }[]) {
+        if (
+          await deps.can(actor, 'finance.expense.record', {
+            type: 'fund_component',
+            id: fund.id,
+          })
+        ) {
+          allowed.push(fund);
+        }
+      }
+      if (allowed.length === 0) {
+        throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+      }
+      context.funds = allowed;
+    }
+    return reply.send({ data: context });
+  });
+
   app.post('/v1/finance/expenses', { preHandler: guard }, async (request, reply) => {
-    const actor = await authorize(deps.can, request, 'finance.expense.record');
     const body = expenseBody.safeParse(request.body);
-    if (!body.success)
+    if (!body.success) {
+      if (!(await canRecordAnyExpense(deps, request))) {
+        throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+      }
       throw new DomainError('VALIDATION_ERROR', 'Data pengeluaran tidak valid', 400);
+    }
+    const actor = await authorizeExpenseFund(deps.can, request, body.data.fundComponentId);
     const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const fund = await client.query('select 1 from fund_components where id = $1 and is_active', [
         body.data.fundComponentId,
@@ -170,11 +291,18 @@ export function registerExpenseRoutes(app: FastifyInstance, deps: ExpenseDeps): 
   });
 
   app.patch('/v1/finance/expenses/:id', { preHandler: guard }, async (request, reply) => {
-    const actor = await authorize(deps.can, request, 'finance.expense.record');
     const params = idParams.safeParse(request.params);
     const body = expensePatch.safeParse(request.body);
     if (!params.success || !body.success) {
+      if (!(await canRecordAnyExpense(deps, request))) {
+        throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+      }
       throw new DomainError('VALIDATION_ERROR', 'Data pengeluaran tidak valid', 400);
+    }
+    const currentFundId = await authorizeExistingExpense(deps, request, params.data.id);
+    const actor = actorOf(request);
+    if (body.data.fundComponentId && body.data.fundComponentId !== currentFundId) {
+      await authorizeExpenseFund(deps.can, request, body.data.fundComponentId);
     }
     await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const expense = await loadExpense(client, params.data.id);
@@ -219,9 +347,15 @@ export function registerExpenseRoutes(app: FastifyInstance, deps: ExpenseDeps): 
   });
 
   app.post('/v1/finance/expenses/:id/submit', { preHandler: guard }, async (request, reply) => {
-    const actor = await authorize(deps.can, request, 'finance.expense.record');
     const params = idParams.safeParse(request.params);
-    if (!params.success) throw new DomainError('VALIDATION_ERROR', 'Id tidak valid', 400);
+    if (!params.success) {
+      if (!(await canRecordAnyExpense(deps, request))) {
+        throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+      }
+      throw new DomainError('VALIDATION_ERROR', 'Id tidak valid', 400);
+    }
+    await authorizeExistingExpense(deps, request, params.data.id);
+    const actor = actorOf(request);
     await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const expense = await loadExpense(client, params.data.id);
       if (!expense) throw new DomainError('EXPENSE_NOT_FOUND', 'Pengeluaran tidak ada', 404);
@@ -300,12 +434,16 @@ export function registerExpenseRoutes(app: FastifyInstance, deps: ExpenseDeps): 
   });
 
   app.post('/v1/finance/expenses/:id/pay', { preHandler: guard }, async (request, reply) => {
-    const actor = await authorize(deps.can, request, 'finance.expense.record');
     const params = idParams.safeParse(request.params);
     const body = payBody.safeParse(request.body);
     if (!params.success || !body.success) {
+      if (!(await canRecordAnyExpense(deps, request))) {
+        throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+      }
       throw new DomainError('VALIDATION_ERROR', 'Data pembayaran pengeluaran tidak valid', 400);
     }
+    await authorizeExistingExpense(deps, request, params.data.id);
+    const actor = actorOf(request);
     const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const expense = await loadExpense(client, params.data.id);
       if (!expense) throw new DomainError('EXPENSE_NOT_FOUND', 'Pengeluaran tidak ada', 404);
@@ -410,12 +548,16 @@ export function registerExpenseRoutes(app: FastifyInstance, deps: ExpenseDeps): 
   });
 
   app.post('/v1/finance/expenses/:id/void', { preHandler: guard }, async (request, reply) => {
-    const actor = await authorize(deps.can, request, 'finance.expense.record');
     const params = idParams.safeParse(request.params);
     const body = voidBody.safeParse(request.body);
     if (!params.success || !body.success) {
+      if (!(await canRecordAnyExpense(deps, request))) {
+        throw new DomainError('FORBIDDEN', 'Anda tidak memiliki izin untuk tindakan ini', 403);
+      }
       throw new DomainError('VALIDATION_ERROR', 'Data pembatalan tidak valid', 400);
     }
+    await authorizeExistingExpense(deps, request, params.data.id);
+    const actor = actorOf(request);
     const data = await withTenant(deps.pool, request.auth.schoolId, async (client) => {
       const expense = await loadExpense(client, params.data.id);
       if (!expense) throw new DomainError('EXPENSE_NOT_FOUND', 'Pengeluaran tidak ada', 404);

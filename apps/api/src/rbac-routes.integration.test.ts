@@ -121,6 +121,7 @@ afterAll(async () => {
   await owner.query('delete from user_roles where school_id = any($1::uuid[])', ids);
   await owner.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await owner.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
+  await owner.query('delete from fund_components where school_id = any($1::uuid[])', ids);
   await owner.query('delete from users where school_id = any($1::uuid[])', ids);
   await owner.query('delete from schools where id = any($1::uuid[])', ids);
   await owner.query('delete from sub_role_permissions where permission_code = $1', [PERMISSION]);
@@ -237,7 +238,12 @@ describe('sub-role', () => {
 
 describe('assignment', () => {
   it('memberi izin pada resource tertentu dan menghapusnya', async () => {
-    const resourceId = randomUUID();
+    const resourceId = (
+      await owner.query(
+        "insert into fund_components (school_id, code, name, kind) values ($1, $2, 'Dana Assignment', 'other_income') returning id",
+        [schoolId, `AS${id}`],
+      )
+    ).rows[0].id as string;
     const created = await app.inject({
       method: 'POST',
       url: '/v1/assignments',
@@ -329,6 +335,26 @@ describe('assignment', () => {
     });
     expect(unknownPermission.statusCode).toBe(400);
     expect(unknownPermission.json().error.code).toBe('PERMISSION_UNKNOWN');
+
+    const foreignFund = (
+      await owner.query(
+        "insert into fund_components (school_id, code, name, kind) values ($1, $2, 'Dana Tenant Lain', 'other_income') returning id",
+        [otherSchoolId, `AF${id}`],
+      )
+    ).rows[0].id as string;
+    const foreignResource = await app.inject({
+      method: 'POST',
+      url: '/v1/assignments',
+      headers: bearer(adminToken),
+      payload: {
+        userId: teacherId,
+        permission: PERMISSION,
+        resourceType: 'fund_component',
+        resourceId: foreignFund,
+      },
+    });
+    expect(foreignResource.statusCode).toBe(400);
+    expect(foreignResource.json().error.code).toBe('RESOURCE_NOT_FOUND');
   });
 });
 

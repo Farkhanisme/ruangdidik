@@ -51,8 +51,11 @@ let schoolId: string;
 let adminToken: string;
 let principalToken: string;
 let teacherToken: string;
+let wakaToken: string;
 let fundInfaq: string;
+let fundPengembangan: string;
 let kasTu: string;
+let adminId: string;
 
 const login = async (username: string) =>
   (
@@ -85,12 +88,20 @@ beforeAll(async () => {
     ]);
     return userId;
   };
-  const adminId = await insert(`exp_admin_${id}`, 'school_admin');
+  adminId = await insert(`exp_admin_${id}`, 'school_admin');
   await insert(`exp_principal_${id}`, 'principal');
   await insert(`exp_guru_${id}`, 'teacher_staff');
+  const wakaId = await insert(`exp_waka_${id}`, 'teacher_staff');
   adminToken = await login(`exp_admin_${id}`);
   principalToken = await login(`exp_principal_${id}`);
   teacherToken = await login(`exp_guru_${id}`);
+  wakaToken = await login(`exp_waka_${id}`);
+
+  await owner.query(
+    `insert into user_sub_roles (school_id, user_id, sub_role_code, created_by)
+     values ($1, $2, 'waka_pengembangan', $3)`,
+    [schoolId, wakaId, adminId],
+  );
 
   const setup = await app.inject({
     method: 'POST',
@@ -100,10 +111,17 @@ beforeAll(async () => {
   expect(setup.statusCode).toBe(200);
 
   const funds = await owner.query(
-    "select id from fund_components where school_id = $1 and code = 'INFAQ'",
+    "select id, code from fund_components where school_id = $1 and code in ('INFAQ', 'PENGEMBANGAN')",
     [schoolId],
   );
-  fundInfaq = funds.rows[0].id;
+  fundInfaq = funds.rows.find((row) => row.code === 'INFAQ')!.id;
+  fundPengembangan = funds.rows.find((row) => row.code === 'PENGEMBANGAN')!.id;
+  await owner.query(
+    `insert into assignments
+       (school_id, user_id, permission_code, effect, resource_type, resource_id, created_by)
+     values ($1, $2, 'finance.expense.record', 'grant', 'fund_component', $3, $4)`,
+    [schoolId, wakaId, fundInfaq, adminId],
+  );
   kasTu = (
     await owner.query("select id from accounts where school_id = $1 and code = 'KAS_TU'", [
       schoolId,
@@ -158,9 +176,12 @@ afterAll(async () => {
   }
   await client.query('delete from credential_issuances where school_id = any($1::uuid[])', ids);
   await client.query('delete from credential_sequences where school_id = any($1::uuid[])', ids);
+  await client.query('delete from assignments where school_id = any($1::uuid[])', ids);
+  await client.query('delete from user_sub_roles where school_id = any($1::uuid[])', ids);
   await client.query('delete from user_roles where school_id = any($1::uuid[])', ids);
   await client.query('delete from sessions where school_id = any($1::uuid[])', ids);
   await client.query('delete from audit_logs where school_id = any($1::uuid[])', ids);
+  await client.query('delete from media_files where school_id = any($1::uuid[])', ids);
   await client.query('delete from users where school_id = any($1::uuid[])', ids);
   await client.query('delete from schools where id = any($1::uuid[])', ids);
   await client.query('set session_replication_role = origin');
@@ -264,5 +285,143 @@ describe('pengeluaran', () => {
     )!;
     // 10jt - 2jt (yang 500rb sudah dibalik) = 8jt
     expect(Number(infaq.balance)).toBe(8000000);
+  });
+
+  it('membatasi waka_pengembangan hanya pada dana yang di-assign', async () => {
+    const me = await app.inject({
+      method: 'GET',
+      url: '/v1/me',
+      headers: bearer(wakaToken),
+    });
+    expect(me.statusCode).toBe(200);
+    expect(me.json().data.permissions).toContain('finance.expense.record');
+    expect(me.json().data.permissions).not.toContain('finance.expense.approve');
+
+    const context = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/expense-context',
+      headers: bearer(wakaToken),
+    });
+    expect(context.statusCode).toBe(200);
+    expect((context.json().data.funds as { code: string }[]).map((fund) => fund.code)).toEqual([
+      'INFAQ',
+    ]);
+    expect(context.json().data.accounts.length).toBeGreaterThanOrEqual(1);
+    expect(context.json().data.settings.principal_approval_threshold).toBeTruthy();
+
+    const allowed = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/expenses',
+      headers: bearer(wakaToken),
+      payload: {
+        fundComponentId: fundInfaq,
+        title: 'Pengeluaran waka INFAQ',
+        category: 'operasional',
+        amount: 50000,
+        expenseDate: TODAY,
+      },
+    });
+    expect(allowed.statusCode).toBe(201);
+    const allowedId = allowed.json().data.id as string;
+
+    const denied = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/expenses',
+      headers: bearer(wakaToken),
+      payload: {
+        fundComponentId: fundPengembangan,
+        title: 'Pengeluaran waka PENGEMBANGAN',
+        category: 'kegiatan',
+        amount: 50000,
+        expenseDate: TODAY,
+      },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const approveDenied = await act(`${allowedId}/approve`, wakaToken);
+    expect(approveDenied.statusCode).toBe(403);
+    expect((await act(`${allowedId}/submit`, wakaToken)).statusCode).toBe(200);
+
+    const otherFund = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/expenses',
+      headers: bearer(adminToken),
+      payload: {
+        fundComponentId: fundPengembangan,
+        title: 'Pengeluaran admin PENGEMBANGAN',
+        category: 'kegiatan',
+        amount: 60000,
+        expenseDate: TODAY,
+      },
+    });
+    expect(otherFund.statusCode).toBe(201);
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/expenses',
+      headers: bearer(wakaToken),
+    });
+    expect(list.statusCode).toBe(200);
+    const rows = list.json().data as { id: string; fund_component_id: string }[];
+    expect(rows.every((row) => row.fund_component_id === fundInfaq)).toBe(true);
+    expect(rows.map((row) => row.id)).toContain(allowedId);
+    expect(rows.map((row) => row.id)).not.toContain(otherFund.json().data.id);
+  });
+
+  it('mengembalikan URL bukti pengeluaran dan menolak media asing', async () => {
+    const mediaId = randomUUID();
+    const storageKey = `${schoolId}/${randomUUID()}.png`;
+    await owner.query(
+      `insert into media_files (id, school_id, storage_key, mime, size_bytes, sha256)
+       values ($1, $2, $3, 'image/png', 100, 'abc')`,
+      [mediaId, schoolId, storageKey],
+    );
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/expenses',
+      headers: bearer(adminToken),
+      payload: {
+        fundComponentId: fundInfaq,
+        title: 'Pengeluaran berbukti',
+        category: 'operasional',
+        amount: 25000,
+        expenseDate: TODAY,
+        receiptMediaId: mediaId,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const expenseId = created.json().data.id as string;
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/v1/finance/expenses?status=draft',
+      headers: bearer(adminToken),
+    });
+    expect(list.statusCode).toBe(200);
+    const row = (
+      list.json().data as {
+        id: string;
+        receipt_url: string | null;
+        receipt_media_id: string | null;
+      }[]
+    ).find((item) => item.id === expenseId)!;
+    expect(row.receipt_media_id).toBe(mediaId);
+    expect(row.receipt_url).toBe(`/media/${storageKey}`);
+
+    const missing = await app.inject({
+      method: 'POST',
+      url: '/v1/finance/expenses',
+      headers: bearer(adminToken),
+      payload: {
+        fundComponentId: fundInfaq,
+        title: 'Tanpa media',
+        category: 'operasional',
+        amount: 25000,
+        expenseDate: TODAY,
+        receiptMediaId: randomUUID(),
+      },
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error.code).toBe('MEDIA_NOT_FOUND');
   });
 });

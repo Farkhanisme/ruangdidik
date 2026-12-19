@@ -67,6 +67,7 @@ import {
   getCashBook,
   getFinanceAuditTrail,
   getFinanceBalanceSheet,
+  getFinanceExpenseContext,
   getFinanceLoanReport,
   getFinanceOpening,
   getFinanceSettings,
@@ -95,6 +96,7 @@ import {
   setupFinance,
   submitFinanceExpense,
   updateFinanceSettings,
+  uploadMedia,
   voidFinanceExpense,
   type AcademicYear,
   type CashBalanceRow,
@@ -169,14 +171,18 @@ export function FinancePage({
   canApprove,
   canReport,
   canClosePeriod,
+  canReadFinance,
 }: {
   canManage: boolean;
   canRecord: boolean;
   canApprove: boolean;
   canReport: boolean;
   canClosePeriod: boolean;
+  canReadFinance: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>('summary');
+  const [tab, setTab] = useState<Tab>(() =>
+    canReadFinance ? 'summary' : canRecord || canApprove ? 'expenses' : 'reports',
+  );
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<FinanceSummary | null>(null);
   const [funds, setFunds] = useState<FundComponent[]>([]);
@@ -213,6 +219,8 @@ export function FinancePage({
   const [expensesLoading, setExpensesLoading] = useState(false);
   const [expenseStatus, setExpenseStatus] = useState('');
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [expenseReceipt, setExpenseReceipt] = useState<File | null>(null);
+  const [expenseReceiptKey, setExpenseReceiptKey] = useState(0);
   const [expensePay, setExpensePay] = useState<FinanceExpense | null>(null);
   const [expensePayAccount, setExpensePayAccount] = useState('');
   const [expenseVoid, setExpenseVoid] = useState<FinanceExpense | null>(null);
@@ -343,6 +351,27 @@ export function FinancePage({
     }
   }, []);
 
+  const loadExpenseContext = useCallback(async () => {
+    try {
+      const context = await getFinanceExpenseContext();
+      setFunds(context.funds);
+      setAccounts(context.accounts);
+      setSettings(context.settings);
+      setThreshold(String(Number(context.settings.principal_approval_threshold)));
+      setError('');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }, []);
+
+  const refreshBase = useCallback(async () => {
+    if (canReadFinance) {
+      await loadBase();
+    } else {
+      await loadExpenseContext();
+    }
+  }, [canReadFinance, loadBase, loadExpenseContext]);
+
   const loadInvoices = useCallback(async () => {
     setInvoicesLoading(true);
     setError('');
@@ -383,10 +412,14 @@ export function FinancePage({
   }, []);
 
   useEffect(() => {
-    void loadBase();
-    void loadHelpers();
-    void loadInvoices();
-  }, [loadBase, loadHelpers, loadInvoices]);
+    if (canReadFinance) {
+      void loadBase();
+      void loadHelpers();
+      void loadInvoices();
+    } else {
+      void loadExpenseContext();
+    }
+  }, [canReadFinance, loadBase, loadHelpers, loadInvoices, loadExpenseContext]);
 
   useEffect(() => {
     if (tab === 'expenses') void loadExpenses();
@@ -424,7 +457,7 @@ export function FinancePage({
     try {
       await setupFinance();
       toast.success('Keuangan disiapkan');
-      await loadBase();
+      await refreshBase();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -437,7 +470,7 @@ export function FinancePage({
     try {
       await updateFinanceSettings({ principalApprovalThreshold: Number(threshold) });
       toast.success('Ambang persetujuan diperbarui');
-      await loadBase();
+      await refreshBase();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -449,6 +482,11 @@ export function FinancePage({
     event.preventDefault();
     setBusy(true);
     try {
+      let receiptMediaId: string | undefined;
+      if (expenseReceipt) {
+        const media = await uploadMedia(expenseReceipt);
+        receiptMediaId = media.id;
+      }
       await createFinanceExpense({
         fundComponentId: expenseForm.fundComponentId,
         title: expenseForm.title,
@@ -456,9 +494,12 @@ export function FinancePage({
         category: expenseForm.category,
         amount: Number(expenseForm.amount),
         expenseDate: expenseForm.expenseDate,
+        ...(receiptMediaId ? { receiptMediaId } : {}),
       });
       toast.success('Draft pengeluaran dibuat');
       setExpenseOpen(false);
+      setExpenseReceipt(null);
+      setExpenseReceiptKey((value) => value + 1);
       setExpenseForm({ ...expenseForm, title: '', description: '', amount: '' });
       await loadExpenses();
     } catch (err) {
@@ -489,7 +530,7 @@ export function FinancePage({
       await payFinanceExpense(expensePay.id, expensePayAccount);
       toast.success('Pengeluaran dibayar');
       setExpensePay(null);
-      await Promise.all([loadExpenses(), loadBase()]);
+      await Promise.all([loadExpenses(), refreshBase()]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -506,7 +547,7 @@ export function FinancePage({
       toast.success('Pengeluaran dibatalkan (jurnal balik)');
       setExpenseVoid(null);
       setReason('');
-      await Promise.all([loadExpenses(), loadBase()]);
+      await Promise.all([loadExpenses(), refreshBase()]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -591,7 +632,7 @@ export function FinancePage({
     try {
       await approveFinanceLoan(loan.id);
       toast.success('Pinjaman disetujui dan dicairkan');
-      await Promise.all([loadLoans(), loadBase()]);
+      await Promise.all([loadLoans(), refreshBase()]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -620,7 +661,7 @@ export function FinancePage({
       const result = await repayFinanceLoan(loanPay.id, amount);
       toast.success(result.status === 'paid' ? 'Pinjaman lunas' : 'Angsuran pinjaman dicatat');
       setLoanPay(null);
-      await Promise.all([loadLoans(), loadBase()]);
+      await Promise.all([loadLoans(), refreshBase()]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -713,7 +754,7 @@ export function FinancePage({
         )})`,
       );
       setCashOpen(false);
-      await Promise.all([loadClosing(), loadBase()]);
+      await Promise.all([loadClosing(), refreshBase()]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -772,7 +813,7 @@ export function FinancePage({
         `Saldo awal cutover diposting (${rupiah(result.debitTotal)})`,
       );
       setOpeningOpen(false);
-      await Promise.all([loadClosing(), loadBase()]);
+      await Promise.all([loadClosing(), refreshBase()]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -914,7 +955,7 @@ export function FinancePage({
             size="sm"
             variant="outline"
             className="w-full sm:w-auto"
-            onClick={() => void loadBase()}
+            onClick={() => void refreshBase()}
           >
             <RefreshCw /> Muat ulang
           </Button>
@@ -941,13 +982,23 @@ export function FinancePage({
       <div className="grid grid-cols-2 gap-2 sm:inline-flex sm:flex-wrap sm:gap-1 sm:rounded-lg sm:border sm:border-border sm:bg-muted/60 sm:p-1">
         {(
           [
-            ['summary', 'Ringkasan'],
-            ['invoices', 'Tagihan'],
-            ['payments', 'Pembayaran'],
-            ...(canRecord || canApprove ? ([['expenses', 'Pengeluaran']] as [Tab, string][]) : []),
-            ['loans', 'Pinjaman'],
-            ['closing', 'Tutup Buku'],
-            ['reports', 'Laporan'],
+            ...(canReadFinance
+              ? ([
+                  ['summary', 'Ringkasan'],
+                  ['invoices', 'Tagihan'],
+                  ['payments', 'Pembayaran'],
+                ] as [Tab, string][])
+              : []),
+            ...(canRecord || canApprove
+              ? ([['expenses', 'Pengeluaran']] as [Tab, string][])
+              : []),
+            ...(canReadFinance
+              ? ([
+                  ['loans', 'Pinjaman'],
+                  ['closing', 'Tutup Buku'],
+                ] as [Tab, string][])
+              : []),
+            ...(canReport ? ([['reports', 'Laporan']] as [Tab, string][]) : []),
           ] as [Tab, string][]
         ).map(([id, label]) => (
           <Button
@@ -1330,7 +1381,11 @@ export function FinancePage({
                 <Button
                   type="button"
                   className="w-full sm:w-auto"
-                  onClick={() => setExpenseOpen(true)}
+                  onClick={() => {
+                    setExpenseReceipt(null);
+                    setExpenseReceiptKey((value) => value + 1);
+                    setExpenseOpen(true);
+                  }}
                 >
                   <Plus /> Pengeluaran baru
                 </Button>
@@ -1347,12 +1402,13 @@ export function FinancePage({
                   <TableHead>Kategori</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Nominal</TableHead>
+                  <TableHead>Bukti</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {expensesLoading && (
-                  <TableLoadingRows columns={7} label="Memuat pengeluaran…" />
+                  <TableLoadingRows columns={8} label="Memuat pengeluaran…" />
                 )}
                 {!expensesLoading &&
                   expenses.map((expense) => {
@@ -1390,6 +1446,20 @@ export function FinancePage({
                         </StatusBadge>
                       </TableCell>
                       <TableCell className="text-right">{rupiah(expense.amount)}</TableCell>
+                      <TableCell className="text-xs">
+                        {expense.receipt_url ? (
+                          <a
+                            className="font-medium underline"
+                            href={expense.receipt_url}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Lihat bukti
+                          </a>
+                        ) : (
+                          <span className="text-muted-foreground">Tanpa bukti</span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <div className="flex flex-wrap justify-end gap-1">
                           {expense.status === 'draft' && canRecord && (
@@ -1479,7 +1549,7 @@ export function FinancePage({
                 })}
                 {!expensesLoading && expenses.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7}>
+                    <TableCell colSpan={8}>
                       <EmptyState
                         icon={Receipt}
                         title="Belum ada pengeluaran"
@@ -2560,6 +2630,36 @@ export function FinancePage({
                 setExpenseForm({ ...expenseForm, description: event.target.value })
               }
             />
+            <label className="grid gap-1 text-xs">
+              Bukti pengeluaran (opsional, PNG/JPEG/WebP maks 2 MB)
+              <Input
+                key={expenseReceiptKey}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null;
+                  if (file && !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+                    setError('Bukti harus berformat PNG, JPEG, atau WebP.');
+                    event.target.value = '';
+                    setExpenseReceipt(null);
+                    return;
+                  }
+                  if (file && file.size > 2 * 1024 * 1024) {
+                    setError('Ukuran bukti maksimal 2 MB.');
+                    event.target.value = '';
+                    setExpenseReceipt(null);
+                    return;
+                  }
+                  setError('');
+                  setExpenseReceipt(file);
+                }}
+              />
+              {expenseReceipt && (
+                <span className="text-muted-foreground">
+                  {expenseReceipt.name} · {(expenseReceipt.size / 1024).toFixed(1)} KB
+                </span>
+              )}
+            </label>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setExpenseOpen(false)}>
                 Batal

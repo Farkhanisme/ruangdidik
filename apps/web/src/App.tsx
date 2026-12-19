@@ -922,7 +922,10 @@ function TenantApp() {
   const canExams = user.permissions.includes('exam.read');
   const canStudents = user.permissions.includes('student.read');
   const canFinance =
-    user.permissions.includes('finance.read') || user.permissions.includes('finance.report.read');
+    user.permissions.includes('finance.read') ||
+    user.permissions.includes('finance.report.read') ||
+    user.permissions.includes('finance.expense.record') ||
+    user.permissions.includes('finance.expense.approve');
   const tabs: NavItem[] = [
     ...(canUsers ? [{ id: 'users', label: 'Pengguna', icon: Users }] : []),
     ...(canAcademic ? [{ id: 'academic', label: 'Akademik', icon: BookOpen }] : []),
@@ -957,6 +960,7 @@ function TenantApp() {
           canApprove={user.permissions.includes('finance.expense.approve')}
           canReport={user.permissions.includes('finance.report.read')}
           canClosePeriod={user.permissions.includes('finance.period.close')}
+          canReadFinance={user.permissions.includes('finance.read')}
         />
       ) : current === 'students' ? (
         <StudentsPage canManage={user.permissions.includes('student.manage')} />

@@ -957,6 +957,8 @@ export interface FinanceExpense {
   fund_code: string;
   fund_name: string;
   cash_account_name: string | null;
+  receipt_media_id: string | null;
+  receipt_url: string | null;
   requested_by_name: string;
   approved_at: string | null;
   paid_at: string | null;
@@ -974,11 +976,28 @@ export const createFinanceExpense = (input: {
   category: 'operasional' | 'kegiatan' | 'konsumsi' | 'lain';
   amount: number;
   expenseDate: string;
+  receiptMediaId?: string;
 }) =>
   call<{ id: string }>('/v1/finance/expenses', {
     method: 'POST',
     body: JSON.stringify(input),
   });
+
+export const getFinanceExpenseContext = () =>
+  call<{
+    funds: FundComponent[];
+    accounts: FinanceAccount[];
+    settings: FinanceSettings;
+  }>('/v1/finance/expense-context');
+
+export const uploadMedia = async (file: File) => {
+  const res = await sendWithAuth('/v1/media', {
+    method: 'POST',
+    headers: { 'content-type': file.type },
+    body: file,
+  });
+  return parse<{ id: string; url: string; mime: string; size: number }>(res);
+};
 
 export const submitFinanceExpense = (id: string) =>
   call<{ id: string }>(`/v1/finance/expenses/${id}/submit`, { method: 'POST' });

@@ -226,6 +226,24 @@ export function registerRbacRoutes(app: FastifyInstance, deps: RbacDeps): void {
       if (!permission.rowCount) {
         throw new DomainError('PERMISSION_UNKNOWN', 'Permission tidak dikenal', 400);
       }
+      if (input.resourceType !== 'school') {
+        const table =
+          input.resourceType === 'fund_component'
+            ? 'fund_components'
+            : input.resourceType === 'class'
+              ? 'classes'
+              : 'subjects';
+        const resource = await client.query(`select 1 from ${table} where id = $1`, [
+          input.resourceId,
+        ]);
+        if (!resource.rowCount) {
+          throw new DomainError(
+            'RESOURCE_NOT_FOUND',
+            'Resource assignment tidak ditemukan di sekolah',
+            400,
+          );
+        }
+      }
 
       const { rows } = await client.query<{ id: string }>(
         `insert into assignments
